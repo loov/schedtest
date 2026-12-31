@@ -32,7 +32,7 @@ func (m Machine[Snapshot]) prepareTogether() error {
 // prepareSearch checks the caller's options before dropping settings
 // ignored by replay. Return the same options we checked for this mode.
 func (m *Machine[Snapshot]) prepareSearch(opts Options) (Options, []Choice, error) {
-	if err := opts.Validate(); err != nil {
+	if err := ValidateOptions(opts); err != nil {
 		return opts, nil, err
 	}
 	if err := opts.Checkpoint.validateID(); err != nil {

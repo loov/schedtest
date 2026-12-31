@@ -78,7 +78,7 @@ func nativeRunner(p *modelExecution, replacements []string, setup func(*Scenario
 		if p.probes {
 			return result, fmt.Errorf("schedtest: native projection cannot isolate Can probes")
 		}
-		cause := f.ReportCause()
+		cause := search.ReportCause(f)
 		progress, checkingProgress := search.Find[ProgressError](cause)
 		if checkingProgress && progress.CycleStart >= 0 {
 			return result, fmt.Errorf("schedtest: native projection cannot verify progress cycles")
@@ -127,7 +127,7 @@ func nativeRunner(p *modelExecution, replacements []string, setup func(*Scenario
 				return err
 			}
 		}
-		r := search.NewReplay(ref, Options{Stutter: f.Stutter, MaxSteps: f.RequestLimit})
+		r := search.NewReplay(ref, search.ReplayLimits(f))
 		result.Reference = r.Run(f.Reproducer())
 		if checkingProgress && r.Due && r.Open {
 			return result, fmt.Errorf("schedtest: native projection cannot verify that actors stutter forever")
@@ -181,7 +181,7 @@ func nativeRunner(p *modelExecution, replacements []string, setup func(*Scenario
 		if err := managed(ref).checkNativeDefers(last); err != nil {
 			return result, err
 		}
-		nativeTerminal, err := result.RunRoute(t, route, setup, finish)
+		nativeTerminal, err := search.RunRoute(&result, t, route, setup, finish)
 		if err != nil {
 			return result, err
 		}
@@ -281,7 +281,7 @@ func sameOutcome(want, got error) (bool, error) {
 		return false, nil
 	}
 	if failure, ok := search.Find[*Failure](got); ok {
-		got = failure.ReportCause()
+		got = search.ReportCause(failure)
 	}
 	// Both runs call the sequential specification in Go. Compare the
 	// recovered values before either is normalized for the model.

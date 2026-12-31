@@ -115,21 +115,21 @@ func (cfg ModelConfig) bindScenario(setup any, input *compiledCase) (frameBindin
 	return frameBinding{compiledSite: site, cfg: cfg, setup: setup, input: input, variant: v.id}, nil
 }
 
-func (cfg ModelConfig) compileScenario(setup any, input *compiledCase, check modeCheck) (search.Machine[ModelState], error) {
+func (cfg ModelConfig) compileScenario(setup any, input *compiledCase, check modeCheck) (Compiled, error) {
 	b, err := cfg.bindScenario(setup, input)
 	if err != nil {
-		return search.Machine[ModelState]{}, err
+		return Compiled{}, err
 	}
 	return b.machine(check)
 }
 
-func (b frameBinding) machine(check modeCheck) (search.Machine[ModelState], error) {
+func (b frameBinding) machine(check modeCheck) (Compiled, error) {
 	if b.snapshot == nil {
 		return b.managed(check)
 	}
 	if check != nil {
 		if _, err := b.managed(check); err != nil {
-			return search.Machine[ModelState]{}, err
+			return Compiled{}, err
 		}
 	}
 	return b.snapshot.machine(b)
@@ -142,7 +142,7 @@ func (cfg ModelConfig) checkScenario(t testing.TB, setup any, input *compiledCas
 		t.Fatal(err)
 	}
 	check := crossCheck()
-	if b.snapshot != nil && cfg.Mode == ModelOptimized && check == nil && !opts.NeedsSnapshotIDs() {
+	if b.snapshot != nil && cfg.Mode == ModelOptimized && check == nil && !search.NeedsSnapshotIDs(opts) {
 		return b.snapshot.search(t, b, opts)
 	}
 	m, err := b.machine(check)
@@ -159,7 +159,7 @@ func (s compiledSite) At(offset int, features frameFeatures, plan NativeProjecti
 // A specialized factory keeps its concrete snapshot type until a caller
 // needs state IDs. Both entry points construct a fresh machine per use.
 type specialization interface {
-	machine(frameBinding) (search.Machine[ModelState], error)
+	machine(frameBinding) (Compiled, error)
 	search(testing.TB, frameBinding, Options) Stats
 }
 
@@ -180,10 +180,10 @@ func (f typedFactory[S]) prepare(b *frameBinding) (search.Machine[S], bool, erro
 	return src, b.cfg.Mode == ModelOptimized && needsManagedReductions(b, &src), nil
 }
 
-func (f typedFactory[S]) machine(b frameBinding) (search.Machine[ModelState], error) {
+func (f typedFactory[S]) machine(b frameBinding) (Compiled, error) {
 	src, managed, err := f.prepare(&b)
 	if err != nil {
-		return search.Machine[ModelState]{}, err
+		return Compiled{}, err
 	}
 	if managed {
 		return bindManagedReductions(&b, src)
@@ -205,7 +205,7 @@ func (f typedFactory[S]) machine(b frameBinding) (search.Machine[ModelState], er
 func (f typedFactory[S]) search(t testing.TB, b frameBinding, opts Options) Stats {
 	t.Helper()
 	src, managed, err := f.prepare(&b)
-	if managed && opts.RequestsReductions() {
+	if managed && search.RequestsReductions(opts) {
 		m, err := bindManagedReductions(&b, src)
 		return checkMachine(t, m, err, opts)
 	}
@@ -346,4 +346,4 @@ func CheckChoiceCount(n int, site string) int {
 
 type ModelPanic = search.ModelPanic
 
-func NewModelPanic(text, typ string) ModelPanic { return search.ModelPanic{Fault(text), typ} }
+func NewModelPanic(text, typ string) ModelPanic { return search.ModelPanic{Fault: Fault(text), Type: typ} }

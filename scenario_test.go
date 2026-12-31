@@ -29,7 +29,7 @@ func TestDefaultActorNames(t *testing.T) {
 		s.Go("", func(a *Actor) { a.Step("break"); broken = true })
 		s.Invariant(func() bool { return !broken })
 	}
-	_, err := search.RunScenario(t, func(r *search.Scheduler) { r.Scenario = true; setup(&Scenario{r}) }, Options{})
+	_, err := search.Explore(t, setup, Options{})
 	if f, ok := err.(*Failure); !ok || !strings.Contains(f.Details, "actor0 ") {
 		t.Fatalf("native: %v", err)
 	}

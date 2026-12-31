@@ -101,7 +101,7 @@ func Test(t *testing.T, setup func(*Scenario), opts Options) Stats {
 func Explore(t *testing.T, setup func(*Scenario), opts Options) (Stats, error) {
 	t.Helper()
 	return RunScenario(t, func(r *Scheduler) {
-		r.Scenario = true
+		r.scenario = true
 		setup(&Scenario{r})
 	}, opts)
 }

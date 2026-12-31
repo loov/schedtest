@@ -28,7 +28,7 @@ func (r *Scheduler) AfterFunc(name string, d time.Duration, fn func(*Actor)) *Ti
 			fn(a)
 		}
 	})
-	if r.Scenario {
+	if r.scenario {
 		actor.name = name
 	}
 	return t

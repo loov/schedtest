@@ -257,7 +257,7 @@ func (p *randomProgram) recorded() Machine[randomState] {
 			}
 			// Reuse the buffers, as the model does.
 			rec.Words = WordSet{address(rec.Words.Reads, reads), address(rec.Words.Writes, writes)}
-			rec.Access = Access{Exact: &rec.Words}
+			rec.Access = Access{exact: &rec.Words}
 			if p.probes && c.Actor >= 0 && p.ops[c.Actor][s.PC[c.Actor]].kind == opIndirect {
 				rec.Words = WordSet{rec.Words.Reads[:0], rec.Words.Writes[:0]}
 				rec.Access.Probe = true

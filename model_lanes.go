@@ -377,7 +377,7 @@ func (s *image) laneIDs(e, parent *laneEntry) {
 
 // indexedReduction installs symmetry reduction for the declared group of
 // indexed actors.
-func (p *modelExecution) indexedReduction(m *search.Machine[ModelState]) {
+func (p *modelExecution) indexedReduction(m *Compiled) {
 	l := p.indexed
 	if l.n > 64 {
 		search.Bind(m).SymmetryReason = "Lanes: more than 64 workers"
@@ -529,7 +529,7 @@ func (p *modelExecution) SwapVariants(a, b ModelState, i, j, left int) []int {
 
 // laneWalk keeps runnable images on the recursion path and interns sorted keys
 // separately so back edges preserve actor numbering.
-func (p *modelExecution) laneWalk() search.Machine[ModelState] {
+func (p *modelExecution) laneWalk() Compiled {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	root := p.view(0).fork(-1)
@@ -553,7 +553,7 @@ func (p *modelExecution) laneWalk() search.Machine[ModelState] {
 // log. The program lock protects the shared tables, cache and bitmap.
 // Forked walkers also share work, including its step buffers and conflict
 // flags, so every use of work must hold p.mu.
-func (p *modelExecution) walkFrom(root *image, seen *orbitSet, work *workspace, checked bool) search.Machine[ModelState] {
+func (p *modelExecution) walkFrom(root *image, seen *orbitSet, work *workspace, checked bool) Compiled {
 	path := []laneEntry{{s: root, checked: checked}}
 	var keys [65]int64
 	key := root.orbitKey(&path[0], nil, keys[:0])
@@ -596,7 +596,7 @@ func (p *modelExecution) walkFrom(root *image, seen *orbitSet, work *workspace, 
 		return true
 	}
 	search.Bind(&m).StartConflict = func() bool { return work.conflict }
-	search.Bind(&m).ForkWalk = func(d ModelState) search.Machine[ModelState] {
+	search.Bind(&m).ForkWalk = func(d ModelState) Compiled {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		next := new(image)

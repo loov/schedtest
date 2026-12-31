@@ -105,7 +105,7 @@ type frameBinding struct {
 	variant string
 }
 
-func (b frameBinding) managed(check modeCheck) (search.Machine[ModelState], error) {
+func (b frameBinding) managed(check modeCheck) (Compiled, error) {
 	var saved any
 	if b.input != nil {
 		saved = copyCase(b.input.value)
@@ -153,7 +153,7 @@ func (b *frameBinding) managedHistory(events []Event) []WaitEdge {
 // Use managed IDs for manual steps, callbacks, accounting and reductions.
 // An intact search without these observations can still run entirely on
 // typed snapshots.
-func bindManagedReductions[S comparable](b *frameBinding, src search.Machine[S]) (search.Machine[ModelState], error) {
+func bindManagedReductions[S comparable](b *frameBinding, src search.Machine[S]) (Compiled, error) {
 	m, err := b.managed(nil)
 	if err != nil {
 		return m, err

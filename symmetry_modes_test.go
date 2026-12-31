@@ -137,7 +137,7 @@ func TestSymmetryModes(t *testing.T) {
 			})
 		}
 	}
-	if n := len(symmetryModes["Reduction"]); n != int(ReductionEntry) || (Options{Reduction: ReductionEntry + 1}).Validate() == nil {
+	if n := len(symmetryModes["Reduction"]); n != int(ReductionEntry) || search.ValidateOptions(Options{Reduction: ReductionEntry + 1}) == nil {
 		t.Errorf("%d reductions", n)
 	}
 	// Each pair includes an option with itself, which is the option alone.
@@ -154,7 +154,7 @@ func TestSymmetryModes(t *testing.T) {
 
 	defer func() { symcheck.Fault = 0 }()
 	symcheck.Fault = symcheck.Ref
-	compiled := func() search.Machine[ModelState] {
+	compiled := func() Compiled {
 		m, err := Compile(publishScenario)
 		if err != nil {
 			t.Fatal(err)
@@ -353,7 +353,7 @@ func TestSymmetryDropped(t *testing.T) {
 // TestSymmetryReplacedCheck installs checks that tell the workers of a
 // symmetric program apart. The search may not merge states then.
 func TestSymmetryReplacedCheck(t *testing.T) {
-	compiled := func() search.Machine[ModelState] {
+	compiled := func() Compiled {
 		m, err := Compile(func(s *Scenario) {
 			slots := make([]int, 3)
 			for id := range checkedWorker(3) {
@@ -367,7 +367,7 @@ func TestSymmetryReplacedCheck(t *testing.T) {
 		return m
 	}
 	// last fails if the last worker ended before both others began.
-	last := func(m search.Machine[ModelState]) func(ModelState) error {
+	last := func(m Compiled) func(ModelState) error {
 		offer := m.Offer
 		return func(s ModelState) error {
 			for i, want := range []int{1, 1, 0} {

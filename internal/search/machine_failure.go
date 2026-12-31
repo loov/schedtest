@@ -85,9 +85,9 @@ func (x *traversal[S]) failure(original *Machine[S], opts Options, route []Choic
 		x.path = []Choice{}
 	}
 	f := &Failure{Run: x.stats.Runs, Cause: err, Path: x.path, requested: route,
-		Stutter: opts.Stutter, weakFair: opts.WeakFair, customFair: len(opts.FairActions) > 0}
+		stutter: opts.Stutter, weakFair: opts.WeakFair, customFair: len(opts.FairActions) > 0}
 	if len(route) > opts.MaxSteps {
-		f.RequestLimit = opts.MaxSteps
+		f.requestLimit = opts.MaxSteps
 	}
 	if opts.Graph != nil {
 		opts.Graph.highlight(x.path)

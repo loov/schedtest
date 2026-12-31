@@ -67,7 +67,7 @@ func (m SourceMutation) Run(run func(ModelConfig) (Stats, error)) (MutationResul
 		return r, nil
 	}
 	// A script's unmet expectation is a detection too.
-	if f, ok := search.SearchFailure(err); ok && (search.ModelFailure(f.Cause) || f.Script != nil && f.Script.Missed) {
+	if f, ok := search.SearchFailure(err); ok && (search.ModelFailure(f.Cause) || search.MissedPredicate(f)) {
 		r.Failure = f
 		return r, nil
 	}

@@ -108,7 +108,7 @@ func TestCheckpointRejectsReplay(t *testing.T) {
 	for _, tt := range []struct{ schedule, flag string }{{"0", ""}, {"", "0"}} {
 		*ReplayFlag = tt.flag
 		st, err := m.Explore(Options{Checkpoint: cp, Schedule: tt.schedule})
-		if err == nil || !strings.Contains(err.Error(), "checkpoint") || st != (Stats{}) || cp.Data.Version != 0 {
+		if err == nil || !strings.Contains(err.Error(), "checkpoint") || st != (Stats{}) || cp.data.Version != 0 {
 			t.Errorf("schedule %q, replay flag %q: %v, %v", tt.schedule, tt.flag, st, err)
 		}
 	}

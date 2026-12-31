@@ -39,9 +39,9 @@ func (m Machine[Snapshot]) ReplayNative(t *testing.T, failure error) (NativeRepl
 // replayFunc reruns a model failure against the original Go code.
 type ReplayFunc func(*testing.T, *Failure) (NativeReplay, error)
 
-// runRoute executes one validated projection. Check the actual choices
+// RunRoute executes one validated projection. Check the actual choices
 // before comparing failures, including the native names of group members.
-func (result *NativeReplay) RunRoute(t *testing.T, route []Choice, setup func(*Scenario), finish func() error) (bool, error) {
+func RunRoute(result *NativeReplay, t *testing.T, route []Choice, setup func(*Scenario), finish func() error) (bool, error) {
 	result.Schedule = Schedule(route)
 	var actual []Choice
 	// Call search directly. Explore would minimize the failure and
@@ -49,7 +49,7 @@ func (result *NativeReplay) RunRoute(t *testing.T, route []Choice, setup func(*S
 	// have more steps after the route, so leave room in the limit.
 	var nativeTerminal bool
 	scenario := func(r *Scheduler) {
-		r.Scenario, r.orderedStop = true, true
+		r.scenario, r.orderedStop = true, true
 		setup(&Scenario{r})
 		if finish != nil {
 			// As in linearTerminal, check the history only after all

@@ -66,8 +66,8 @@ func ReportRun(t testing.TB, scheduling command.Scheduling, o Options, st Stats,
 		}
 	}
 	var prefix string
-	if f.Script != nil {
-		prefix = f.Script.context + ": "
+	if f.script != nil {
+		prefix = f.script.context + ": "
 	}
 	r := command.Record{Scheduling: scheduling, Package: StartDir, Test: t.Name(), Schedule: Schedule(f.Reproducer()), Cause: prefix + FailureSignature(f.Cause)}
 	if p, ok := Find[*PanicFailure](f.Cause); ok {

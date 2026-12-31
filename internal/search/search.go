@@ -80,7 +80,7 @@ func SearchPaths(t *testing.T, setup func(*Scheduler), opts Options) (Stats, err
 	if err := opts.defaults(command.Native); err != nil {
 		return Stats{}, err
 	}
-	if err := opts.Validate(); err != nil {
+	if err := ValidateOptions(opts); err != nil {
 		return Stats{}, err
 	}
 	if name := opts.without(onNative); name != "" {
@@ -165,7 +165,7 @@ func SearchPaths(t *testing.T, setup func(*Scheduler), opts Options) (Stats, err
 			path := x.choices()
 			f := &Failure{native: true, needsStop: needsStop, Run: x.Runs, Cause: err, Path: path, requested: route, nativeAudit: opts.Audit}
 			if len(route) > opts.MaxSteps {
-				f.RequestLimit = opts.MaxSteps
+				f.requestLimit = opts.MaxSteps
 			}
 			if opts.PreemptionBound != nil {
 				f.nativeBound = new(*opts.PreemptionBound)

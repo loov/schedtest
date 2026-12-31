@@ -40,18 +40,18 @@ func functionName(full string) string {
 // Compile prepares a scenario for repeated searches with different options.
 // Call it inside [Run], [RunWithVariants] or [RunBenchmark], or in a package
 // using CompiledTestMain.
-func Compile(setup func(*Scenario)) (search.Machine[ModelState], error) {
+func Compile(setup func(*Scenario)) (Compiled, error) {
 	return ModelConfig{}.Compile(setup)
 }
 
 // Compile binds a named or inline scenario in a compiled test binary.
-func (cfg ModelConfig) Compile(setup func(*Scenario)) (search.Machine[ModelState], error) {
+func (cfg ModelConfig) Compile(setup func(*Scenario)) (Compiled, error) {
 	return cfg.compileScenario(setup, nil, crossCheck())
 }
 
 // CompileCase builds a scenario with a fixed input value. Like [Compile],
 // it requires a compiled test binary.
-func CompileCase[Case any](input Case, setup func(*Scenario, Case)) (search.Machine[ModelState], error) {
+func CompileCase[Case any](input Case, setup func(*Scenario, Case)) (Compiled, error) {
 	return CompileCaseWithConfig(ModelConfig{}, input, setup)
 }
 
@@ -68,7 +68,7 @@ type compiledCase struct {
 // CompileCaseWithConfig applies cfg when compiling a fixed input. Each
 // native run gets a shallow copy of a pointer input. Data it references
 // is shared between runs.
-func CompileCaseWithConfig[Case any](cfg ModelConfig, input Case, setup func(*Scenario, Case)) (search.Machine[ModelState], error) {
+func CompileCaseWithConfig[Case any](cfg ModelConfig, input Case, setup func(*Scenario, Case)) (Compiled, error) {
 	return cfg.compileScenario(setup, bindCase(input, setup), crossCheck())
 }
 

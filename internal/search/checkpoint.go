@@ -36,7 +36,7 @@ var checkpointProcess = rand.Text()
 // counts every state visited since the checkpoint started.
 type Checkpoint struct {
 	ID   string
-	Data frontier
+	data frontier
 	busy atomic.Bool
 	done atomic.Bool // published at the last release
 }
@@ -82,11 +82,11 @@ func (c *Checkpoint) MarshalBinary() ([]byte, error) {
 		return nil, err
 	}
 	defer c.release()
-	if c.Data.Failed {
+	if c.data.Failed {
 		return nil, fmt.Errorf("schedtest: failed checkpoint cannot be saved")
 	}
 	var buf bytes.Buffer
-	data := c.Data
+	data := c.data
 	if data.Version == 0 {
 		data.ID = c.ID
 	}
@@ -121,7 +121,7 @@ func (c *Checkpoint) UnmarshalBinary(b []byte) error {
 	}
 	if d.Version == 0 && d.ID != "" && d.ID == c.ID {
 		// Saved before its first search.
-		c.Data = frontier{}
+		c.data = frontier{}
 		return nil
 	}
 	if d.Version != checkpointVersion || c.ID == "" || d.ID != c.ID || d.Hits == nil || d.Seen == nil {
@@ -132,7 +132,7 @@ func (c *Checkpoint) UnmarshalBinary(b []byte) error {
 			return fmt.Errorf("schedtest: invalid checkpoint: step %d is outside the choices saved for it", i+1)
 		}
 	}
-	c.Data = d
+	c.data = d
 	return nil
 }
 
@@ -169,7 +169,7 @@ func (c *Checkpoint) claim() error {
 
 // release publishes the result for Done and ends the claim.
 func (c *Checkpoint) release() {
-	c.done.Store(c.Data.Completed && !c.Data.Failed && !c.Data.OverBudget)
+	c.done.Store(c.data.Completed && !c.data.Failed && !c.data.OverBudget)
 	c.busy.Store(false)
 }
 
@@ -209,12 +209,12 @@ func (x *traversal[S]) openCheckpoint() (_ *Checkpoint, err error) {
 		}
 	}()
 	defer CatchPanic(&err)
-	c := campaign[S]{traversal: x, frontier: &cp.Data}
+	c := campaign[S]{traversal: x, frontier: &cp.data}
 	config := fmt.Sprintf("%T/%d/%s", x.machine.Initial, x.machine.Actors, x.opts.saved()) + string(c.key(&x.machine.Initial, -1))
 	if c.Version == 0 {
-		cp.Data = frontier{Version: checkpointVersion, ID: cp.ID, Config: config, Machine: x.machine.bind.instance, Hits: map[Choice]int{}, Seen: make(map[string]int, x.opts.ExpectedStates)}
+		cp.data = frontier{Version: checkpointVersion, ID: cp.ID, Config: config, Machine: x.machine.bind.instance, Hits: map[Choice]int{}, Seen: make(map[string]int, x.opts.ExpectedStates)}
 		for _, g := range x.machine.bind.Goals {
-			cp.Data.Goals = append(cp.Data.Goals, g.name)
+			cp.data.Goals = append(cp.data.Goals, g.name)
 		}
 		if c.Machine != 0 {
 			c.Process = checkpointProcess
@@ -237,7 +237,7 @@ func (x *traversal[S]) openCheckpoint() (_ *Checkpoint, err error) {
 // traversal leaves the checkpoint unusable.
 func (x *traversal[S]) budget(cp *Checkpoint) (err error) {
 	defer CatchPanic(&err)
-	c := campaign[S]{traversal: x, frontier: &cp.Data}
+	c := campaign[S]{traversal: x, frontier: &cp.data}
 	defer func() { x.stats.States = len(c.Seen) }()
 	if !c.Completed {
 		// A panic can leave a branch half explored. Allow

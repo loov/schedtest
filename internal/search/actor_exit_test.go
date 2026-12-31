@@ -51,7 +51,7 @@ func TestActorTestExit(t *testing.T) {
 		}
 		for api, setup := range map[string]func(*Scheduler){
 			"Scheduler": func(r *Scheduler) { first = 0; r.Go(body); r.Go(body) },
-			"Scenario":  func(r *Scheduler) { first = 0; r.Scenario = true; (&Scenario{r}).Group("g", 2, body) },
+			"Scenario":  func(r *Scheduler) { first = 0; r.scenario = true; (&Scenario{r}).Group("g", 2, body) },
 		} {
 			st, err := SearchPaths(t, setup, Options{})
 			f, ok := Find[*Failure](err)
@@ -91,7 +91,7 @@ func TestActorGoexit(t *testing.T) {
 	} {
 		var ran []int
 		st, err := SearchPaths(t, func(r *Scheduler) {
-			r.Scenario = true
+			r.scenario = true
 			ran = nil
 			(&Scenario{r}).Group("g", 2, func(a *Actor) {
 				defer func() { ran = append(ran, a.Index()) }()

@@ -120,14 +120,14 @@ func unavailable(j int, c Choice) error {
 // itself, Cause holds a stand-in that formats like it and that errors.Is and
 // errors.As can still search.
 type Failure struct {
-	Script        *scriptFailure
+	script        *scriptFailure
 	Graph         *StateGraph
 	needsStop     bool
 	Events        []Event
 	Waits         []string
 	WaitFor       []WaitEdge
 	requested     []Choice
-	RequestLimit  int // polls at this step can fail before the next requested choice
+	requestLimit  int // polls at this step can fail before the next requested choice
 	Run           int
 	Cause         error
 	reducedCause  error
@@ -136,7 +136,7 @@ type Failure struct {
 	warnings      string
 	stackSites    bool // the model puts the location before the stack and source text
 	// These options decide whether a path fails its progress conditions.
-	Stutter, weakFair, customFair bool
+	stutter, weakFair, customFair bool
 	native                        bool // replay with goroutines
 	nativeBound                   *int
 	nativeAudit                   bool
@@ -170,7 +170,7 @@ func (f *Failure) Reproducer() []Choice {
 // available, otherwise the original path. A requested replay can hold more
 // steps than ran, so reports that describe the failure use this and only
 // instructions to repeat it use Reproducer.
-func (f *Failure) Ran() []Choice {
+func Ran(f *Failure) []Choice {
 	if f.Shorter != nil {
 		return f.Shorter
 	}
@@ -179,7 +179,7 @@ func (f *Failure) Ran() []Choice {
 
 // reportCause keeps wrapped detail such as a history with the path that
 // produced it. Matches deliberately ignores that detail.
-func (f *Failure) ReportCause() error {
+func ReportCause(f *Failure) error {
 	if f.reducedCause != nil {
 		return f.reducedCause
 	}
@@ -190,11 +190,11 @@ func (f *Failure) ReportCause() error {
 func (f *Failure) Error() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "schedtest: path %d: ", f.Run)
-	if f.Script != nil {
-		fmt.Fprintf(&b, "%s: ", f.Script.context)
+	if f.script != nil {
+		fmt.Fprintf(&b, "%s: ", f.script.context)
 	}
-	fmt.Fprintf(&b, "%v\nsteps: ", f.ReportCause())
-	for i, c := range f.Ran() {
+	fmt.Fprintf(&b, "%v\nsteps: ", ReportCause(f))
+	for i, c := range Ran(f) {
 		if i != 0 {
 			b.WriteString(", ")
 		}
@@ -587,7 +587,7 @@ func (m Machine[Snapshot]) diagnose(f *Failure, o Options, shrink bool) {
 	}
 	f.stackSites = m.bind.Managed != nil
 	f.Events, f.Waits, f.WaitFor = nil, nil, nil
-	err := NewReplay(m.recording(f), o).Run(f.Ran())
+	err := NewReplay(m.recording(f), o).Run(Ran(f))
 	var diverged error
 	if history := m.replayHistory(); history != nil {
 		func() {
@@ -730,3 +730,9 @@ func MinimizeInputs[Case comparable](input Case, smaller func(Case) []Case, run 
 	}
 	return input, result
 }
+
+// ReplayLimits returns the options needed to repeat a model failure.
+func ReplayLimits(f *Failure) Options { return Options{Stutter: f.stutter, MaxSteps: f.requestLimit} }
+
+// MissedPredicate reports a failed expectation in a replay script.
+func MissedPredicate(f *Failure) bool { return f.script != nil && f.script.Missed }

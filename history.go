@@ -61,13 +61,13 @@ func (h *History[Input, Output]) Operations() []Operation[Input, Output] {
 // sequential specification. Inputs and outputs may be booleans, integers,
 // strings, arrays or structs of those values with exported fields.
 // Like [Compile], it requires a compiled test binary.
-func CompileLinear[Reference comparable, Input any, Output comparable](cfg ModelConfig, initial Reference, step func(Reference, Input) (Reference, Output), setup func(*Scenario, *History[Input, Output])) (search.Machine[ModelState], error) {
+func CompileLinear[Reference comparable, Input any, Output comparable](cfg ModelConfig, initial Reference, step func(Reference, Input) (Reference, Output), setup func(*Scenario, *History[Input, Output])) (Compiled, error) {
 	return compileLinear(cfg, initial, step, setup, setup, nil)
 }
 
 // CompileLinearCase supplies a fresh copy of input to each execution.
 // Case follows the same restrictions as a non-pointer CompileCase input.
-func CompileLinearCase[Reference comparable, Input any, Output comparable, Case any](cfg ModelConfig, initial Reference, step func(Reference, Input) (Reference, Output), input Case, setup func(*Scenario, *History[Input, Output], *Case)) (search.Machine[ModelState], error) {
+func CompileLinearCase[Reference comparable, Input any, Output comparable, Case any](cfg ModelConfig, initial Reference, step func(Reference, Input) (Reference, Output), input Case, setup func(*Scenario, *History[Input, Output], *Case)) (Compiled, error) {
 	saved := input
 	return compileLinear(cfg, initial, step, setup, func(s *Scenario, h *History[Input, Output]) {
 		x := input
@@ -77,16 +77,16 @@ func CompileLinearCase[Reference comparable, Input any, Output comparable, Case 
 
 // compileLinear checks recorded calls against the same sequential
 // specification during model search and native replay.
-func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S, step func(S, I) (S, O), source any, setup func(*Scenario, *History[I, O]), input any) (search.Machine[ModelState], error) {
+func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S, step func(S, I) (S, O), source any, setup func(*Scenario, *History[I, O]), input any) (Compiled, error) {
 	if step == nil {
-		return search.Machine[ModelState]{}, fmt.Errorf("schedtest: missing reference step")
+		return Compiled{}, fmt.Errorf("schedtest: missing reference step")
 	}
-	terminal := func(m search.Machine[ModelState], reference bool) func(ModelState) error {
+	terminal := func(m Compiled, reference bool) func(ModelState) error {
 		return linearTerminal(m, initial, step, reference)
 	}
 	m, err := cfg.compileScenario(source, &compiledCase{value: input, history: []reflect.Type{reflect.TypeFor[I](), reflect.TypeFor[O]()}, terminal: terminal}, crossCheck())
 	if err != nil {
-		return search.Machine[ModelState]{}, err
+		return Compiled{}, err
 	}
 	check := func(calls []Operation[I, O]) error {
 		_, err := Linearize(initial, calls, step)
@@ -146,7 +146,7 @@ func (p *linearPrefix[S, I, O]) check(common int, initial S, step func(S, I) (S,
 
 // linearTerminal checks completed histories and reruns a failed prefix check
 // from the start to report full call positions.
-func linearTerminal[S comparable, I any, O comparable](plan search.Machine[ModelState], initial S, step func(S, I) (S, O), reference bool) func(ModelState) error {
+func linearTerminal[S comparable, I any, O comparable](plan Compiled, initial S, step func(S, I) (S, O), reference bool) func(ModelState) error {
 	pool := sync.Pool{New: func() any { return new(linearPrefix[S, I, O]) }}
 	return func(state ModelState) error {
 		if err := plan.Terminal(state); err != nil {

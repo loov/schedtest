@@ -117,7 +117,7 @@ func TestSourceMutationLimitation(t *testing.T) {
 // detection and returns a script mistake, such as an unknown predicate,
 // as an error.
 func TestSourceMutationScript(t *testing.T) {
-	m := search.Machine[ModelState]{
+	m := Compiled{
 		Actors: 1,
 		Offer: func(s ModelState, i int) (string, int) {
 			if s != 0 {

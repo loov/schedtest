@@ -348,7 +348,7 @@ func (k *laneChecker) mirror(s, next *image, c Choice) {
 	for range min(k.count, laneCheckOrders) {
 		// All orders for all steps of one state can take long.
 		if search.Past(k.deadline) {
-			k.err = &search.Asymmetry{search.OutOfTime, true}
+			k.err = &search.Asymmetry{What: search.OutOfTime, Cut: true}
 			return
 		}
 		to := k.order(k.turn)
@@ -404,7 +404,7 @@ func (k *laneChecker) match(s, m, next *image, c, d Choice, n int, to []int) {
 	var failure string
 	for v := range n {
 		if search.Past(k.deadline) {
-			k.err = &search.Asymmetry{search.OutOfTime, true}
+			k.err = &search.Asymmetry{What: search.OutOfTime, Cut: true}
 			return
 		}
 		if d.Variant = v; !k.step(got, m, d) {

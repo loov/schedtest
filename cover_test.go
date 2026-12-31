@@ -90,7 +90,9 @@ func TestCheckpointCover(t *testing.T) {
 			t.Fatal(w, err)
 		}
 	}
-	cp.Data.Goals[0] = "changed"
+	// Reusing the checkpoint with a different set of goals must fail,
+	// even after the original search has finished.
+	search.Bind(&m).Goals[0] = search.NewGoal("changed", func(ModelState) bool { return true })
 	if _, err := m.Explore(Options{Checkpoint: cp}); err == nil {
 		t.Fatal("accepted changed goals")
 	}

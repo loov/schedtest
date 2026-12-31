@@ -230,17 +230,17 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 			// Accounting can fail before traversal or while reporting its
 			// result. Only a genuine byte limit permits a retry.
 			if storage.err != nil && !storage.full {
-				cp.Data.Failed = true
+				cp.data.Failed = true
 			}
 			cp.release()
 		}()
 	}
 	var covered *coverage[Snapshot]
-	if len(m.bind.Goals) > 0 || opts.Checkpoint != nil && len(opts.Checkpoint.Data.Goals) > 0 {
+	if len(m.bind.Goals) > 0 || opts.Checkpoint != nil && len(opts.Checkpoint.data.Goals) > 0 {
 		covered = &coverage[Snapshot]{pending: slices.Clone(m.bind.Goals)}
 		covered.keep(m.bind.reached)
 		if opts.Checkpoint != nil {
-			if err := covered.restore(&cp.Data); err != nil {
+			if err := covered.restore(&cp.data); err != nil {
 				return Stats{}, err
 			}
 		}
@@ -271,7 +271,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 	}
 	if err := storage.check(); err != nil {
 		if cp != nil {
-			x.stats.States = len(cp.Data.Seen)
+			x.stats.States = len(cp.data.Seen)
 		}
 		return x.stats, err
 	}
@@ -345,10 +345,10 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 	// Save the witnesses before any return. A resumed search does not
 	// revisit the states that reached them.
 	if covered != nil && opts.Checkpoint != nil {
-		cp.Data.Covered = covered.hits
+		cp.data.Covered = covered.hits
 	}
 	if cp != nil {
-		cp.Data.OverBudget = full
+		cp.data.OverBudget = full
 	}
 	if storage.full {
 		x.stats.Complete = false
@@ -362,11 +362,11 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 		return x.failure(&original, opts, route, issue)
 	}
 	if covered != nil {
-		if opts.Checkpoint != nil && !cp.Data.Completed {
+		if opts.Checkpoint != nil && !cp.data.Completed {
 			return x.stats, nil
 		}
 		if cp != nil {
-			cp.Data.Failed = true
+			cp.data.Failed = true
 		}
 		// Minimizing witnesses resumes the machine and can allocate
 		// snapshots after the traversal has finished.
@@ -379,13 +379,13 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 		err = original.isolatedError(func() error { return covered.report(m, opts, route, overBudget) })
 		if storage.err != nil {
 			if cp != nil {
-				cp.Data.Failed, cp.Data.OverBudget = !storage.full, storage.full
+				cp.data.Failed, cp.data.OverBudget = !storage.full, storage.full
 			}
 			x.stats.Complete, x.stats.BoundComplete = false, false
 			return x.stats, storage.err
 		}
 		if cp != nil {
-			cp.Data.Failed = err != nil
+			cp.data.Failed = err != nil
 		}
 		if err != nil {
 			if skipped {

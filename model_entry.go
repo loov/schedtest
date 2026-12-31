@@ -4,9 +4,9 @@ import "github.com/loov/schedtest/internal/search"
 
 // bindEntry keeps the proof about entry steps local to the model that
 // provided them, see machineHooks.
-func (p *modelExecution) bindEntry(m *search.Machine[ModelState]) {
+func (p *modelExecution) bindEntry(m *Compiled) {
 	original := *m
-	search.Bind(m).Entry = func(current search.Machine[ModelState]) ([]Choice, func(ModelState) bool) {
+	search.Bind(m).Entry = func(current Compiled) ([]Choice, func(ModelState) bool) {
 		if !search.Unchanged(&current, &original, search.InEntry) {
 			return nil, nil
 		}

@@ -86,7 +86,7 @@ func (x *traversal[S]) execute(original *Machine[S], cp *Checkpoint, covered *co
 		if covered != nil {
 			err = covered.attach(&x.machine, &x.path)
 			if err != nil && cp != nil {
-				cp.Data.Failed = true
+				cp.data.Failed = true
 			}
 		}
 		if err == nil {
@@ -284,10 +284,10 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 				union.Write |= a.Write
 				union.Probe = union.Probe || a.Probe
 				union.Unknown = union.Unknown || a.Unknown
-				if a.Exact != nil {
+				if a.exact != nil {
 					exact = true
-					x.reads = append(x.reads, a.Exact.Reads...)
-					x.writes = append(x.writes, a.Exact.Writes...)
+					x.reads = append(x.reads, a.exact.Reads...)
+					x.writes = append(x.writes, a.exact.Writes...)
 				}
 				child, probe = x.stepSleep(depth, c.Actor, earlier, a, x.step.Moved)
 			}
@@ -332,7 +332,7 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 		// The clock runs last, so nothing follows that could sleep on it.
 		if x.step != nil && c.Actor >= 0 {
 			if exact {
-				union.Exact = x.keepWords(readStart, writeStart, count)
+				union.exact = x.keepWords(readStart, writeStart, count)
 			}
 			x.sleepAccess[depth][actor] = union
 		}

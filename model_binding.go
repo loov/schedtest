@@ -142,7 +142,7 @@ func (b modelBinding) initialize(reference bool) *image {
 }
 
 // build wires the selected execution mode into the search machine.
-func (b modelBinding) build(mode ModelMode, terminal terminalCheck) search.Machine[ModelState] {
+func (b modelBinding) build(mode ModelMode, terminal terminalCheck) Compiled {
 	s := b.initialize(mode != ModelOptimized)
 	if mode == ModelCompare {
 		peer := b.initialize(false)
@@ -168,7 +168,7 @@ func (b modelBinding) build(mode ModelMode, terminal terminalCheck) search.Machi
 		defer p.mu.Unlock()
 		return p.view(state).offer(id)
 	}
-	p.fullCopy = func() search.Machine[ModelState] { return b.build(ModelReference, terminal) }
+	p.fullCopy = func() Compiled { return b.build(ModelReference, terminal) }
 	peer := s.peer
 	m.StorageBytes = func() int64 {
 		p.mu.RLock()
@@ -221,12 +221,7 @@ func (b modelBinding) build(mode ModelMode, terminal terminalCheck) search.Machi
 			n.advanceWith(c, &work)
 			if rec != nil {
 				n.tracking, n.exactWords = nil, nil
-				// The set is valid until the search's next step.
-				w := &rec.Words
-				slices.Sort(w.Reads)
-				slices.Sort(w.Writes)
-				w.Reads, w.Writes = slices.Compact(w.Reads), slices.Compact(w.Writes)
-				rec.Access.Exact = w
+				rec.FinishWords()
 				if n.failure != "" {
 					rec.Access = search.Access{Unknown: true}
 				}
@@ -263,7 +258,11 @@ func (b modelBinding) build(mode ModelMode, terminal terminalCheck) search.Machi
 		search.Bind(&m).Goals = append(search.Bind(&m).Goals, search.NewGoal(label, func(state ModelState) bool { return p.holds(state, fn) }))
 	}
 	for _, r := range p.responses {
-		m.Responses = append(m.Responses, search.Response[ModelState]{r.name, func(s ModelState) bool { return p.holds(s, r.when) }, func(s ModelState) bool { return p.holds(s, r.then) }})
+		m.Responses = append(m.Responses, search.Response[ModelState]{
+			Name: r.name,
+			When: func(s ModelState) bool { return p.holds(s, r.when) },
+			Then: func(s ModelState) bool { return p.holds(s, r.then) },
+		})
 	}
 	if p.eventually != 0 {
 		m.Eventually = func(state ModelState) bool {
@@ -295,7 +294,7 @@ func (b modelBinding) build(mode ModelMode, terminal terminalCheck) search.Machi
 	}
 	if s.flat == nil && !p.uncached {
 		original := m
-		search.Bind(&m).RecordResume = func(current search.Machine[ModelState], rec *search.StepRecord) func(ModelState, Choice) ModelState {
+		search.Bind(&m).RecordResume = func(current Compiled, rec *search.StepRecord) func(ModelState, Choice) ModelState {
 			// Recording would bypass a Resume or Access that the caller
 			// replaced, and would miss what a replaced Offer reads.
 			if !search.Unchanged(&current, &original, search.InRecord) {

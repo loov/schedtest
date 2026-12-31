@@ -27,7 +27,7 @@ func (f *Failure) events() []Event {
 		return f.Events
 	}
 	var events []Event
-	for i, c := range f.Ran() {
+	for i, c := range Ran(f) {
 		events = append(events, Event{Step: i + 1, Choice: c})
 	}
 	return events
@@ -115,7 +115,7 @@ func (f *Failure) Timeline() string {
 // named, zero-argument plan constructor in the same package. Native
 // failures use Plan.Replay and require a matching Setup.
 func (f *Failure) WriteRegression(w io.Writer, pkg, test, constructor string) error {
-	if f.Script != nil {
+	if f.script != nil {
 		return fmt.Errorf("schedtest: use WriteScenario to preserve script commands")
 	}
 	method := "Test"
@@ -155,7 +155,7 @@ func configSource(cfg ModelConfig, setup string) (string, error) {
 
 // WriteScenario writes a replay test for a named setup in the same
 // package. It includes the shortest known schedule. Native failures
-// use Test and ignore cfg. Model failures declare cfg before running
+// use native.Check and ignore cfg. Model failures declare cfg before running
 // the compiled test.
 // Script failures replay the commands, including predicate checks.
 func (f *Failure) WriteScenario(w io.Writer, pkg, test, setup string, cfg ModelConfig) error {
@@ -166,8 +166,8 @@ func (f *Failure) WriteScenario(w io.Writer, pkg, test, setup string, cfg ModelC
 	if err != nil {
 		return err
 	}
-	if f.Script != nil {
-		return f.Script.writeScenario(w, pkg, test, setup, config, f.Cause)
+	if f.script != nil {
+		return f.script.writeScenario(w, pkg, test, setup, config, f.Cause)
 	}
 	call := scenarioBody(config, "cfg.Check(t,"+setup+",opts)")
 	return f.writeTest(w, pkg, test, setup, call, "")
@@ -257,18 +257,18 @@ func (f *Failure) ReplayOptions() (string, error) {
 	switch {
 	case path == nil:
 		return "", fmt.Errorf("schedtest: missing regression schedule")
-	case f.Script != nil && f.Script.predicate:
+	case f.script != nil && f.script.predicate:
 		return "", fmt.Errorf("schedtest: use WriteScenario to preserve the failing script predicate")
-	case f.Script != nil && !ModelFailure(f.Cause):
+	case f.script != nil && !ModelFailure(f.Cause):
 		return "", fmt.Errorf("schedtest: a schedule cannot replay the unmet expectation of a script")
-	case f.customFair && (needsFairActions(f.ReportCause()) || Has[PathLimit](f.Cause)):
+	case f.customFair && (needsFairActions(ReportCause(f)) || Has[PathLimit](f.Cause)):
 		return "", fmt.Errorf("schedtest: cannot generate custom FairActions for a progress check or step limit")
 	}
 	// Leave room for another step unless the limit mattered. Polling
 	// offers or pending responses at the limit can itself panic.
 	steps := max(DefaultMaxSteps, len(path)+1)
-	if f.RequestLimit > 0 {
-		steps = f.RequestLimit
+	if f.requestLimit > 0 {
+		steps = f.requestLimit
 	} else if limit, ok := Find[PathLimit](f.Cause); ok {
 		steps = int(limit)
 	}
@@ -276,7 +276,7 @@ func (f *Failure) ReplayOptions() (string, error) {
 	if f.nativeAudit {
 		opts += ",Audit:" + gosource.Bool(true)
 	}
-	if f.Stutter {
+	if f.stutter {
 		opts += ",Stutter:" + gosource.Bool(true)
 	}
 	if f.weakFair {
@@ -376,12 +376,12 @@ func (f *Failure) WriteHTML(w io.Writer) error {
 	// The heading keeps the script context and the first line of the
 	// cause. A linearizability history or explanation follows below it.
 	cause := "No cause recorded"
-	if err := f.ReportCause(); err != nil {
+	if err := ReportCause(f); err != nil {
 		cause = err.Error()
 	}
 	cause += f.warnings
-	if f.Script != nil {
-		cause = f.Script.context + ": " + cause
+	if f.script != nil {
+		cause = f.script.context + ": " + cause
 	}
 	cause = strings.ToValidUTF8(cause, "�")
 	title, _, _ := strings.Cut(cause, "\n")

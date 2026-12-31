@@ -159,7 +159,7 @@ func (s Script) Execute(m Machine[ModelState], check bool) (path []Choice, err e
 	} else if opts.MaxSteps == 0 {
 		opts.MaxSteps = DefaultMaxSteps
 	}
-	if err := opts.Validate(); err != nil {
+	if err := ValidateOptions(opts); err != nil {
 		return nil, err
 	}
 	if check {
@@ -366,7 +366,7 @@ func (r *scriptRun) failure(s Script, check bool, err error) *Failure {
 	if r.route != nil && len(r.Path) < len(r.route) {
 		context += fmt.Sprintf(" (%v)", r.shortReplay())
 	}
-	f := &Failure{Run: 1, Path: r.Path, Cause: err, requested: r.route, Script: &scriptFailure{
+	f := &Failure{Run: 1, Path: r.Path, Cause: err, requested: r.route, script: &scriptFailure{
 		commands: append([]scriptCommand(nil), s.commands...), context: context,
 		check: check, weakFair: s.WeakFair, customFair: len(s.FairActions) > 0, maxSteps: r.maxSteps,
 		Missed: r.missed, predicate: r.predicate,

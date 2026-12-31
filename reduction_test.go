@@ -18,7 +18,7 @@ func TestRecordingStandsAside(t *testing.T) {
 			s.Go("add", func(a *Actor) { a.Step("add"); x[i] += step })
 		}
 	}
-	compile := func(step int) search.Machine[ModelState] {
+	compile := func(step int) Compiled {
 		m, err := CompileCase(step, setup)
 		if err != nil {
 			t.Fatal(err)
@@ -30,7 +30,7 @@ func TestRecordingStandsAside(t *testing.T) {
 	full := m.Search(t, Options{})
 	records := false
 	record := search.Bind(&m).RecordResume
-	search.Bind(&m).RecordResume = func(current search.Machine[ModelState], rec *search.StepRecord) func(ModelState, Choice) ModelState {
+	search.Bind(&m).RecordResume = func(current Compiled, rec *search.StepRecord) func(ModelState, Choice) ModelState {
 		resume := record(current, rec)
 		records = resume != nil
 		return resume
@@ -121,11 +121,11 @@ func TestReaderExitAccess(t *testing.T) {
 				t.Fatal("missing ownership conflict", shared, c.Actor, before, release)
 			}
 			// SharedMemory uses public access sets for sleep sets.
-			if !shared && record(exit).Independent(record(c)) {
+			if !shared && search.Independent(record(exit), record(c)) {
 				t.Fatal("missing recorded ownership conflict", c.Actor)
 			}
 		}
-		if !before.Independent(m.Access(s, 3)) {
+		if !search.Independent(before, m.Access(s, 3)) {
 			t.Fatal("unrelated actor conflicts with exit")
 		}
 		for _, r := range []Reduction{ReductionNone, ReductionEntry, ReductionPartialOrder, ReductionDynamicOrder, ReductionDPOR} {

@@ -201,7 +201,7 @@ func (o Options) forSchedule() Options {
 // validate rejects option values that no engine accepts. The native search
 // calls it before it starts, and Machine.validate calls it and adds the
 // constraints of value searches.
-func (o Options) Validate() error {
+func ValidateOptions(o Options) error {
 	for _, f := range []struct {
 		name     string
 		negative bool

@@ -173,7 +173,7 @@ func TestScriptRegression(t *testing.T) {
 	s.Advance(time.Second)
 	s.Until("reader", "held")
 	s.Expect("done")
-	f := Failure{Script: &scriptFailure{commands: s.commands, maxSteps: 12, weakFair: true, check: true}}
+	f := Failure{script: &scriptFailure{commands: s.commands, maxSteps: 12, weakFair: true, check: true}}
 	var buf bytes.Buffer
 	if err := f.WriteRegression(&buf, "demo", "TestFound", "plan"); err == nil {
 		t.Fatal("plan dropped script assertions")
@@ -187,7 +187,7 @@ func TestScriptRegression(t *testing.T) {
 		}
 	}
 	// A violation does not depend on fairness.
-	f.Script.customFair = true
+	f.script.customFair = true
 	f.Cause = Violation("bad")
 	if err := f.WriteScenario(&buf, "demo", "TestFound", "setup", ModelConfig{}); err != nil {
 		t.Fatal(err)
@@ -202,7 +202,7 @@ func TestScriptRegression(t *testing.T) {
 // quoted replay flag for an empty schedule.
 func TestHTMLHeading(t *testing.T) {
 	cause := fmt.Errorf("%w: after calls [0]\n  call 1 returned 2: [history]", Violation("history is not linearizable"))
-	f := Failure{Cause: cause, Path: []Choice{}, Script: &scriptFailure{context: "script command 1"}}
+	f := Failure{Cause: cause, Path: []Choice{}, script: &scriptFailure{context: "script command 1"}}
 	var b bytes.Buffer
 	if err := f.WriteHTML(&b); err != nil {
 		t.Fatal(err)
@@ -224,7 +224,7 @@ func TestHTMLHeading(t *testing.T) {
 	}
 	// A long heading is cut between runes.
 	b.Reset()
-	f.Script = nil
+	f.script = nil
 	f.Cause = Fault(strings.Repeat("a", 199) + "é")
 	if err := f.WriteHTML(&b); err != nil || !utf8.Valid(b.Bytes()) {
 		t.Fatal("heading split a rune", err)
@@ -272,7 +272,7 @@ func TestWaitEdgeString(t *testing.T) {
 	}
 }
 func TestRegressionBooleans(t *testing.T) {
-	f := Failure{Path: []Choice{{Actor: 0}}, Stutter: true, weakFair: true}
+	f := Failure{Path: []Choice{{Actor: 0}}, stutter: true, weakFair: true}
 	var buf bytes.Buffer
 	cfg := ModelConfig{SharedMemory: true, Replace: map[string]string{"true": "false"}}
 	if err := f.WriteScenario(&buf, "demo", "TestFound", "setup", cfg); err != nil {
@@ -320,7 +320,7 @@ func TestScenarioRegressionBuiltins(t *testing.T) {
 	} {
 		f := Failure{Path: []Choice{{}}}
 		if tc.script {
-			f.Script = &scriptFailure{}
+			f.script = &scriptFailure{}
 		}
 		var b bytes.Buffer
 		if err := f.WriteScenario(&b, "demo", "TestFound", tc.name, tc.cfg); (err == nil) != tc.ok {

@@ -152,7 +152,7 @@ func expectedCrossFailure(symbol string, overlay bool, model *modelExecution, pl
 
 var crossSeen sync.Map
 
-func (o crossOptions) checkModes(cfg ModelConfig, scenario, input any, linear bool, prepare func(bool) search.Machine[ModelState]) error {
+func (o crossOptions) checkModes(cfg ModelConfig, scenario, input any, linear bool, prepare func(bool) Compiled) error {
 	if symcheck.Fault != 0 {
 		return nil // the reduction is wrong on purpose
 	}
@@ -220,7 +220,7 @@ func (o crossOptions) checkModes(cfg ModelConfig, scenario, input any, linear bo
 // compareModes returns the failure that the plain search of m finds, if any,
 // and the disagreements of the other modes with it. complete is false when m
 // has too many paths to compare.
-func (o crossOptions) compareModes(m search.Machine[ModelState]) (fail error, complete bool, wrong []error) {
+func (o crossOptions) compareModes(m Compiled) (fail error, complete bool, wrong []error) {
 	// Without sites a failure is not minimized, which takes longer than
 	// finding it.
 	m.Site = nil
@@ -242,7 +242,7 @@ func (o crossOptions) compareModes(m search.Machine[ModelState]) (fail error, co
 		// A progress condition needs the whole graph.
 		limit.MaxRuns = 0
 	}
-	explore := func(m search.Machine[ModelState], opts Options) (st Stats, err error) {
+	explore := func(m Compiled, opts Options) (st Stats, err error) {
 		err = command.SearchFresh(func() error {
 			var failure error
 			st, failure = m.Explore(opts)

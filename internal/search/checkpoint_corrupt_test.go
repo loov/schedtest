@@ -90,7 +90,7 @@ func TestCheckpointFrames(t *testing.T) {
 		"actor delay":      {cursor{[]branch{{Choice{Delay: time.Second}, 1}}, 0, 0}, false},
 		"choice variant":   {cursor{[]branch{{Choice{Variant: -1}, 1}}, 0, 0}, false},
 	} {
-		saved := &Checkpoint{ID: "x", Data: frontier{Version: checkpointVersion, ID: "x", Seen: map[string]int{"a": 0}, Hits: map[Choice]int{{Label: "a"}: 1}, Frames: []cursor{{step, 0, 0}, tt.frame}}}
+		saved := &Checkpoint{ID: "x", data: frontier{Version: checkpointVersion, ID: "x", Seen: map[string]int{"a": 0}, Hits: map[Choice]int{{Label: "a"}: 1}, Frames: []cursor{{step, 0, 0}, tt.frame}}}
 		data, err := saved.MarshalBinary()
 		if err != nil {
 			t.Fatal(err)

@@ -30,7 +30,7 @@ type modelExecution struct {
 	asymmetric string
 	// laneWords is the buffer of laneIDs.
 	laneWords     []int64
-	fullCopy      func() search.Machine[ModelState]
+	fullCopy      func() Compiled
 	backings      map[backing]*backing
 	scratchWords  []byte
 	scratchRanges []object
@@ -506,7 +506,7 @@ func (s *image) checkError() error {
 			return Limitation(msg)
 		}
 		if s.panicType != "" {
-			return search.ModelPanic{Fault(msg), s.panicType}
+			return search.ModelPanic{Fault: Fault(msg), Type: s.panicType}
 		}
 		return Fault(msg)
 	}
@@ -568,7 +568,7 @@ func (s *image) raise() {
 		panic(limitation(strings.TrimPrefix(s.failure, "model: ")))
 	}
 	if s.panicType != "" {
-		panic(search.ModelPanic{Fault(s.failure), s.panicType})
+		panic(search.ModelPanic{Fault: Fault(s.failure), Type: s.panicType})
 	}
 	panic(s.failure)
 }

@@ -54,7 +54,7 @@ func limitMachine(actors int, clock, exact bool) Machine[limitState] {
 	}
 	if exact {
 		recordSteps(&m, func(_ limitState, c Choice) Access {
-			return Access{Exact: &WordSet{Writes: []int64{0}}, Unknown: c.Actor < 0}
+			return Access{exact: &WordSet{Writes: []int64{0}}, Unknown: c.Actor < 0}
 		})
 	}
 	return m
@@ -193,7 +193,7 @@ func TestRevisitSkipsExplored(t *testing.T) {
 func TestVariantWords(t *testing.T) {
 	var rec StepRecord
 	var read, write [1]int64
-	rec.Access.Exact = &WordSet{read[:], write[:]}
+	rec.Access.exact = &WordSet{read[:], write[:]}
 	x := traversal[int]{step: &rec, sleeps: map[int]uint64{}, opts: Options{MaxSteps: 2}}
 	x.machine = Machine[int]{Actors: 1,
 		Offer: func(s, i int) (string, int) {
@@ -209,7 +209,7 @@ func TestVariantWords(t *testing.T) {
 		if err := x.walk(); err != nil {
 			t.Fatal(err)
 		}
-		words := x.sleepAccess[0][0].Exact
+		words := x.sleepAccess[0][0].exact
 		if len(words.Reads) != 64 || len(words.Writes) != 4 {
 			t.Fatal(words)
 		}

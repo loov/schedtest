@@ -10,7 +10,7 @@ import (
 	"github.com/loov/schedtest/internal/search/visited"
 )
 
-func (opts Options) RequestsReductions() bool {
+func RequestsReductions(opts Options) bool {
 	return !opts.Compact && (opts.Symmetry || opts.Auto || opts.Reduction != ReductionNone)
 }
 
@@ -152,7 +152,7 @@ func BindPredicate[S comparable](m *Machine[S], name string, holds func(S) bool,
 
 // Both Check and a reusable machine need the same state table as manual
 // Resume calls for checkpoints, storage reports and memory limits.
-func (opts Options) NeedsSnapshotIDs() bool {
+func NeedsSnapshotIDs(opts Options) bool {
 	return opts.Checkpoint != nil || opts.Storage != nil || opts.MaxBytes != 0
 }
 
@@ -164,10 +164,10 @@ func (m *Machine[S]) directSearch(opts Options) searchMethods {
 	}
 	// Interchangeable installs the same explicit group on the typed
 	// machine. Use that declaration in both copied and compact searches.
-	if m.bind.Managed != nil && opts.RequestsReductions() && !m.bind.Execution.explicitExchange {
+	if m.bind.Managed != nil && RequestsReductions(opts) && !m.bind.Execution.explicitExchange {
 		return nil
 	}
-	if m.bind.Execution.reference() || opts.NeedsSnapshotIDs() {
+	if m.bind.Execution.reference() || NeedsSnapshotIDs(opts) {
 		return nil
 	}
 	direct := m.unmodifiedTypedMachine()

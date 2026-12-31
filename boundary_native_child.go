@@ -15,7 +15,7 @@ type NativeProjection = projection[any]
 // Recompute the route against the original machine before starting
 // any Go actor. Use the actual path, since a requested replay can have
 // extra choices beyond the first violation.
-func (b *frameBinding) compiledNative(m search.Machine[ModelState], setup func(*Scenario)) search.ReplayFunc {
+func (b *frameBinding) compiledNative(m Compiled, setup func(*Scenario)) search.ReplayFunc {
 	return func(t *testing.T, f *Failure) (NativeReplay, error) {
 		var result NativeReplay
 		plan := b.plan
@@ -25,7 +25,7 @@ func (b *frameBinding) compiledNative(m search.Machine[ModelState], setup func(*
 		// It also checks implicit operations and deferred cleanup
 		// before starting an actor. A recovered panic may precede
 		// an assertion, so the final cause alone can't tell us this.
-		want := f.ReportCause()
+		want := search.ReportCause(f)
 		_, panicked := want.(search.ModelPanic) //nolint:errorlint // Compare the exact result of the compiled step.
 		constantPanic := plan.Panic != nil || plan.NilPanic
 		managed := !b.cfg.SharedMemory && (b.variant != "" || b.features&(implicitSteps|actorDefers) != 0 || panicked && (!constantPanic || plan.Reject != ""))
@@ -38,9 +38,9 @@ func (b *frameBinding) compiledNative(m search.Machine[ModelState], setup func(*
 				return result, fmt.Errorf("schedtest: invalid choice in native projection")
 			}
 		}
-		r := search.NewReplay(m, Options{Stutter: f.Stutter, MaxSteps: f.RequestLimit})
+		r := search.NewReplay(m, search.ReplayLimits(f))
 		result.Reference = r.Run(route)
-		if len(r.Path) == 0 || !slices.Equal(r.Path, f.Ran()) {
+		if len(r.Path) == 0 || !slices.Equal(r.Path, search.Ran(f)) {
 			return result, fmt.Errorf("schedtest: compiled route disagrees with failure")
 		}
 		if managed {
@@ -75,7 +75,7 @@ func (b *frameBinding) compiledNative(m search.Machine[ModelState], setup func(*
 		if result.Reference != want { //nolint:errorlint // Compare the exact result of the compiled step.
 			return result, fmt.Errorf("schedtest: compiled replay disagrees with failure: %v", result.Reference)
 		}
-		if _, err := result.RunRoute(t, r.Path, setup, nil); err != nil {
+		if _, err := search.RunRoute(&result, t, r.Path, setup, nil); err != nil {
 			return result, err
 		}
 		if panicked {

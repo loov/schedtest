@@ -36,8 +36,8 @@ func TestCrosscheckInputs(t *testing.T) {
 	}
 }
 
-func crossMachine() search.Machine[ModelState] {
-	return search.Machine[ModelState]{Actors: 1,
+func crossMachine() Compiled {
+	return Compiled{Actors: 1,
 		Offer: func(s ModelState, i int) (string, int) {
 			if s == 0 {
 				return "go", 1
@@ -67,7 +67,7 @@ func TestCrosscheckReductions(t *testing.T) {
 		return "", 0
 	}
 	entry, dpor := false, false
-	search.Bind(&m).Entry = func(search.Machine[ModelState]) ([]Choice, func(ModelState) bool) { entry = true; return nil, nil }
+	search.Bind(&m).Entry = func(Compiled) ([]Choice, func(ModelState) bool) { entry = true; return nil, nil }
 	m.Canonical = func(s ModelState) ModelState {
 		if s == 0 {
 			dpor = true
@@ -155,7 +155,7 @@ func TestCrosscheckCoverageBudget(t *testing.T) {
 	}
 }
 func TestCrosscheckRetry(t *testing.T) {
-	prepare := func(bool) search.Machine[ModelState] {
+	prepare := func(bool) Compiled {
 		m := crossMachine()
 		m.Access = func(ModelState, int) search.Access { panic("broken reduction") }
 		return m
@@ -176,7 +176,7 @@ func TestCrosscheckSigns(t *testing.T) {
 	calls := 0
 	check := func(z complex128) {
 		x.Z[0] = z
-		if err := crossCheck()(ModelConfig{}, setup, x, false, func(bool) search.Machine[ModelState] { calls++; return crossMachine() }); err != nil {
+		if err := crossCheck()(ModelConfig{}, setup, x, false, func(bool) Compiled { calls++; return crossMachine() }); err != nil {
 			t.Fatal(err)
 		}
 	}

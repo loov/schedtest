@@ -117,7 +117,7 @@ func TestCheckpointStorageLimitHits(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		return cp.Data.Hits
+		return cp.data.Hits
 	}
 	if got, want := run(1, 3, 5, 100), run(100); !maps.Equal(got, want) {
 		t.Errorf("hits %v, want %v", got, want)
@@ -141,8 +141,8 @@ func TestCheckpointWideHits(t *testing.T) {
 		t.Fatal(st, err)
 	}
 	want := map[Choice]int{{Actor: 0, Label: "wide"}: 2 * (maxSpread + 1)}
-	if !maps.Equal(cp.Data.Hits, want) {
-		t.Fatal(cp.Data.Hits)
+	if !maps.Equal(cp.data.Hits, want) {
+		t.Fatal(cp.data.Hits)
 	}
 }
 
@@ -241,7 +241,7 @@ func TestCheckpointVersion(t *testing.T) {
 	if err := restore(); err != nil {
 		t.Error(err)
 	}
-	cp.Data.Version--
+	cp.data.Version--
 	if restore() == nil {
 		t.Error("restored a checkpoint with the order of an older version")
 	}
@@ -279,8 +279,8 @@ func TestUnusedCheckpointID(t *testing.T) {
 	for _, maxRuns := range []int{0, 1} {
 		cp := &Checkpoint{ID: "b"}
 		st := twoWriters().Search(t, Options{Checkpoint: cp, MaxRuns: maxRuns})
-		if err := cp.UnmarshalBinary(data); err == nil || cp.Done() != st.Complete || len(cp.Data.Seen) != st.States {
-			t.Errorf("runs %d: restore %v, done %t, states %d", maxRuns, err, cp.Done(), len(cp.Data.Seen))
+		if err := cp.UnmarshalBinary(data); err == nil || cp.Done() != st.Complete || len(cp.data.Seen) != st.States {
+			t.Errorf("runs %d: restore %v, done %t, states %d", maxRuns, err, cp.Done(), len(cp.data.Seen))
 		}
 	}
 }
@@ -350,18 +350,18 @@ func TestCheckpointPrefixLimits(t *testing.T) {
 		if st, err := m.Explore(o); err != nil || st.Steps != 11 || cp.Done() {
 			t.Fatal(st, err)
 		}
-		hits := maps.Clone(cp.Data.Hits)
+		hits := maps.Clone(cp.data.Hits)
 		calls = 0
 		o.TimeLimit = 3 * time.Second
 		st, err := m.Explore(o)
-		if err != nil || st.Steps != 0 || st.Runs != 0 || cp.Done() || calls != 3 || !maps.Equal(cp.Data.Hits, hits) {
-			t.Fatalf("%+v, %v, %d calls, hits %v", st, err, calls, cp.Data.Hits)
+		if err != nil || st.Steps != 0 || st.Runs != 0 || cp.Done() || calls != 3 || !maps.Equal(cp.data.Hits, hits) {
+			t.Fatalf("%+v, %v, %d calls, hits %v", st, err, calls, cp.data.Hits)
 		}
 		calls = 0
 		o.TimeLimit, o.MaxBytes = 0, 3
 		st, err = m.Explore(o)
-		if !errors.Is(err, ErrStorageLimit) || st.Steps != 0 || st.Runs != 0 || cp.Done() || calls != 4 || !maps.Equal(cp.Data.Hits, hits) {
-			t.Fatalf("%+v, %v, %d calls, hits %v", st, err, calls, cp.Data.Hits)
+		if !errors.Is(err, ErrStorageLimit) || st.Steps != 0 || st.Runs != 0 || cp.Done() || calls != 4 || !maps.Equal(cp.data.Hits, hits) {
+			t.Fatalf("%+v, %v, %d calls, hits %v", st, err, calls, cp.data.Hits)
 		}
 		o.MaxBytes = 100
 		if st, err := m.Explore(o); err != nil || st.Steps != 1 || !st.Complete || !cp.Done() {

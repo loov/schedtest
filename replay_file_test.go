@@ -16,7 +16,7 @@ func TestReplayScheduling(t *testing.T) {
 	search.ReplayFile = &command.Record{Scheduling: command.SharedMemory, Schedule: "0"}
 	*search.ReplayFlag = search.ReplayFile.Schedule
 	steps := 0
-	m := search.Machine[ModelState]{
+	m := Compiled{
 		Actors: 1,
 		Offer: func(s ModelState, id int) (string, int) {
 			if s == 0 {

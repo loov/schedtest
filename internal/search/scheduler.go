@@ -49,7 +49,7 @@ type Scheduler struct {
 	// any calls in progress here. The scheduler releases step gates itself.
 	Stop func()
 
-	Scenario bool
+	scenario bool
 	started  bool
 	progress func() bool
 	pending  bool
@@ -120,7 +120,7 @@ func (r *Scheduler) Go(fn func(*Actor)) *Actor {
 	if fn == nil {
 		panic(Misuse("schedtest: nil actor"))
 	}
-	a := &Actor{exitOnStop: r.Scenario, id: len(r.actors), runOwner: r, run: fn, gate: make(chan int)}
+	a := &Actor{exitOnStop: r.scenario, id: len(r.actors), runOwner: r, run: fn, gate: make(chan int)}
 	r.actors = append(r.actors, a)
 	return a
 }

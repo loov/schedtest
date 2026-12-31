@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -562,7 +561,7 @@ func TestIntrinsicWrites(t *testing.T) {
 		}
 		defer func() { op.run = run }()
 	}
-	play := func(m search.Machine[ModelState]) error {
+	play := func(m Compiled) error {
 		state := m.Initial
 		for range 200 {
 			if err := m.Check(state); err != nil {

@@ -17,7 +17,7 @@ type Access struct {
 	Probe       bool // Compare both orders when addresses can move.
 	// exact, when set, lists the memory words the step read and wrote.
 	// Read and Write then hold only the other resources.
-	Exact *WordSet
+	exact *WordSet
 }
 
 // wordSet holds sorted, distinct word addresses.
@@ -33,14 +33,14 @@ type StepRecord struct {
 
 // independent reports whether two known access sets can run in either order
 // without touching a common write.
-func (a Access) Independent(b Access) bool {
+func Independent(a, b Access) bool {
 	if a.Write&(b.Read|b.Write) != 0 || b.Write&a.Read != 0 {
 		return false
 	}
-	if a.Exact == nil || b.Exact == nil {
-		return a.Exact == nil && b.Exact == nil
+	if a.exact == nil || b.exact == nil {
+		return a.exact == nil && b.exact == nil
 	}
-	return !overlap(a.Exact.Writes, b.Exact.Reads) && !overlap(a.Exact.Writes, b.Exact.Writes) && !overlap(b.Exact.Writes, a.Exact.Reads)
+	return !overlap(a.exact.Writes, b.exact.Reads) && !overlap(a.exact.Writes, b.exact.Writes) && !overlap(b.exact.Writes, a.exact.Reads)
 }
 
 // overlap reports whether two sorted lists share an element.
@@ -76,7 +76,7 @@ func sleepSet[S any](s S, actor int, earlier uint64, access func(S, int) Access)
 		case b.Unknown:
 		case a.Probe || b.Probe:
 			probe |= 1 << i
-		case a.Independent(b):
+		case Independent(a, b):
 			child |= 1 << i
 		}
 		earlier &= earlier - 1
@@ -99,7 +99,7 @@ func (x *traversal[S]) stepSleep(depth, actor int, earlier uint64, a Access, mov
 		case b.Unknown:
 		case a.Probe || b.Probe:
 			probe |= 1 << i
-		case a.Independent(b):
+		case Independent(a, b):
 			child |= 1 << i
 		}
 	}
@@ -120,4 +120,13 @@ func (x *traversal[S]) keepWords(r, w, count int) *WordSet {
 	}
 	x.sets = append(x.sets, WordSet{slices.Clip(reads), slices.Clip(writes)})
 	return &x.sets[len(x.sets)-1]
+}
+
+// FinishWords records the exact access sets until the next step.
+func (r *StepRecord) FinishWords() {
+	w := &r.Words
+	slices.Sort(w.Reads)
+	slices.Sort(w.Writes)
+	w.Reads, w.Writes = slices.Compact(w.Reads), slices.Compact(w.Writes)
+	r.Access.exact = w
 }
