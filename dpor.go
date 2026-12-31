@@ -1,7 +1,5 @@
 package schedtest
 
-import "math/bits"
-
 // footprint summarizes each actor's reads and writes across possible
 // continuations.
 type footprint []Access
@@ -70,18 +68,10 @@ func (x *traversal[S]) backtrack(s S, memo map[S]footprint, unknown footprint) (
 	}
 	memo[key] = nil
 	effects := make(footprint, len(unknown))
-	var enabled uint64
 	start := len(x.offers)
 	var err error
 	if x.offers, err = m.expand(x.offers, &s); err != nil {
 		return nil, false, err
-	}
-	for _, a := range x.offers[start:] {
-		if a.choice.Actor < 0 {
-			enabled |= 1 << m.Actors
-		} else {
-			enabled |= 1 << a.choice.Actor
-		}
 	}
 	x.callback = reductionCallback
 	for i := range m.Actors {
@@ -91,16 +81,16 @@ func (x *traversal[S]) backtrack(s S, memo map[S]footprint, unknown footprint) (
 		effects[m.Actors] = m.ClockAccess(s)
 	}
 	x.callback = noCallback
-	if enabled == 0 {
+	offers := x.offers[start:]
+	if len(offers) == 0 {
 		x.finish()
 	}
-	first := bits.TrailingZeros64(enabled)
-	pending := enabled & -enabled
-	for pending != 0 {
-		id := bits.TrailingZeros64(pending)
-		pending &^= 1 << id
-		a := x.offers[start+bits.OnesCount64(enabled&(1<<id-1))]
+	for i, a := range offers {
 		c := a.choice
+		id := c.Actor
+		if id < 0 {
+			id = m.Actors // the clock follows the actors in effects
+		}
 		op := effects[id]
 		for v := range a.count {
 			c.Variant = v
@@ -120,8 +110,8 @@ func (x *traversal[S]) backtrack(s S, memo map[S]footprint, unknown footprint) (
 			x.path = x.path[:len(x.path)-1]
 			effects.include(child)
 		}
-		if id == first && effects.conflicts(id, op) {
-			pending = enabled &^ (1 << id)
+		if i == 0 && !effects.conflicts(id, op) {
+			break
 		}
 	}
 	x.offers = x.offers[:start]
