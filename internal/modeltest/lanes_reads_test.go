@@ -111,6 +111,9 @@ var fairReads = []string{
 	"if slots[i] == 2 { seen[0] = 2 }; if fmt.Sprintf(\"%d %s\", slots[i], \"x\") == \"1 x\" { n++ }",
 	"if slots[i] == 2 { seen[0] = 2 }; if fmt.Sprint(errNo, slots[i]) == \"1\" { n++ }",
 	"if slots[i] == 2 { seen[0] = 2 }; if slices.Contains(strings.Fields(strconv.Itoa(slots[i])), \"1\") { n++ }",
+	"if slots[i] == 2 { seen[0] = 2 }; if slices.Contains(strings.Split(strconv.Itoa(slots[i]), \",\"), \"1\") { n++ }",
+	"if slots[i] == 2 { seen[0] = 2 }; if slices.Contains(strings.SplitN(\"0,1\", \",\", slots[i]), \"1\") { n++ }",
+	"if slots[i] == 2 { seen[0] = 2 }; if strings.ToUpper(strconv.FormatBool(slots[i] == 1)) == \"TRUE\" { n++ }",
 	"if slots[i] == 2 { seen[0] = 2 }; if strings.HasPrefix(strconv.Itoa(slots[i]), \"1\") { n++ }",
 	"if slots[i] == 2 { seen[0] = 2 }; if start.After(time.Time{}) { n++ }",
 	"if slots[i] == 2 { seen[0] = 2 }; n += index[slots[i]]",
@@ -131,6 +134,23 @@ func TestLaneFairReads(t *testing.T) {
 	}
 	if n := testLaneSources(t, programs, schedtest.ModelConfig{}); n[2] != len(programs) {
 		t.Errorf("symmetry reduces %d of %d programs", n[2], len(programs))
+	}
+}
+
+// The scan has no length bound for text loaded from a slice. It cannot
+// assume that the result will fit the model when reordering the loop.
+func TestLaneUnboundedText(t *testing.T) {
+	var programs []string
+	for _, read := range []string{
+		`slices.Contains(strings.Fields(words[0]), "1")`,
+		`slices.Contains(strings.SplitN(words[0], ",", slots[i]), "1")`,
+		`strings.ToUpper(words[0]) == "A"`,
+	} {
+		loop := "if slots[i] == 2 { seen[0] = 2 }; if " + read + " { n++ }"
+		programs = append(programs, fmt.Sprintf(readsProgram, len(programs), loop, "sum+n > 99"))
+	}
+	if n := testLaneSources(t, programs, schedtest.ModelConfig{}); n[1] != len(programs) || n[2] != 0 {
+		t.Errorf("%d programs pass, symmetry reduces %d with unbounded text", n[1], n[2])
 	}
 }
 

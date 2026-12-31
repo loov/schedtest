@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"unicode/utf8"
 
 	"github.com/loov/schedtest/internal/compiler/flow"
 	"github.com/loov/schedtest/internal/lane"
@@ -1144,9 +1145,34 @@ func (b *laneBody) panics(ins ssa.Instruction) bool {
 		if op.has(comparesAny) {
 			return !b.comparable(anything)
 		}
-		return !b.pure(op) || !op.has(total)
+		return !b.pure(op) || !op.has(total) && !b.boundedText(op, x.Call.Args)
 	}
 	return true
+}
+
+// boundedText proves that the result fits the model for this call even
+// though longer inputs can exceed a limit. Splitting reserves at most
+// len(s)+1 strings. Changing case emits at most one rune per input byte.
+func (b *laneBody) boundedText(op *intrinsic, args []ssa.Value) bool {
+	var limit int
+	switch op.String() {
+	case "strings.Fields", "strings.Split", "strings.SplitN":
+		limit = maxWords - 1
+	case "strings.Title", "strings.ToUpper", "strings.ToLower":
+		limit = maxText / utf8.UTFMax
+	default:
+		return false
+	}
+	if s, ok := constantText(args); ok {
+		return len(s) <= limit
+	}
+	if arg, ok := args[0].(*ssa.Call); ok {
+		switch b.callOperation(&arg.Call).String() {
+		case "strconv.Itoa", "strconv.FormatBool", "strconv.FormatUint", "strconv.QuoteRune":
+			return 64 <= limit // even a base-two uint64 fits
+		}
+	}
+	return false
 }
 
 // ranges reports whether x selects an element with the counter of a loop that
