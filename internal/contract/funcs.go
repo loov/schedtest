@@ -1727,7 +1727,7 @@ func (f *funcs) followValue(value binding, path []int, yield func(sel *ast.Selec
 					}
 				}
 			})
-			if !bound && f.unknown == nil {
+			if f.unknown == nil && (!bound || f.fromOutside(x)) {
 				id, _ := x.(*ast.Ident)
 				if sel, ok := x.(*ast.SelectorExpr); ok {
 					id = sel.Sel

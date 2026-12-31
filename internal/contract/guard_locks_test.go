@@ -52,3 +52,28 @@ func TestLockShapes(t *testing.T) {
 		})
 	}
 }
+
+// An internal caller can bind an exported callback without telling us what
+// another package will pass. The latter can pass the unlock method itself.
+func TestExternalUnlockCallback(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, call string
+		want             bool
+	}{
+		{"Run", "f()", "", true},
+		{"Run", "f()", "x.Run(func(){})", true},
+		{"Run", "g:=f; defer g()", "x.Run(func(){})", true},
+		{"Run", "func(){f()}()", "x.Run(func(){})", true},
+		{"Run", "call(f)", "x.Run(func(){})", true},
+		{"run", "f()", "x.run(func(){})", false},
+		{"run", "f()", "x.run(x.Mu.Unlock)", true},
+		{"Run", "_ = f", "x.Run(func(){})", false},
+	} {
+		src := `type Box struct{Mu sync.Mutex;n int}
+func call[T ~func()](f T){f()}
+func local(x *Box){` + tc.call + `}
+//schedtest:ensures x.n>0
+func(x *Box)` + tc.name + `(f func()){x.Mu.Lock();x.n++;` + tc.body
+		t.Run(tc.name+tc.body, func(t *testing.T) { checkGuard(t, src, tc.want) })
+	}
+}
