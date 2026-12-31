@@ -62,8 +62,8 @@ type ModelConfig struct {
 	// supports direct calls and known local value receivers.
 	Replace map[string]string
 	// Reject names direct calls that must be unreachable in this scenario.
-	// Reaching one fails the search. RunWithVariants supports actor
-	// calls whose results are discarded.
+	// Reaching one in an actor fails the search after evaluating the
+	// arguments, even if the caller uses the result.
 	Reject []string
 	// Sentinels names error variables whose identity is the only modeled
 	// behavior.
