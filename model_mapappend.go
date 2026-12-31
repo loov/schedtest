@@ -42,8 +42,14 @@ func prepareMapAppends(info *types.Info, files []*ast.File) {
 			if !ok || info.Uses[fn] != types.Universe.Lookup("append") {
 				continue
 			}
-			read, ok := ast.Unparen(call.Args[0]).(*ast.IndexExpr)
-			if ok && sameMapExpr(info, left, read) {
+			// A conversion on the result, even an implicit change of
+			// slice type for assignment, prevents the fused mapassign.
+			// Strip only conversions whose final type matches the lookup.
+			// Do it before SSA construction so the order and key checks
+			// both see the lookup as the direct argument to append.
+			read, ok := mapOperand(info, call.Args[0]).(*ast.IndexExpr)
+			if ok && types.Identical(info.TypeOf(call), info.TypeOf(read)) && sameMapExpr(info, left, read) {
+				call.Args[0] = read
 				read.Lbrack = call.Lparen
 			}
 		}

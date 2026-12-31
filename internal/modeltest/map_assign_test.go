@@ -104,6 +104,8 @@ func TestMapCompoundKey(t *testing.T) {
 
 func appendMap[K comparable](m *map[K][]int, k K) { (*m)[k] = append((*m)[k], 1) }
 
+func appendConverted[K comparable](m map[K][]int, k K) { m[k] = append([]int(m[k]), 1) }
+
 func TestMapAppendKey(t *testing.T) {
 	schedtest.Both(t, func(s *schedtest.Scenario) {
 		s.Go("append", func(a *schedtest.Actor) {
@@ -135,6 +137,14 @@ func TestMapAppendKey(t *testing.T) {
 			m = nil
 			const nilMap = "runtime assignment to entry in nil map"
 			panicProgram(a, nilMap, func() { m[k] = append(m[k], 1) })
+			type values []int
+			type aliasValues = []int
+			panicProgram(a, nilMap, func() { m[k] = append(aliasValues(m[k]), 1) })
+			panicProgram(a, nilMap, func() { m[k] = append([]int(values(m[k])), 1) })
+			panicProgram(a, nilMap, func() { appendConverted(m, k) })
+			// A conversion left around the result keeps the initial lookup.
+			panicProgram(a, lookup, func() { m[k] = append(values(m[k]), 1) })
+			panicProgram(a, lookup, func() { m[k] = []int(append(m[k], 1)) })
 			var i uint8
 			type list []any
 			panicProgram(a, nilMap, func() { m[keys.list[int(i)]] = append(m[keys.list[int(i)]], 1) })
@@ -165,6 +175,11 @@ func TestMapAppendEffects(t *testing.T) {
 			m[0] = append(m[0], replace())
 			if len(m[0]) != 2 || m[0][0] != 7 || m[0][1] != 8 {
 				panic("stale entry")
+			}
+			type values []int
+			m[0] = append([]int(values(m[0])), replace())
+			if len(m[0]) != 2 || m[0][0] != 7 || m[0][1] != 8 {
+				panic("stale converted entry")
 			}
 			appendMutate(m, 1)
 			if len(m[1]) != 2 || m[1][0] != 7 {
