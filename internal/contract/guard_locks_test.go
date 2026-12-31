@@ -92,3 +92,49 @@ func lock(b box) *sync.Mutex { return b.mu }
 		checkGuard(t, prefix+"old("+state+")=="+state+fn, true)
 	}
 }
+
+// Returning an unexported function or method lets a caller supply
+// x.Mu.Unlock even when all calls in this package pass a no-op.
+func TestEscapingUnlockCallback(t *testing.T) {
+	const box = "type Box struct{Mu sync.Mutex;n int}\n"
+	const run = "//schedtest:ensures x.n>0\nfunc(x *Box)run(f func()){x.Mu.Lock();x.n++;f()"
+	const local = "func local(x *Box){x.run(func(){})}\n"
+	for _, tc := range []struct {
+		name, source string
+		want         bool
+	}{
+		{"method", "func Release(x *Box)func(func()){return x.run}", true},
+		{"method expression", "var Run=(*Box).run", true},
+		{"alias", "func Release(x *Box)func(func()){g:=x.run;return g}", true},
+		{"closure", "func Release(x *Box)func(func()){g:=func(f func()){x.run(f)};g(func(){});return g}", true},
+		{"generic", "func forward[T any](x *Box,f func()){x.run(f)};var Run=forward[int];func call(x *Box){forward[int](x,func(){})}", true},
+		{"interface", "func Release(x interface{run(func())})func(func()){return x.run}", true},
+		{"direct", "func Other(x *Box){(x.run)(func(){})}", false},
+		{"local alias", "func Other(x *Box){g:=x.run;g(func(){})}", false},
+		{"direct literal", "func Other(x *Box){func(f func()){x.run(f)}(func(){})}", false},
+		{"generic direct", "func forward[T any](x *Box,f func()){x.run(f)};func Other(x *Box){forward[int](x,func(){})}", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkGuard(t, box+local+tc.source+"\n"+run, tc.want) })
+	}
+}
+
+func TestExportedCallbackVariable(t *testing.T) {
+	for _, tc := range []struct {
+		decl, use string
+		want      bool
+	}{
+		{"var Hook=func(){}", "Hook()", true},
+		{"var Hook=func(){}", "h:=Hook;defer h()", true},
+		{"var Hook=func(){}", "p:=&Hook;(*p)()", true},
+		{"var Hook=func(){};func call[T ~func()](f T){f()}", "call(Hook)", true},
+		{"var Hook=func(){}", "for range 2{func(){Hook()}()}", true},
+		{"var hook=func(){}", "hook()", false},
+		{"var Hook=func(){}", "Hook:=func(){};Hook()", false},
+	} {
+		src := tc.decl + `
+type Box struct{Mu sync.Mutex;n int}
+//schedtest:ensures x.n>0
+func(x *Box)run(){x.Mu.Lock();x.n++;` + tc.use
+		checkGuard(t, src, tc.want)
+	}
+}

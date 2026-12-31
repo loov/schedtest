@@ -364,8 +364,10 @@ not unlock, such as a helper whose caller holds the lock, may read
 guarded fields. An unlock in a function literal counts, except in one
 that runs on another goroutine or that the function returns. The
 check follows callback assignments and arguments across the package.
-A callback variable with no known binding can release a lock too.
-So can a function of another package that gets a mutex, a `sync.Locker`, or
+A callback with no known binding can release a lock. Another package
+can supply a callback through an exported variable or an argument, even
+to a private method if a helper returns the method as a function value.
+A function in another package can also unlock if it gets a mutex, a `sync.Locker`, or
 an interface or function that the check cannot trace, through its receiver,
 an argument or a field that it can name. Unexported fields of the package
 stay out of its reach. The check knows the common packages of the standard

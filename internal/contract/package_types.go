@@ -6,7 +6,7 @@ import (
 	"go/types"
 )
 
-// fromOutside reports whether x names a parameter or a field that code
+// fromOutside reports whether x names a variable that code
 // outside the package can set, whatever this package assigns to it.
 func (c *Rewriter) fromOutside(x ast.Expr) bool {
 	id, ok := x.(*ast.Ident)
@@ -20,31 +20,117 @@ func (c *Rewriter) fromOutside(x ast.Expr) bool {
 	if !ok {
 		return false
 	}
-	if v.IsField() {
+	if v.IsField() || v.Kind() == types.PackageVar {
 		return v.Exported()
 	}
 	if v.Kind() != types.ParamVar && v.Kind() != types.RecvVar {
 		return false
 	}
 	if c.open == nil {
-		c.open = map[token.Pos]bool{}
-		for _, fn := range c.decls {
-			if !fn.Name.IsExported() {
-				continue
-			}
-			for _, list := range []*ast.FieldList{fn.Recv, fn.Type.Params} {
-				if list == nil {
-					continue
+		c.open = c.openParameters()
+	}
+	return c.open[v.Pos()] || len(c.values[v.Pos()])+len(c.elements[v.Pos()]) == 0
+}
+
+// A private method can escape as a method value, for example when an
+// exported helper returns it. Trust local callers only if the function
+// appears exclusively in calls or in aliases used only for calls.
+func (c *Rewriter) openParameters() map[token.Pos]bool {
+	open := map[token.Pos]bool{}
+	mark := func(list *ast.FieldList) {
+		if list != nil {
+			for _, field := range list.List {
+				for _, name := range field.Names {
+					open[name.Pos()] = true
 				}
-				for _, field := range list.List {
-					for _, name := range field.Names {
-						c.open[name.Pos()] = true
+			}
+		}
+	}
+	expose := func(fn *ast.FuncDecl) {
+		mark(fn.Recv)
+		mark(fn.Type.Params)
+	}
+	for _, fn := range c.decls {
+		if fn.Name.IsExported() {
+			expose(fn)
+		}
+	}
+	for x := range c.escapingFunctions() {
+		if lit, ok := x.(*ast.FuncLit); ok {
+			mark(lit.Type.Params)
+			continue
+		}
+		fn := c.info.Uses[x.(*ast.Ident)].(*types.Func)
+		if decl := c.decls[fn.Pos()]; decl != nil {
+			expose(decl)
+		} else if recv := fn.Signature().Recv(); recv != nil && types.IsInterface(recv.Type()) {
+			c.implementations(fn, func(decl *ast.FuncDecl, _ *types.Signature) { expose(decl) })
+		}
+	}
+	return open
+}
+
+// escapingFunctions collects uses of private functions as values. A
+// collection callback gets its arguments from the operation itself.
+// A local alias used only in those positions or as a callee stays local.
+func (c *Rewriter) escapingFunctions() map[ast.Expr]bool {
+	used := map[ast.Expr]bool{}
+	for _, file := range c.files {
+		called := map[ast.Expr]bool{}
+		aliases := map[token.Pos]bool{}
+		for node := range ast.Preorder(file) {
+			switch n := node.(type) {
+			case *ast.CallExpr:
+				called[functionName(n.Fun)] = true
+				op := c.collectionTarget(n.Fun)
+				for i, arg := range n.Args {
+					if op == pullOp || op.invokes(i, len(n.Args)) {
+						called[functionName(arg)] = true
+					}
+				}
+			case *ast.FuncLit:
+				if !called[n] {
+					used[n] = true
+				}
+			case *ast.Ident:
+				switch obj := c.info.Uses[n].(type) {
+				case *types.Func:
+					if obj.Pkg() == c.pkg && !obj.Exported() && !called[n] {
+						used[n] = true
+					}
+				case *types.Var:
+					if _, ok := obj.Type().Underlying().(*types.Signature); ok && obj.Kind() == types.LocalVar {
+						aliases[obj.Pos()] = aliases[obj.Pos()] || !called[n]
+					}
+				}
+			}
+		}
+		for pos, escapes := range aliases {
+			if !escapes {
+				for _, b := range c.values[pos] {
+					if b.initial {
+						delete(used, functionName(b.x))
 					}
 				}
 			}
 		}
 	}
-	return c.open[v.Pos()] || len(c.values[v.Pos()])+len(c.elements[v.Pos()]) == 0
+	return used
+}
+
+// functionName returns the identifier or literal of a direct call.
+func functionName(x ast.Expr) ast.Expr {
+	x = ast.Unparen(x)
+	switch inst := x.(type) {
+	case *ast.IndexExpr:
+		x = ast.Unparen(inst.X)
+	case *ast.IndexListExpr:
+		x = ast.Unparen(inst.X)
+	}
+	if sel, ok := x.(*ast.SelectorExpr); ok {
+		return sel.Sel
+	}
+	return x
 }
 
 // heldType reports whether a package variable can lead to a value that a
