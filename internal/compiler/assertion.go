@@ -129,7 +129,7 @@ func privateArgs(omit map[ssa.Instruction]bool, operand ssa.Value, use ssa.Instr
 // the stored values and decided to omit the literal.
 func literalArgs(operand ssa.Value, use ssa.Instruction) (*ssa.Slice, []*ssa.Store) {
 	view, ok := operand.(*ssa.Slice)
-	if !ok || view.Low != nil || view.High != nil || view.Max != nil || onlyUser(view) != use {
+	if !ok || view.Low != nil || view.High != nil || view.Max != nil || singleUser(view) != use {
 		return nil, nil
 	}
 	alloc, ok := view.X.(*ssa.Alloc)
@@ -155,7 +155,7 @@ func literalArgs(operand ssa.Value, use ssa.Instruction) (*ssa.Slice, []*ssa.Sto
 		if !ok || i >= len(args) || args[i] != nil {
 			return nil, nil
 		}
-		store, ok := onlyUser(addr).(*ssa.Store)
+		store, ok := singleUser(addr).(*ssa.Store)
 		if !ok || store.Addr != addr || !before(store, use) {
 			return nil, nil
 		}
@@ -183,20 +183,6 @@ func before(x, y ssa.Instruction) bool {
 	}
 	ins := x.Block().Instrs
 	return slices.Index(ins, x) < slices.Index(ins, y)
-}
-
-func onlyUser(v ssa.Value) ssa.Instruction {
-	var found ssa.Instruction
-	for _, ref := range *v.Referrers() {
-		if _, debug := ref.(*ssa.DebugRef); debug {
-			continue
-		}
-		if found != nil {
-			return nil
-		}
-		found = ref
-	}
-	return found
 }
 
 // AssertionPrefix qualifies the assertion payload in a compiled failure.

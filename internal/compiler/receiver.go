@@ -70,7 +70,7 @@ func unusedReceiver(a *ssa.Alloc, target func(*ssa.Call) *ssa.Function) *ssa.Fun
 	if !a.Heap {
 		return nil
 	}
-	call, ok := onlyUser(a).(*ssa.Call)
+	call, ok := singleUser(a).(*ssa.Call)
 	if !ok || len(call.Call.Args) == 0 || call.Call.Args[0] != a {
 		return nil
 	}

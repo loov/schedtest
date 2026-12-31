@@ -115,11 +115,11 @@ func literalFormat(omit map[ssa.Instruction]bool, call *ssa.Call, v ssa.Value) *
 		return c
 	}
 	load, ok := v.(*ssa.UnOp)
-	if !ok || load.Op != token.MUL || onlyUser(load) != call {
+	if !ok || load.Op != token.MUL || singleUser(load) != call {
 		return nil
 	}
 	addr, ok := load.X.(*ssa.IndexAddr)
-	if !ok || onlyUser(addr) != load {
+	if !ok || singleUser(addr) != load {
 		return nil
 	}
 	i, ok := staticIndex(addr.Index)
@@ -140,7 +140,7 @@ func literalFormat(omit map[ssa.Instruction]bool, call *ssa.Call, v ssa.Value) *
 // formatting rules and cannot take this path.
 func assertionOperand(store *ssa.Store) ssa.Value {
 	box, ok := store.Val.(*ssa.MakeInterface)
-	if !ok || onlyUser(box) != store || !registerScalar(box.X.Type()) || types.Implements(box.X.Type(), types.Universe.Lookup("error").Type().Underlying().(*types.Interface)) {
+	if !ok || singleUser(box) != store || !registerScalar(box.X.Type()) || types.Implements(box.X.Type(), types.Universe.Lookup("error").Type().Underlying().(*types.Interface)) {
 		return nil
 	}
 	return box.X
@@ -156,7 +156,7 @@ func (e *formats) formatArgs(pkg *types.Package, omit map[ssa.Instruction]bool, 
 	reject := func() { fail(call.Parent(), call, "need bounded scalar formatting arguments") }
 	for i, store := range stores {
 		box, ok := store.Val.(*ssa.MakeInterface)
-		if !ok || onlyUser(box) != store || !basicScalar(box.X.Type().Underlying()) {
+		if !ok || singleUser(box) != store || !basicScalar(box.X.Type().Underlying()) {
 			reject()
 		}
 		x := box.X

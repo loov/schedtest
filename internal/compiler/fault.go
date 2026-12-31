@@ -54,7 +54,7 @@ func IsNilPanic(x *ssa.Panic) bool {
 		return false
 	}
 	v := x.X
-	if change, ok := v.(*ssa.ChangeInterface); ok && onlyUser(change) == x {
+	if change, ok := v.(*ssa.ChangeInterface); ok && singleUser(change) == x {
 		v = change.X
 	}
 	c, ok := v.(*ssa.Const)
@@ -67,7 +67,7 @@ func IsNilPanic(x *ssa.Panic) bool {
 
 // NilPanicOperand checks that this conversion feeds only a nil panic.
 func NilPanicOperand(x *ssa.ChangeInterface) bool {
-	dst, ok := onlyUser(x).(*ssa.Panic)
+	dst, ok := singleUser(x).(*ssa.Panic)
 	return ok && IsNilPanic(dst)
 }
 
