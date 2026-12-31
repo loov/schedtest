@@ -228,6 +228,7 @@ func (f *Failure) replayOptions(pkg string) (string, error) {
 		return "", fmt.Errorf("schedtest: cannot generate a failing Trace callback")
 	}
 	path := f.Reproducer()
+	limit, limited := SearchLimit(ReportCause(f))
 	switch {
 	case path == nil:
 		return "", fmt.Errorf("schedtest: missing regression schedule")
@@ -235,7 +236,7 @@ func (f *Failure) replayOptions(pkg string) (string, error) {
 		return "", fmt.Errorf("schedtest: use WriteScenario to preserve the failing script predicate")
 	case f.script != nil && !ModelFailure(f.Cause):
 		return "", fmt.Errorf("schedtest: a schedule cannot replay the unmet expectation of a script")
-	case f.customFair && (needsFairActions(ReportCause(f)) || Has[PathLimit](f.Cause)):
+	case f.customFair && (needsFairActions(ReportCause(f)) || limited):
 		return "", fmt.Errorf("schedtest: cannot generate custom FairActions for a progress check or step limit")
 	}
 	// Leave room for another step unless the limit mattered. Polling
@@ -243,7 +244,7 @@ func (f *Failure) replayOptions(pkg string) (string, error) {
 	steps := max(DefaultMaxSteps, len(path)+1)
 	if f.requestLimit > 0 {
 		steps = f.requestLimit
-	} else if limit, ok := Find[PathLimit](f.Cause); ok {
+	} else if limited {
 		steps = int(limit)
 	}
 	opts := fmt.Sprintf("%s.Options{Schedule:%q,MaxSteps:%d", pkg, Schedule(path), steps)

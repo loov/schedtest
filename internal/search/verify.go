@@ -114,7 +114,8 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 	full, _, baseline := run(Options{MaxSteps: o.MaxSteps, Exhaustive: true})
 	// A cycle makes the reference run out of steps. Any other failure is
 	// real and the reductions must report it too.
-	if _, ok := Find[PathLimit](baseline); ok && m.cyclic(o.MaxSteps) {
+	_, limited := SearchLimit(baseline)
+	if limited && m.cyclic(o.MaxSteps) {
 		return Stats{}, fmt.Errorf("schedtest: verification requires an acyclic state space")
 	}
 	check := func(name string, opts Options, got outcomes, err error) error {
@@ -123,7 +124,7 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 			return err
 		}
 		if baseline != nil {
-			if _, ok := Find[PathLimit](baseline); ok && err == nil {
+			if limited && err == nil {
 				// Merging states can cut off a path that is too long
 				// for the reference, which then compared nothing.
 				return fmt.Errorf("schedtest: exhaustive search needs more than %d steps on a path; raise MaxSteps to verify", o.MaxSteps)

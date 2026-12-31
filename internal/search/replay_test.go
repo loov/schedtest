@@ -366,3 +366,38 @@ func TestReplayProgressPayloadAtLimit(t *testing.T) {
 		}
 	}
 }
+
+// A panic payload can be a PathLimit, even one smaller than the step
+// where the actor panics. The generated replay must reach that step.
+func TestRegressionLimitPayload(t *testing.T) {
+	for _, payload := range []error{PathLimit(1), fmt.Errorf("wrapped: %w", PathLimit(1))} {
+		m := Machine[int]{
+			Actors: 1,
+			Offer:  func(int, int) (string, int) { return "step", 1 },
+			Resume: func(s int, _ Choice) int {
+				if s == 1 {
+					panic(payload)
+				}
+				return s + 1
+			},
+		}
+		for _, route := range []string{"", "0,0"} {
+			_, err := m.Explore(Options{Schedule: route})
+			f, ok := errors.AsType[*Failure](err)
+			if !ok || !Has[*PanicFailure](err) {
+				t.Fatal(err)
+			}
+			if m.classify(f.Cause, false, NoCallback).limited {
+				t.Error("classified a panic as the step limit")
+			}
+			var source bytes.Buffer
+			if err := f.WriteRegression(&source, "demo", "TestReplay", "newPlan"); err != nil {
+				t.Fatal(err)
+			}
+			_, again := m.Explore(regressionOptions(t, source.String()))
+			if !f.Matches(again) {
+				t.Errorf("replaying %v produced %v", payload, again)
+			}
+		}
+	}
+}

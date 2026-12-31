@@ -255,7 +255,7 @@ func (o crossOptions) compareModes(m modelMachine) (fail error, complete bool, w
 	all, err := explore(m, Options{Exhaustive: true, MaxRuns: verifyRuns, MaxSteps: probeSteps})
 	// A bounded exhaustive walk can find a failure even when every
 	// merged search lost its path. A path limit alone proves no bug.
-	if fail == nil && full.Complete && search.Has[*Failure](err) && !search.Has[search.PathLimit](err) {
+	if _, limited := search.SearchLimit(err); fail == nil && full.Complete && search.Has[*Failure](err) && !limited {
 		if same, issue := search.Fails(m, err, nil, probeSteps); issue == nil && same {
 			wrong = append(wrong, fmt.Errorf("plain search missed exhaustive failure: %w", err))
 		}

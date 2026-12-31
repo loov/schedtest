@@ -14,6 +14,19 @@ type searchIssue struct {
 	limited   bool
 }
 
+// SearchLimit looks through the wrappers that a search puts around a
+// step limit. A panic can wrap a PathLimit of its own.
+func SearchLimit(err error) (PathLimit, bool) {
+	if f, ok := err.(*Failure); ok { //nolint:errorlint // Only inspect search wrappers.
+		err = f.Cause
+	}
+	if r, ok := err.(*responseFailure); ok { //nolint:errorlint // A pending response has its own search.
+		err = r.cause
+	}
+	limit, ok := err.(PathLimit) //nolint:errorlint // Do not unwrap a panic payload.
+	return limit, ok
+}
+
 // Even after sound, inspecting an error can call a user method that
 // exits its goroutine. Keep classification with the callbacks.
 func (m *Machine[S]) classify(err error, symmetry bool, callback callbackKind) searchIssue {
@@ -38,7 +51,7 @@ func (m *Machine[S]) classify(err error, symmetry bool, callback callbackKind) s
 			}
 			issue.exited = p.exited
 		}
-		issue.limited = Has[PathLimit](err)
+		_, issue.limited = SearchLimit(err)
 	}); exit != nil {
 		issue.cause, issue.exited = exit, true
 	}
@@ -72,7 +85,7 @@ func (x *traversal[S]) failure(original *Machine[S], opts Options, route []Choic
 			exit = original.isolated(func() {
 				first := r.Run(x.path)
 				// A path of a wrong Mutation may not replay at all.
-				if ModelFailure(first) || Has[*PanicFailure](first) || Has[PathLimit](first) {
+				if _, limit := SearchLimit(first); limit || ModelFailure(first) || Has[*PanicFailure](first) {
 					err, x.path = first, r.Path
 				}
 			})

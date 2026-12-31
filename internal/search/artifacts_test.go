@@ -100,6 +100,8 @@ func TestReplayOptions(t *testing.T) {
 		{3, Violation("x"), "MaxSteps:1000}"},
 		{1000, Violation("x"), "MaxSteps:1001}"},
 		{3, PathLimit(3), "MaxSteps:3}"},
+		{3, &responseFailure{"pending", PathLimit(3)}, "MaxSteps:3}"},
+		{3, fmt.Errorf("actor 0: %w", PanicError(PathLimit(1))), "MaxSteps:1000}"},
 		{3, PathLimit(2), "MaxSteps:2}"}, // replayed a schedule past the limit
 	} {
 		f := Failure{Cause: tt.cause, Path: make([]Choice, tt.steps)}
