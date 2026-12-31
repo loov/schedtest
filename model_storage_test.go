@@ -118,3 +118,30 @@ func BenchmarkNaNRange(b *testing.B) {
 		}
 	}
 }
+
+func TestCaseNarrowNumbers(t *testing.T) {
+	type number float32
+	type pair complex64
+	x := math.Float32frombits(0x7f800001)
+	y := math.Float32frombits(0xff800002)
+	type input struct {
+		values [2]number
+		z      pair
+	}
+	value := input{[2]number{number(x), number(y)}, pair(complex(x, y))}
+	typ := types.NewStruct([]*types.Var{
+		types.NewField(0, nil, "values", types.NewArray(types.Typ[types.Float32], 2), false),
+		types.NewField(0, nil, "z", types.Typ[types.Complex64], false),
+	}, nil)
+	for _, src := range []reflect.Value{reflect.ValueOf(value), reflect.ValueOf(&value).Elem()} {
+		p := &modelExecution{tuples: map[string]int64{}, values: [][]int64{nil}}
+		v := Executor{image: &image{modelExecution: p, size: 4, flat: make([]int64, 4)}}
+		v.copyInput(1, typ, src)
+		z := v.values[v.Load(3)]
+		for i, want := range []int64{0x7f800001, 0xff800002} {
+			if got := v.Load(1 + int64(i)); got != want || z[i] != want {
+				t.Errorf("index %d: scalar=%x, complex=%x, want %x", i, got, z[i], want)
+			}
+		}
+	}
+}

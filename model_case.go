@@ -5,6 +5,7 @@ import (
 	"go/types"
 	"reflect"
 
+	"github.com/loov/schedtest/internal/statekey"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -65,6 +66,18 @@ func (v *Executor) input(t types.Type, input reflect.Value) int64 {
 // copyInput writes the fields and elements of a Go value into the model's word
 // layout.
 func (v *Executor) copyInput(addr int64, t types.Type, x reflect.Value) {
+	// Read narrow numbers from their original storage. Float and Complex
+	// widen the value and can quiet a signaling NaN. Take a single copy
+	// before descending into fields that reflection cannot set.
+	if !x.CanAddr() && statekey.NeedsCheck(x.Type()) {
+		tmp := reflect.New(x.Type()).Elem()
+		tmp.Set(x)
+		x = tmp
+	}
+	v.copyFields(addr, t, x)
+}
+
+func (v *Executor) copyFields(addr int64, t types.Type, x reflect.Value) {
 	switch u := t.Underlying().(type) {
 	case *types.Struct:
 		if _, opaque := opaqueLayout(t); opaque {
@@ -78,18 +91,23 @@ func (v *Executor) copyInput(addr int64, t types.Type, x reflect.Value) {
 		}
 		for i := range u.NumFields() {
 			ft := u.Field(i).Type()
-			v.copyInput(addr, ft, x.Field(i))
+			v.copyFields(addr, ft, x.Field(i))
 			addr += width(ft)
 		}
 		return
 	case *types.Array:
 		for i := range x.Len() {
-			v.copyInput(addr, u.Elem(), x.Index(i))
+			v.copyFields(addr, u.Elem(), x.Index(i))
 			addr += width(u.Elem())
 		}
 		return
 	case *types.Basic:
 		switch {
+		case u.Kind() == types.Float32:
+			v.Store(addr, int64(*(*uint32)(x.Addr().UnsafePointer())))
+		case u.Kind() == types.Complex64:
+			bits := *(*[2]uint32)(x.Addr().UnsafePointer())
+			v.Store(addr, v.pairWord(int64(bits[0]), int64(bits[1])))
 		case u.Info()&types.IsFloat != 0:
 			v.Store(addr, floatWord(u.Kind(), x.Float()))
 		case u.Info()&types.IsComplex != 0:
