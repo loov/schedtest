@@ -126,7 +126,8 @@ func TestDynamic(t *testing.T) {
 		}
 		var limitErr st.Limitation
 		if errors.As(err, &limitErr) {
-			err = limitErr
+			fmt.Fprintf(got, "budget %d schedtest.Limitation %v\n", limit, limitErr)
+			continue
 		}
 		fmt.Fprintf(got, "budget %d %T %v\n", limit, err, err)
 	}

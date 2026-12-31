@@ -39,3 +39,22 @@ func TestRecordedType(t *testing.T) {
 		seen[key] = typ
 	}
 }
+
+// Saved command records use public names even when the defining types move.
+func TestFailureSignatureNames(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{Violation("lost"), "schedtest.Violation lost"},
+		{Fault("divide"), "schedtest.Fault divide"},
+		{Deadlock(2), "schedtest.Deadlock"},
+		{ProgressError{CycleStart: 2}, "schedtest.ProgressError cycle=true"},
+		{ProgressError{CycleStart: -1}, "schedtest.ProgressError cycle=false"},
+		{&responseFailure{name: "ready", cause: ProgressError{CycleStart: 1}}, `schedtest.ProgressError response="ready" cycle=true`},
+	} {
+		if got := FailureSignature(tc.err); got != tc.want {
+			t.Errorf("%T: got %q, want %q", tc.err, got, tc.want)
+		}
+	}
+}

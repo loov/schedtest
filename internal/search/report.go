@@ -428,7 +428,7 @@ func ModelFailure(err error) bool {
 		Has[ProgressError](err) || Wraps(err, errLostWakeup)
 }
 
-// failureSignature identifies an error across replays and smaller inputs.
+// FailureSignature identifies an error across replays and smaller inputs.
 // A violation or fault is its own text without wrapped detail, such as a
 // linearizability history, and a deadlock ignores which actor blocked
 // because removing an actor renumbers the rest. A progress failure keeps
@@ -441,20 +441,22 @@ func FailureSignature(err error) string {
 	if Has[*PanicFailure](err) {
 		return signatureType(err) + " " + withoutStack(err)
 	}
+	// These names are part of saved replay records. %T would use the
+	// implementation package instead of the public name.
 	if v, ok := Find[Violation](err); ok {
-		return fmt.Sprintf("%T %s", v, string(v))
+		return "schedtest.Violation " + string(v)
 	}
 	if f, ok := Find[Fault](err); ok {
-		return fmt.Sprintf("%T %s", f, string(f))
+		return "schedtest.Fault " + string(f)
 	}
-	if d, ok := Find[Deadlock](err); ok {
-		return fmt.Sprintf("%T", d)
+	if Has[Deadlock](err) {
+		return "schedtest.Deadlock"
 	}
 	if p, ok := Find[ProgressError](err); ok {
 		if q, ok := Find[*responseFailure](err); ok {
-			return fmt.Sprintf("%T response=%q cycle=%v", p, q.name, p.CycleStart >= 0)
+			return fmt.Sprintf("schedtest.ProgressError response=%q cycle=%v", q.name, p.CycleStart >= 0)
 		}
-		return fmt.Sprintf("%T cycle=%v", p, p.CycleStart >= 0)
+		return fmt.Sprintf("schedtest.ProgressError cycle=%v", p.CycleStart >= 0)
 	}
 	return signatureType(err) + " " + err.Error()
 }
