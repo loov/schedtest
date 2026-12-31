@@ -78,8 +78,14 @@ func (b *Buffer) Read() {
 	}
 }
 
-// stop records where the first stop occurred and wakes readers and writers.
-func (b *Buffer) stop() {
+// stop records the first interruption of an unfinished transfer.
+func (b *Buffer) stop(reason string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.reason != "" || b.next >= rows {
+		return
+	}
+	b.reason = reason
 	b.stoppedAt = b.next
 	b.stoppedWrites = b.written
 	b.space.Broadcast()
@@ -87,24 +93,10 @@ func (b *Buffer) stop() {
 }
 
 // Cancel stops an unfinished transfer unless a timeout already won.
-func (b *Buffer) Cancel() {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.reason == "" && b.next < rows {
-		b.reason = "cancelled"
-		b.stop()
-	}
-}
+func (b *Buffer) Cancel() { b.stop("cancelled") }
 
 // Timeout stops an unfinished transfer unless cancellation already won.
-func (b *Buffer) Timeout() {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.reason == "" && b.next < rows {
-		b.reason = "timeout"
-		b.stop()
-	}
-}
+func (b *Buffer) Timeout() { b.stop("timeout") }
 
 // NewBuffer returns an empty buffer ready for readers and writers.
 func NewBuffer() *Buffer {
