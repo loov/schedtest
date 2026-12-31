@@ -14,7 +14,8 @@ type Replay struct {
 
 // ReplayRoute follows route once, without retrying failures. It returns
 // an error if the actual choices differ from the requested path. The
-// optional finish callback runs after the actors have all returned.
+// optional finish callback runs after all actors have returned and
+// the scenario's Terminal check has passed.
 func ReplayRoute(t *testing.T, setup func(*Scenario), route []Choice, finish func() error) (Replay, error) {
 	var result Replay
 	if len(route) == 0 {
@@ -33,9 +34,18 @@ func ReplayRoute(t *testing.T, setup func(*Scenario), route []Choice, finish fun
 			// As in linearTerminal, check the history only after all
 			// actors finish and before reporting unmet progress. A
 			// schedule may stop while an actor still offers a step.
+			terminal := r.Terminal
 			r.Terminal = func() error {
+				if terminal != nil {
+					if err := terminal(); err != nil {
+						return err
+					}
+				}
 				for i, a := range r.actors {
 					if !a.finished() {
+						if terminal != nil || r.Blocked != nil {
+							return nil // leave the blocked path to the scenario
+						}
 						return Deadlock(i)
 					}
 				}

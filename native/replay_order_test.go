@@ -1,6 +1,7 @@
 package native
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/loov/schedtest/internal/search"
@@ -30,5 +31,41 @@ func TestTraceAtMergedLimit(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// A final history check must preserve the scenario's own terminal
+// check, including a terminal callback that accepts a blocked actor.
+func TestReplayRouteTerminal(t *testing.T) {
+	route := []Choice{{Actor: 0, Label: "act"}}
+	for _, tc := range []struct {
+		name             string
+		terminal, finish error
+		blocked          bool
+	}{
+		{"pass", nil, nil, false},
+		{"terminal", Violation("terminal"), nil, false},
+		{"finish", nil, Violation("finish"), false},
+		{"both", Violation("terminal"), Violation("finish"), false},
+		{"blocked", nil, Violation("finish"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls string
+			r, err := ReplayRoute(t, func(s *Scenario) {
+				s.Go("act", func(a *Actor) {
+					if tc.blocked {
+						a.Await("wait", func() int { return 0 })
+					}
+				})
+				s.Terminal = func() error { calls += "T"; return tc.terminal }
+			}, route, func() error { calls += "F"; return tc.finish })
+			want, order := tc.terminal, "T"
+			if want == nil && !tc.blocked {
+				want, order = tc.finish, "TF"
+			}
+			if err != nil || calls != order || r.Terminal != (tc.terminal == nil && want != nil) || !errors.Is(r.Failure, want) {
+				t.Fatalf("calls %q, replay %+v, error %v", calls, r, err)
+			}
+		})
 	}
 }
