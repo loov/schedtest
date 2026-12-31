@@ -37,6 +37,7 @@ func TestJSONOverride(t *testing.T) {
 // argument, which stops the test binary from seeing later overrides.
 func TestAmbiguousOverrides(t *testing.T) {
 	for _, args := range [][]string{
+		{"-fuzz=FuzzModel", "-args", "-note", "-test.fuzz="},
 		{"-args", "-custom", "--", "-test.count=0"},
 		{"-custom", "-x", "-args", "--", "-test.count=0"},
 		{"-args", "-custom", "-test.run", "-test.count=0"},

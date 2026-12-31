@@ -108,8 +108,9 @@ func testFlags(args []string, json bool) (flags []testFlag, stray string) {
 		// A custom string flag can swallow one forwarded flag while a
 		// boolean leaves it in place. A later profile then sees a different
 		// directory, or a later directory applies to a different profile.
-		// Checking just the prefixes cannot distinguish these parses.
-		if custom && known && (short == "outputdir" || short == "artifacts" || short == "test.testlogfile" || short == "coverprofile" || slices.Contains(profileFlags, short)) {
+		// A swallowed -test.fuzz= can also make a fuzz worker lose its
+		// request environment. Checking prefixes cannot distinguish these parses.
+		if custom && known && (short == "fuzz" || short == "outputdir" || short == "artifacts" || short == "test.testlogfile" || short == "coverprofile" || slices.Contains(profileFlags, short)) {
 			return flags, arg
 		}
 		if binary && custom && known && takesValue && !joined && len(args) > 0 && isFlag(args[0]) {
