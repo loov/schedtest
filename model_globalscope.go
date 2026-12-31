@@ -360,6 +360,7 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 		stored      *ssa.Global
 		contained   bool
 		addressable bool
+		reflective  bool // reflect.New can construct values of nested types
 	}
 	converted := map[conversion]bool{}
 	// Formatting a struct or container can invoke methods of its
@@ -390,7 +391,9 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 			}
 		}
 		visit := func(t types.Type, addressable bool) {
-			record(prog, conversion{t, c.stored, c.contained, addressable})
+			child := c
+			child.t, child.addressable = t, addressable
+			record(prog, child)
 		}
 		switch t := c.t.Underlying().(type) {
 		case *types.Pointer:
@@ -404,11 +407,24 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 			// methods on temporary keys and values before insertion.
 			visit(t.Key(), c.addressable)
 			visit(t.Elem(), c.addressable)
+		case *types.Chan:
+			if c.reflective {
+				visit(t.Elem(), true)
+			}
+		case *types.Signature:
+			if c.reflective {
+				for v := range t.Params().Variables() {
+					visit(v.Type(), true)
+				}
+				for v := range t.Results().Variables() {
+					visit(v.Type(), true)
+				}
+			}
 		case *types.Struct:
 			for field := range t.Fields() {
 				// Encoders and fmt can reach exported fields through
 				// an unexported embedded struct or pointer to one.
-				if field.Exported() || field.Embedded() {
+				if c.reflective || field.Exported() || field.Embedded() {
 					visit(field.Type(), c.addressable)
 				}
 			}
@@ -438,7 +454,8 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 					if box, ok := ins.(*ssa.MakeInterface); ok {
 						c := conversion{t: box.X.Type()}
 						usage := boxUsage(box, c.t, map[ssa.Value]bool{})
-						c.addressable = usage == boxEscapes
+						c.reflective = usage == boxEscapes
+						c.addressable = c.reflective
 						if test {
 							c.contained = usage == boxPrinted
 						} else {
@@ -473,7 +490,7 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 						case *ssa.Function:
 							// TypeFor exposes a type to reflect.New without a box.
 							if obj := x.Object(); obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == "reflect" && obj.Name() == "TypeFor" && len(x.TypeArgs()) == 1 {
-								record(x.Prog, conversion{t: x.TypeArgs()[0], addressable: true})
+								record(x.Prog, conversion{t: x.TypeArgs()[0], addressable: true, reflective: true})
 							}
 							mention(x, callee, ins)
 						case *ssa.Global:

@@ -215,3 +215,38 @@ func setup(s *st.Scenario){
 		}
 	}
 }
+
+func TestReflectTypeWriters(t *testing.T) {
+	pkg := globalsPackage(t, `package modeltest
+import ("reflect"; "fmt")
+var ch, in, out, field, printed int
+type C int
+type I int
+type O int
+type F int
+type P int
+func (*C) Touch() { ch++ }
+func (*I) Touch() { in++ }
+func (*O) Touch() { out++ }
+func (*F) Touch() { field++ }
+func (*P) Touch() { printed++ }
+type private[T any] struct{ value T; next *private[T] }
+func touch(t reflect.Type) { reflect.New(t).MethodByName("Touch").Call(nil) }
+func TestReflect() {
+	touch(reflect.TypeFor[chan C]().Elem())
+	touch(reflect.TypeOf((func(I))(nil)).In(0))
+	touch(reflect.TypeFor[func() O]().Out(0))
+	touch(reflect.TypeOf(private[F]{}).Field(0).Type)
+	_ = fmt.Sprint(private[P]{})
+}
+`)
+	s := newScope(pkg)
+	for _, name := range []string{"ch", "in", "out", "field"} {
+		if len(s.preRunUsers[pkg.Var(name)]) == 0 {
+			t.Errorf("missed write to %s", name)
+		}
+	}
+	if len(s.preRunUsers[pkg.Var("printed")]) != 0 {
+		t.Error("followed pointer methods on formatted fields")
+	}
+}
