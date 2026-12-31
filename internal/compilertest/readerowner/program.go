@@ -99,3 +99,31 @@ func Store(s *st.Scenario) {
 		mu.Unlock()
 	})
 }
+
+// A terminal call can leave a branch and its successors unreachable.
+func AfterFatal(s *st.Scenario) {
+	var mu sync.Mutex
+	s.Go("actor", func(a *st.Actor) {
+		mu.Lock()
+		mu.Unlock()
+		a.Fatal("stop")
+		if a.Step("x") {
+			if a.Step("y") {
+				a.Step("z")
+			}
+		}
+	})
+}
+
+func Disabled(s *st.Scenario) {
+	var mu sync.Mutex
+	s.Go("actor", func(a *st.Actor) {
+		mu.Lock()
+		if false {
+			if a.Step("x") {
+				mu.Unlock()
+			}
+		}
+		mu.Unlock()
+	})
+}

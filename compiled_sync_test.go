@@ -526,3 +526,16 @@ func TestTypedLaneOperands(t *testing.T) {
 		}
 	}
 }
+
+func TestTypedPrunedReleases(t *testing.T) {
+	pkg := loadTestPackage(t, readerOwnerDir)
+	for _, name := range []string{"AfterFatal", "Disabled"} {
+		t.Run(name, func(t *testing.T) {
+			for _, shared := range []bool{false, true} {
+				if _, err := snapshotSource(pkg.Func(name), shared); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}

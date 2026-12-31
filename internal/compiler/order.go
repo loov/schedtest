@@ -126,17 +126,7 @@ func (c *compiler) prune(fn *ssa.Function) {
 				return
 			}
 		}
-		if test, ok := b.Instrs[len(b.Instrs)-1].(*ssa.If); ok {
-			if k, ok := test.Cond.(*ssa.Const); ok {
-				if constant.BoolVal(k.Value) {
-					visit(b.Succs[0])
-				} else {
-					visit(b.Succs[1])
-				}
-				return
-			}
-		}
-		for _, next := range b.Succs {
+		for _, next := range c.successors(b) {
 			visit(next)
 		}
 	}
@@ -149,6 +139,28 @@ func (c *compiler) prune(fn *ssa.Function) {
 			c.truncate(b, 0)
 		}
 	}
+}
+
+// successors follows the compiled terminator. The original SSA can
+// retain edges after a terminal call or into a disabled branch.
+func (c *compiler) successors(b *ssa.BasicBlock) []*ssa.BasicBlock {
+	code := c.code(b)
+	if len(code) == 0 {
+		return nil
+	}
+	switch end := code[len(code)-1].(type) {
+	case *ssa.If:
+		if k, ok := end.Cond.(*ssa.Const); ok {
+			if constant.BoolVal(k.Value) {
+				return b.Succs[:1]
+			}
+			return b.Succs[1:]
+		}
+		return b.Succs
+	case *ssa.Jump:
+		return b.Succs
+	}
+	return nil
 }
 
 func (c *compiler) terminalCall(x *ssa.Call) bool {

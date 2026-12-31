@@ -370,9 +370,10 @@ func (c *compiler) localReleases() error {
 					owners[use] = n
 				}
 			}
-			for i, to := range b.Succs {
+			succs := c.successors(b)
+			for i, to := range succs {
 				out := owners
-				if i == 0 && len(b.Succs) == 2 {
+				if i == 0 && len(succs) == 2 {
 					if use, ok := c.successfulTry(b); ok {
 						out = maps.Clone(owners)
 						acquire(out, use)
