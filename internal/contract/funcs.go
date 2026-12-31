@@ -241,6 +241,7 @@ type binding struct {
 	element types.Type // type of an implicit selection, e.g. a range variable
 	mapKey  bool       // range selects a key instead of an element
 	packed  bool       // argument packed into a fresh variadic slice
+	initial bool       // assigned by the declaration itself
 }
 
 // maxWork bounds the values followed for one package, which take about
@@ -1014,13 +1015,14 @@ func (c *Rewriter) nonemptySlice(x ast.Expr) bool {
 	return false
 }
 
-// Use a local initializer only after binding all files. A second
-// assignment or an escaped header makes length and capacity unknown.
+// A lone assignment may be conditional, leaving the slice nil. Only a
+// declaration initializes the header on every path to its uses. Look for
+// reassignment and escaped headers after binding all files.
 func (c *Rewriter) sliceInit(x ast.Expr) ast.Expr {
 	if id, ok := ast.Unparen(x).(*ast.Ident); ok && c.elements != nil {
 		if v, ok := c.info.Uses[id].(*types.Var); ok && v.Kind() == types.LocalVar && !c.addressed[v.Pos()] {
 			_, slice := v.Type().Underlying().(*types.Slice)
-			if values := c.values[v.Pos()]; slice && len(values) == 1 && values[0].element == nil {
+			if values := c.values[v.Pos()]; slice && len(values) == 1 && values[0].initial && values[0].element == nil {
 				x = values[0].x
 			}
 		}
@@ -1084,7 +1086,10 @@ func (f *Rewriter) assign(targets []ast.Expr, values []binding, pending *binding
 				record(store{x, value, false})
 			}
 		default:
-			if v := f.variable(x); v.IsValid() && !slices.Contains(f.values[v], value) {
+			v := f.variable(x)
+			_, ident := x.(*ast.Ident)
+			value.initial = ident && v == x.Pos()
+			if v.IsValid() && !slices.Contains(f.values[v], value) {
 				f.values[v] = append(f.values[v], value)
 				changed = true
 			}

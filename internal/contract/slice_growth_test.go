@@ -41,3 +41,26 @@ func TestForcedGrowthResult(t *testing.T) {
 	}
 	checkGuardSource(t, transferImports+guardedSlice+"a:=[][]int{x.a};b:=append(a[:1:1],[][]int{{1}}...);clear(b[0]);x.mu.Unlock()", true)
 }
+
+func TestConditionalGrowth(t *testing.T) {
+	const prefix = transferImports + "var grow bool\n" + guardedSlice
+	for _, tt := range []struct {
+		init    string
+		aliases bool
+	}{
+		{"var more []int; if grow {more=[]int{2}}", true},
+		{"var more []int; if grow {more=make([]int,1)}", true},
+		{"var more []int; for grow {more=[]int{2}; break}", true},
+		{"var more []int; f:=func(){more=[]int{2}}; if grow {f()}", true},
+		{"var more []int; if grow {more,_=[]int{2},0}", true},
+		{"more:=[]int{2}; if grow {more=nil}", true},
+		{"more:=[]int{2}", false},
+		{"var more=[]int{2}", false},
+		{"type alias=[]int; var more=alias{2}", false},
+		{"more:=make([]int,1)", false},
+	} {
+		for _, op := range []string{"append(x.a[:1:1],more...)", "slices.Insert(x.a[:1:1],0,more...)", "slices.AppendSeq(x.a[:1:1],slices.Values(more))"} {
+			checkGuardSource(t, prefix+tt.init+"; s:="+op+"; clear(s); x.mu.Unlock()", tt.aliases)
+		}
+	}
+}
