@@ -39,6 +39,7 @@ func TestNamedChoices(t *testing.T) {
 func TestModelChoices(t *testing.T) { checkChoices(t) }
 
 func checkChoices(t *testing.T) {
+	t.Helper()
 	rows, err := st.Compile(namedRows)
 	if err != nil {
 		t.Fatal(err)

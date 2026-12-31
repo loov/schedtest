@@ -77,6 +77,7 @@ func TestModelReadOnly(t *testing.T) { checkReadOnly(t) }
 func TestReadOnly(t *testing.T) { st.Run(t, checkReadOnly) }
 
 func checkReadOnly(t *testing.T) {
+	t.Helper()
 	for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 		cfg := st.ModelConfig{Mode: mode}
 		m, err := cfg.Compile(conditionalWrite)

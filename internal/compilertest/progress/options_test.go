@@ -84,6 +84,7 @@ func TestDynamicChoices(t *testing.T) {
 func TestModelDynamicChoices(t *testing.T) { checkDynamicChoices(t) }
 
 func checkDynamicChoices(t *testing.T) {
+	t.Helper()
 	for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 		cfg := st.ModelConfig{Mode: mode}
 		checkArrayOptions(t, cfg)
