@@ -77,8 +77,6 @@ func (op collectionOp) invokes(i, n int) bool {
 		return i == 1
 	case op == mutateOp:
 		return i == 1 // sort.Slice and sort.SliceStable
-	case op == partsOp:
-		return i == 1 // bytes.FieldsFuncSeq, whose iterator calls it
 	}
 	return false
 }

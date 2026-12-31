@@ -84,11 +84,16 @@ func TestLibraryIterators(t *testing.T) {
 // an iterator of the program that a library runs.
 func TestIteratorUnlocks(t *testing.T) {
 	for use, want := range map[string]bool{
-		"for range bytes.FieldsFuncSeq(x.a,func(rune)bool{x.mu.Unlock();return true}){}":           true,
-		"seq:=bytes.FieldsFuncSeq(x.a,func(rune)bool{x.mu.Unlock();return true});for range seq{}":  true,
-		"for range strings.FieldsFuncSeq(x.s,func(rune)bool{x.mu.Unlock();return true}){}":         true,
-		"for range bytes.FieldsFuncSeq(x.a,unicode.IsSpace){}":                                     false,
-		"for range bytes.Lines(x.a){}":                                                             false,
+		"_=bytes.FieldsFuncSeq(x.a,func(rune)bool{x.mu.Unlock();return true})":                          false,
+		"_=strings.FieldsFuncSeq(x.s,func(rune)bool{x.mu.Unlock();return true})":                        false,
+		"f:=bytes.FieldsFuncSeq;_=f(x.a,func(rune)bool{x.mu.Unlock();return true})":                     false,
+		"f:=bytes.FieldsFuncSeq;for range f(x.a,func(rune)bool{x.mu.Unlock();return true}){}":           true,
+		"seq:=bytes.FieldsFuncSeq(x.a,func(rune)bool{x.mu.Unlock();return true});_=slices.Collect(seq)": true,
+		"for range bytes.FieldsFuncSeq(x.a,func(rune)bool{x.mu.Unlock();return true}){}":                true,
+		"seq:=bytes.FieldsFuncSeq(x.a,func(rune)bool{x.mu.Unlock();return true});for range seq{}":       true,
+		"for range strings.FieldsFuncSeq(x.s,func(rune)bool{x.mu.Unlock();return true}){}":              true,
+		"for range bytes.FieldsFuncSeq(x.a,unicode.IsSpace){}":                                          false,
+		"for range bytes.Lines(x.a){}": false,
 		"next,stop:=iter.Pull(func(yield func(int)bool){x.mu.Unlock();yield(1)});next();stop()":    true,
 		"next,stop:=iter.Pull(func(yield func(int)bool){yield(1)});next();stop()":                  false,
 		"next,stop:=iter.Pull(slices.Values(x.rows));defer stop();next()":                          false,

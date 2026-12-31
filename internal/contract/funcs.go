@@ -1475,7 +1475,7 @@ func (f *funcs) unlockCalls(n ast.Node, yield func(sel *ast.SelectorExpr)) {
 			}
 			opaque := f.opaqueCalls(call)
 			for _, o := range opaque {
-				if !f.launches(o.target) {
+				if !o.saved && !f.launches(o.target) {
 					f.opaqueUnlocks(&o, call, yield)
 				}
 			}
@@ -1499,18 +1499,20 @@ func (f *funcs) unlockCalls(n ast.Node, yield func(sel *ast.SelectorExpr)) {
 // the targets calls. A known library only calls a parameter that is one.
 func (f *funcs) passesFunc(targets []opaqueCall, i int) bool {
 	for _, o := range targets {
+		if o.saved {
+			continue
+		}
 		if o.lib == nil {
 			return true
 		}
-		if funcParam(o.fn, i) {
+		if funcParam(o.fn, i) && !resultCalls(o.fn) {
 			return true
 		}
 	}
 	return len(targets) == 0
 }
 
-// funcParam reports whether fn, a function of a known library, calls
-// argument i.
+// funcParam reports whether fn or its result can call argument i.
 func funcParam(fn *types.Func, i int) bool {
 	if listed(fn, libraryOf(fn.Pkg()).runs) {
 		return true
@@ -1559,11 +1561,14 @@ func (f *funcs) localBody(fn *types.Func) bool {
 // knownResult reports whether we can inspect the body or know the
 // returned value cannot invoke a stored callback.
 func (f *funcs) knownResult(fn *types.Func) bool {
-	if f.localBody(fn) {
-		return true
-	}
+	return f.localBody(fn) || resultCalls(fn)
+}
+
+// resultCalls reports whether the library leaves callbacks to the result.
+// Iterators call yield and possibly a predicate, as in bytes.FieldsFuncSeq.
+func resultCalls(fn *types.Func) bool {
 	if collection(fn.Origin()).iterator() {
-		return true // the only callback the iterator invokes is yield
+		return true
 	}
 	lib := libraryOf(fn.Pkg())
 	return lib != nil && listed(fn, lib.results)
@@ -1625,13 +1630,16 @@ func (f *funcs) followValue(value binding, path []int, yield func(sel *ast.Selec
 			f.results(x.Type, x.Body, path, yield)
 		}
 	case *ast.CallExpr:
-		if f.collectionTarget(f.callable(x.Fun)).iterator() {
+		target := f.callable(x.Fun)
+		fn := typeutil.StaticCallee(f.info, &ast.CallExpr{Fun: target})
+		op := collection(fn)
+		if op.iterator() && op != partsOp {
 			return // range calls the iterator, not the callbacks it yields
 		}
-		if spawns(typeutil.StaticCallee(f.info, x)) {
+		if spawns(fn) {
 			return // the stop function of context.AfterFunc runs nothing
 		}
-		if f.collectionTarget(f.callable(x.Fun)) == pullOp {
+		if op == pullOp {
 			// Both functions run the iterator, and next returns its values.
 			f.run(x.Args[0], yield)
 			if last := len(path) - 1; last >= 0 {
@@ -1657,8 +1665,14 @@ func (f *funcs) followValue(value binding, path []int, yield func(sel *ast.Selec
 			f.pending[x] = len(path) + 1
 			defer func() { f.pending[x] = prev }()
 			f.follow(x.Fun, append(slices.Clip(path), value.index), yield)
-			fn := typeutil.StaticCallee(f.info, x)
 			known := fn != nil && fn.Pkg() != f.pkg && f.knownResult(fn)
+			if len(x.Args) > 0 && (known || fn == nil) {
+				for _, o := range f.opaqueCalls(x) {
+					if o.saved {
+						f.opaqueUnlocks(&o, x, yield)
+					}
+				}
+			}
 			for i, part := range f.assigned(x.Args) {
 				if known && !funcParam(fn, i) {
 					continue // such as the parent of context.WithCancel

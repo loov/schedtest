@@ -19,6 +19,7 @@ type opaqueCall struct {
 	promoted *types.Selection
 	target   ast.Expr
 	args     []binding
+	saved    bool // only a call of the result can run this callback
 }
 
 // opaqueCalls returns the targets of call that have no body here. An
@@ -84,12 +85,21 @@ func (c *Rewriter) opaqueCallbacks(op collectionOp, args []binding, out []opaque
 // known library makes, as in once.Do(r.Close). The function gets nothing
 // that the program passes along.
 func (c *Rewriter) passedCalls(fn *types.Func, args []binding, out []opaqueCall) []opaqueCall {
-	if fn == nil || fn.Pkg() == c.pkg || libraryOf(fn.Pkg()) == nil || collection(fn) != otherOp || spawns(fn) {
+	if fn == nil || fn.Pkg() == c.pkg || libraryOf(fn.Pkg()) == nil || spawns(fn) {
 		return out
 	}
+	if op := collection(fn); op != otherOp && op != partsOp {
+		return out
+	}
+	start := len(out)
 	for i, arg := range args {
 		if funcParam(fn, i) {
 			c.sourceValues(arg, true, func(target ast.Expr, _ int) { out = c.opaqueTarget(target, nil, out) })
+		}
+	}
+	if len(out) > start && resultCalls(fn) {
+		for i := start; i < len(out); i++ {
+			out[i].saved = true
 		}
 	}
 	return out

@@ -41,10 +41,15 @@ var _=strings.Lines;var _ context.Context;var _=unicode.IsSpace;var _ iter.Seq[i
 type box struct{mu sync.Mutex;n int;s string;once func();v atomic.Value;m sync.Map}
 func quiet(){}
 `
+	checkGuardSource(t, box+"//schedtest:ensures x.n>0\nfunc(x *box) f()func(){x.n++;return sync.OnceFunc(x.mu.Unlock)", false)
 	for _, tt := range []struct {
 		params, code string
 		want         bool
 	}{
+		{"", "_=sync.OnceFunc(x.mu.Unlock)", false},
+		{"", "f:=sync.OnceFunc;x.once=f(x.mu.Unlock)", false},
+		{"", "_=sync.OnceValue(func()int{x.mu.Unlock();return 1})", false},
+		{"", "_=sync.OnceValues(func()(int,error){x.mu.Unlock();return 1,nil})", false},
 		{"", "sync.OnceFunc(func(){})()", false},
 		{"", "sync.OnceFunc(quiet)()", false},
 		{"", "f:=sync.OnceFunc(quiet);defer f()", false},

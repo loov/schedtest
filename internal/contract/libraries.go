@@ -32,9 +32,8 @@ type library struct {
 	// views lists functions that only read, but return a part or a
 	// wrapper of an argument.
 	views string
-	// results lists functions whose results call only what an argument
-	// holds, such as sync.OnceFunc. Other results can hold a function that
-	// the program stored elsewhere.
+	// results lists functions such as sync.OnceFunc that leave callbacks
+	// to their result. The result calls only what its arguments hold.
 	results string
 }
 

@@ -73,6 +73,7 @@ func TestMethodCallbacks(t *testing.T) {
 		{"r rel", "x.o.Do(r.Release)", true},
 		{"r rel", "f:=r.Release;x.o.Do(f)", true},
 		{"r rel", "do:=x.o.Do;do(r.Release)", true},
+		{"r rel", "_=sync.OnceFunc(r.Release)", false},
 		{"r rel", "sync.OnceFunc(r.Release)()", true},
 		{"r rel", "x.o.Do(func(){r.Release()})", true},
 		{"", "x.o.Do(func(){foreign.Drop(&x.mu)})", true},
