@@ -10,8 +10,6 @@ import (
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
-
-	"github.com/loov/schedtest/internal/gosource"
 )
 
 // osDeadlineExceeded is os.ErrDeadlineExceeded. Like the context errors it
@@ -875,48 +873,6 @@ func (v *executor) getPool(how behavior, c *ssa.CallCommon, a words) (int64, out
 	if f := v.pools[c.Args[0].(*ssa.Global)]; f != nil {
 		v.invoke(v.pack(v.function(f).id))
 		return 0, entered
-	}
-	return 0, finished
-}
-
-func (v *executor) growSlice(_ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
-	base, n, capacity, size := v.slice(c.Args[0])
-	if a[1] < 0 {
-		panic(libraryPanic("cannot be negative"))
-	}
-	if a[1] <= capacity-n {
-		return a[0], finished
-	}
-	elem := c.Args[0].Type().Underlying().(*types.Slice).Elem()
-	if a[1] > math.MaxInt-n || makeOverflow(n+a[1], gcSizes.Sizeof(elem), 0) {
-		// Instrumentation disables the compiler's append-of-make rewrite.
-		// Grow then allocates the missing elements before the append.
-		if gosource.Instrumented() {
-			missing := a[1] - (capacity - n)
-			checkMakeSlice(missing, missing, elem)
-		}
-		panic(runtimeError("runtime error: growslice: len out of range"))
-	}
-	if size == 0 {
-		return v.zeroSizeSlice(elem, n, n+a[1]), finished
-	}
-	if n+a[1] > maxWords/size {
-		panic(limitation("slices.Grow exceeds model allocation limit"))
-	}
-	grown := max(n+a[1], min(2*capacity, maxWords/size))
-	addr := v.allocateSlice(grown*size, elem)
-	for j := range capacity * size {
-		v.Store(addr+j, v.Load(base+j))
-	}
-	return v.pack(addr, n, grown), finished
-}
-
-func (v *executor) containsElement(_ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
-	base, n, _, _ := v.slice(c.Args[0])
-	for j := range n {
-		if v.Load(base+j) == a[1] {
-			return 1, finished
-		}
 	}
 	return 0, finished
 }

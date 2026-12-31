@@ -2,8 +2,11 @@ package schedtest
 
 import (
 	"fmt"
+	"go/types"
 	"reflect"
 	"slices"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 // operation interns the event count and each call's invocation, response,
@@ -132,4 +135,40 @@ func (p *modelExecution) unpackOperation(dst reflect.Value, x int64) {
 		data = data[1:]
 	}
 	decode(dst)
+}
+
+func historyArgs(root *ssa.Function) *types.TypeList {
+	return historySignature(root.Signature)
+}
+
+func historySignature(sig *types.Signature) *types.TypeList {
+	// A receiver occupies the first SSA parameter but is separate
+	// from the declared parameters in the signature.
+	i := 1
+	if sig.Recv() != nil {
+		i = 0
+	}
+	if sig.Params().Len() <= i {
+		return nil
+	}
+	ptr, ok := types.Unalias(sig.Params().At(i).Type()).(*types.Pointer)
+	if !ok || !isSpecial(ptr.Elem(), "github.com/loov/schedtest", "History") {
+		return nil
+	}
+	return types.Unalias(ptr.Elem()).(*types.Named).TypeArgs()
+}
+
+// historyLayout checks the source types against the test binary before
+// decoding calls by field offset. An overlay can change either argument.
+func (p *modelExecution) historyLayout(root *ssa.Function) bool {
+	args := historyArgs(root)
+	if args.Len() != len(p.historyTypes) {
+		return false
+	}
+	for i, t := range p.historyTypes {
+		if !p.sameType(args.At(i), t) {
+			return false
+		}
+	}
+	return true
 }
