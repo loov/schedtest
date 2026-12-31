@@ -13,6 +13,7 @@ import (
 	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/compiler/flow"
 	"github.com/loov/schedtest/internal/compiler/typeinfo"
+	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/types/typeutil"
 )
@@ -714,9 +715,9 @@ func unsupported(ins ssa.Instruction) string {
 	if addr != nil {
 		if ptr, ok := addr.Type().Underlying().(*types.Pointer); ok {
 			switch {
-			case isSpecial(ptr.Elem(), searchPackage, "Scheduler"):
+			case isSpecial(ptr.Elem(), gosource.SearchPath, "Scheduler"):
 				return "unsupported access to Scheduler fields"
-			case isSpecial(ptr.Elem(), searchPackage, "Actor"):
+			case isSpecial(ptr.Elem(), gosource.SearchPath, "Actor"):
 				return "unsupported copy of Actor (use the pointer passed to the actor function)"
 			}
 		}

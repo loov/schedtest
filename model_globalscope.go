@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -347,7 +348,7 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 		}
 		// Generic instances such as CompileCase have no SSA package.
 		obj := fn.Object()
-		return obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == "github.com/loov/schedtest"
+		return obj != nil && obj.Pkg() != nil && gosource.IsRunner(obj.Pkg().Path())
 	}
 	tables := setupTables{}
 	mention := func(fn, callee *ssa.Function, use ssa.Instruction) {

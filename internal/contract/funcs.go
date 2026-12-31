@@ -19,10 +19,10 @@ var spawners = []struct{ path, recv, name string }{
 	{"context", "", "AfterFunc"},
 	{"golang.org/x/sync/errgroup", "Group", "Go"},
 	{"golang.org/x/sync/errgroup", "Group", "TryGo"},
-	{"github.com/loov/schedtest", "Scenario", "Go"},
-	{"github.com/loov/schedtest", "Scenario", "Group"},
-	{"github.com/loov/schedtest", "Scheduler", "Go"},
-	{"github.com/loov/schedtest", "Scheduler", "AfterFunc"},
+	{gosource.SearchPath, "Scenario", "Go"},
+	{gosource.SearchPath, "Scenario", "Group"},
+	{gosource.SearchPath, "Scheduler", "Go"},
+	{gosource.SearchPath, "Scheduler", "AfterFunc"},
 }
 
 // spawns reports whether fn runs its argument on another goroutine.

@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"github.com/loov/schedtest/internal/contract"
+	"github.com/loov/schedtest/internal/gosource"
 	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
@@ -675,13 +676,13 @@ func intrinsicName(fn *ssa.Function) string {
 	base := cmp.Or(fn.Origin(), fn)
 	// Methods on aliases such as Scenario may come from an indirect
 	// import with no SSA package. The object still names the receiver.
-	if obj := base.Object(); obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == searchPackage {
+	if obj := base.Object(); obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == gosource.SearchPath {
 		if recv := base.Signature.Recv(); recv != nil {
 			if ptr, ok := recv.Type().(*types.Pointer); ok {
 				switch special(ptr.Elem()) {
-				case searchPackage + ".Actor":
+				case gosource.SearchPath + ".Actor":
 					return "schedtest.Actor." + obj.Name()
-				case searchPackage + ".Scenario":
+				case gosource.SearchPath + ".Scenario":
 					return "schedtest.Scenario." + obj.Name()
 				}
 			}

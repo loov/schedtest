@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/types/typeutil"
 )
 
@@ -247,7 +248,7 @@ func TestLibraryCalls(t *testing.T) {
 		if path == "" {
 			continue
 		}
-		if path == "github.com/loov/schedtest" {
+		if gosource.IsRunner(path) {
 			continue // the model checker works on interfaces of its own
 		}
 		pkg, err := sources.Import(path)

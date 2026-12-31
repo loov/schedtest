@@ -9,6 +9,8 @@ import (
 	"go/types"
 	"strings"
 	"testing"
+
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 // sources type-checks the standard library once for all tests.
@@ -847,7 +849,7 @@ func TestRepeatedFields(t *testing.T) {
 // TestScheduledCallbacks checks the schedtest methods by declaration,
 // including a synchronous method that shares the name Go.
 func TestScheduledCallbacks(t *testing.T) {
-	const src = `package schedtest
+	const src = `package search
 	type Scenario struct{}
 	type Scheduler struct{}
 	type Direct struct{}
@@ -862,7 +864,7 @@ func TestScheduledCallbacks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg, err := new(types.Config).Check("github.com/loov/schedtest", fs, []*ast.File{file}, nil)
+	pkg, err := new(types.Config).Check(gosource.SearchPath, fs, []*ast.File{file}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

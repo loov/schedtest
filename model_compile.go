@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/loov/schedtest/internal/compiler/flow"
+	"github.com/loov/schedtest/internal/gosource"
 	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
@@ -214,7 +215,7 @@ func scenarioOffsets(pkg *ssa.Package) map[scenarioOffset]*ssa.Function {
 
 func scenarioPointer(t types.Type) bool {
 	ptr, ok := types.Unalias(t).(*types.Pointer)
-	return ok && isSpecial(ptr.Elem(), searchPackage, "Scenario")
+	return ok && isSpecial(ptr.Elem(), gosource.SearchPath, "Scenario")
 }
 
 // visitScenarios visits functions and methods that take a Scenario first,

@@ -331,7 +331,7 @@ func (l *loader) Import(path string) (*types.Package, error) {
 	directive, checked := l.contracts[path]
 	source := sourceLibrary[path] || path == "github.com/loov/schedtest/linear" || path == "github.com/loov/schedtest/transport"
 	local := l.module != "" && (path == l.module || strings.HasPrefix(path, l.module+"/"))
-	if source || checked || local && path != "github.com/loov/schedtest" {
+	if source || checked || local && !gosource.IsRunner(path) {
 		meta, err := l.build.Resolve(l.dir, path)
 		if err != nil {
 			return nil, err

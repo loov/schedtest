@@ -3,6 +3,8 @@ package contract
 import (
 	"go/types"
 	"strings"
+
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 // library describes the functions of a package that the analysis does not
@@ -127,7 +129,10 @@ var libraries = map[string]*library{
 	"unicode":                    {},
 	"unicode/utf16":              {reads: "Decode"},
 	"unicode/utf8":               {reads: "DecodeLastRune DecodeRune FullRune RuneCount Valid"},
-	"github.com/loov/schedtest":  {calls: formatCalls + " EncodeState Invariant", results: "Product"},
+	gosource.SchedtestPath:       {calls: formatCalls + " EncodeState Invariant", results: "Product"},
+	gosource.SearchPath:          {calls: formatCalls + " EncodeState Invariant"},
+	gosource.NativePath:          {calls: formatCalls + " EncodeState Invariant"},
+	gosource.MachinePath:         {calls: formatCalls},
 	"golang.org/x/sync/errgroup": {calls: contextCalls, reads: "WithContext"},
 }
 

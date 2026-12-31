@@ -3,14 +3,19 @@ package contract
 import (
 	"go/types"
 	"testing"
+
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 // A function that a library returns may call something that the check does
 // not see, unless the table says otherwise. Each one needs a decision.
 func TestLibraryResults(t *testing.T) {
 	unknown := map[string]bool{
-		"github.com/loov/schedtest.Locked":          true, // unlocks its first argument
-		"github.com/loov/schedtest.LookupPredicate": true, // calls a user-supplied predicate
+		gosource.NativePath + ".Locked":             true, // unlocks its first argument
+		gosource.SearchPath + ".ForScenario":        true, // calls the supplied setup
+		gosource.SearchPath + ".ReplayHistory":      true, // calls the history observer
+		gosource.SearchPath + ".LookupPredicate":    true, // calls a user-supplied predicate
+		gosource.SchedtestPath + ".LookupPredicate": true, // calls a user-supplied predicate
 	}
 	for path, lib := range libraries {
 		if path == "" {
