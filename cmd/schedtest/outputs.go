@@ -46,12 +46,8 @@ func checkGoOutputs(build gosource.Build, mode, target string, c config, env map
 			break
 		}
 		given, _ := testFlags(c.goTest, strip)
-		for i, f := range append(given, testFlag{}) {
-			if f.name == "" {
-				if err := goOutputs(build, mode, target, env, given[:i], check); err != nil {
-					return err
-				}
-			}
+		if err := goOutputs(build, mode, target, env, given, check); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -65,8 +61,13 @@ func goOutputs(build gosource.Build, mode, target string, env map[string]string,
 		delete(driver, "o")
 		delete(driver, "cpuprofile")
 	}
+	// The driver sees every explicit override, even one beyond the
+	// point where a custom flag stops the test binary's argument scan.
+	// Only defaults without an override are forwarded before the flags.
+	forwarded := maps.Clone(driver)
 	for _, f := range given {
 		if !f.binary {
+			delete(forwarded, f.name)
 			driver[f.name] = f.value
 		}
 	}
@@ -84,17 +85,6 @@ func goOutputs(build gosource.Build, mode, target string, env map[string]string,
 		}
 	}
 
-	// Go passes -outputdir as an absolute path, defaulting to the
-	// command's directory for profiles. A relative directory passed
-	// directly to the binary starts in each package instead.
-	dir, explicit := driver["outputdir"]
-	if dir != "" {
-		var err error
-		dir, err = filepath.Abs(dir)
-		if err != nil {
-			return err
-		}
-	}
 	defaultDir := mode == "profile" || enabled(mode, config{}, driver["artifacts"])
 	keepBinary := false
 	for _, name := range profileFlags {
@@ -105,8 +95,11 @@ func goOutputs(build gosource.Build, mode, target string, env map[string]string,
 			}
 		}
 	}
-	// An explicit -outputdir= suppresses injection of the default.
-	packageDir := dir == "" && (explicit || !defaultDir)
+	// Without an explicit output directory Go injects its own working
+	// directory before all forwarded flags when a profile needs it.
+	if _, explicit := driver["outputdir"]; !explicit && defaultDir {
+		forwarded["outputdir"] = "."
+	}
 	// A profile can leave a test executable in the working directory,
 	// independent of -outputdir. With -o set to a directory, go test
 	// chooses a name there for each package.
@@ -125,17 +118,47 @@ func goOutputs(build gosource.Build, mode, target string, env map[string]string,
 	}
 	// A coverage profile set by go test is merged from a temporary
 	// file. Only a separate -test.coverprofile can name another file.
-	delete(driver, "coverprofile")
-	for _, f := range given {
-		if f.binary {
-			driver[f.name] = f.value
-			if f.name == "outputdir" {
-				dir, packageDir = f.value, !filepath.IsAbs(f.value)
+	delete(forwarded, "coverprofile")
+	dir := forwarded["outputdir"]
+	if dir != "" {
+		var err error
+		dir, err = filepath.Abs(dir)
+		if err != nil {
+			return err
+		}
+	}
+	// A zero entry marks a possible end of flag processing. Check
+	// each prefix with the same driver defaults.
+	for _, f := range append(given, testFlag{}) {
+		if f.name == "" {
+			if err := binaryOutputs(build, mode, target, forwarded, dir, pkgs, check); err != nil {
+				return err
+			}
+			continue
+		}
+		if f.name == "coverprofile" && !f.binary {
+			continue
+		}
+		forwarded[f.name] = f.value
+		if f.name == "outputdir" {
+			dir = f.value
+			// The driver makes its directory absolute. A relative path
+			// after -args starts in each package's directory.
+			if !f.binary && dir != "" {
+				var err error
+				dir, err = filepath.Abs(dir)
+				if err != nil {
+					return err
+				}
 			}
 		}
 	}
+	return nil
+}
+
+func binaryOutputs(build gosource.Build, mode, target string, flags map[string]string, dir string, pkgs []gosource.Package, check func(name, path string) error) error {
 	for _, name := range append(profileFlags, "coverprofile", "test.testlogfile", "artifacts") {
-		path := driver[name]
+		path := flags[name]
 		if name == "artifacts" {
 			if !enabled(mode, config{}, path) {
 				continue
@@ -154,7 +177,7 @@ func goOutputs(build gosource.Build, mode, target string, env map[string]string,
 		}
 		if name != "test.testlogfile" {
 			path = profilePath(dir, path)
-			if !packageDir {
+			if filepath.IsAbs(dir) {
 				if err := check(name, path); err != nil {
 					return err
 				}

@@ -42,6 +42,7 @@ func checkTraceInput(t *testing.T, file string, flags ...string) {
 
 func TestTraceOutputDir(t *testing.T) {
 	outputModule(t)
+	checkTraceInput(t, "sub/saved.json", "-trace=saved.json", "-quiet", "value", "-outputdir=.")
 	checkTraceInput(t, "empty.json", "-outputdir=", "-trace=../empty.json")
 	checkTraceInput(t, "custom.json", "-args", "-note", "-test.outputdir=sub", "-test.trace=../custom.json")
 	checkTraceInput(t, "bool.json", "-args", "-quiet", "-test.outputdir=..", "-test.trace=bool.json")
