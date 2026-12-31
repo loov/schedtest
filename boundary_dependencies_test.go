@@ -14,7 +14,7 @@ import (
 // Run real go test commands to exercise the outer result cache. The
 // compiled binary cache has its own key and cannot catch a stale pass.
 func TestChildBuildDependencies(t *testing.T) {
-	for _, mode := range []string{"off", "invalid", "package", "variant", "embed", "assembly"} {
+	for _, mode := range []string{"off", "invalid", "package", "variant", "run-variant", "embed", "assembly"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := docModule(t)
 			cache := t.TempDir()
@@ -44,6 +44,19 @@ func TestValue(t *testing.T){ st.Run(t,func(t *testing.T){
 			switch mode {
 			case "package":
 				write("host_test.go", packageHost)
+			case "run-variant":
+				write("child_test.go", tagged)
+				write("lib/count.go", "package lib\nfunc Count()int{return 1}\n")
+				write("other/deep/count.go", "package deep\nfunc Count()int{return 2}\n")
+				write("example_test.go", `package example
+import ("testing"; st "github.com/loov/schedtest"; "doccheck/lib")
+func setup(s *st.Scenario) { s.Go("actor",func(a *st.Actor){ if lib.Count()!=2 {panic("stale")} }) }
+func TestInput(t *testing.T) {
+ cfg:=st.ModelConfig{Overlay:map[string][]byte{"lib/count.go":[]byte("package lib\nimport \"doccheck/other/deep\"\nfunc Count()int{return deep.Count()}")}}
+ st.RunWithVariants(t,[]st.ModelConfig{cfg},func(t *testing.T){cfg.Check(t,setup,st.Options{})})
+}
+`)
+				file, change = "other/deep/new.go", "package deep\nvar _=broken\n"
 			case "variant":
 				// Without a filename in the setup directory, the build
 				// cache cannot resolve this relative overlay. Go still
@@ -128,7 +141,11 @@ TEXT ·N(SB),NOSPLIT,$0-8
 				}
 			}
 			write(file, change)
-			if out, err := run(); err == nil || !strings.Contains(out, "got 2") {
+			want := "got 2"
+			if mode == "run-variant" {
+				want = "broken"
+			}
+			if out, err := run(); err == nil || !strings.Contains(out, want) {
 				t.Fatal("stale test result", err, out)
 			}
 		})

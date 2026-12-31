@@ -286,10 +286,33 @@ func (c *childCache) load(ctx context.Context, key childKey, build func() ([]byt
 func testBinaryForSources(t testing.TB, dir string, sources sourceVariants) (string, error) {
 	t.Helper()
 	var inputs *buildInputs
-	if log := flag.Lookup("test.testlogfile"); log != nil && log.Value.String() != "" {
+	log := flag.Lookup("test.testlogfile")
+	if log != nil && log.Value.String() != "" {
 		inputs = &buildInputs{observe: observeFile}
 	}
-	return loadOrBuildChild(gosource.Build{Context: t.Context()}, dir, sources, t.Log, inputs)
+	bin, err := loadOrBuildChild(gosource.Build{Context: t.Context()}, dir, sources, t.Log, inputs)
+	if err == nil && inputs != nil && inputs.incomplete {
+		err = discardTestLog(log.Value.String())
+	}
+	return bin, err
+}
+
+// Go must skip its result cache if an edit has untracked inputs.
+// Clear the header without moving the testing driver's write offset.
+// If the header is still buffered, discard the file instead.
+func discardTestLog(path string) error {
+	info, err := os.Stat(path)
+	if err == nil {
+		if info.Size() == 0 {
+			err = os.Remove(path)
+		} else {
+			err = os.Truncate(path, 0)
+		}
+	}
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
 }
 
 func loadOrBuildChild(b gosource.Build, dir string, sources sourceVariants, log func(...any), inputs *buildInputs) (string, error) {
