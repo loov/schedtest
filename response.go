@@ -68,7 +68,7 @@ func (x *traversal[S]) responses() (err error) {
 	for i, r := range x.machine.Responses {
 		t := *x
 		t.machine.Eventually = r.Then
-		searches[i] = progressSearch[S]{traversal: &t, parallel: true, position: make(map[S]int)}
+		searches[i] = progressSearch[S]{traversal: &t, safetyChecked: true, position: make(map[S]int)}
 	}
 	seen := make(map[S]bool)
 	var visit func(S) error

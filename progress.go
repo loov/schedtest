@@ -46,24 +46,25 @@ const (
 // position can be reused because edges to closed components use -1.
 type progressSearch[S comparable] struct {
 	*traversal[S]
-	parallel bool
-	position map[S]int
-	states   []S
-	stack    []vertex
+	safetyChecked bool
+	position      map[S]int
+	states        []S
+	stack         []vertex
 }
 
-// progress checks safety and progress in one serial walk. Parallel workers
-// have no common DFS stack, so they check safety first.
-func (x *traversal[S]) progress(parallel bool) (err error) {
+// progress checks safety alongside Eventually unless a previous walk
+// already checked safety. Parallel workers have no common DFS stack,
+// so they check safety first.
+func (x *traversal[S]) progress(safetyChecked bool) (err error) {
 	defer func() { x.stats.Complete = err == nil }()
 	defer catchPanic(&err)
 	if x.machine.Eventually(x.machine.Initial) {
-		if parallel {
+		if safetyChecked {
 			return nil
 		}
 		return x.walk()
 	}
-	p := progressSearch[S]{traversal: x, parallel: parallel, position: x.progressSeen}
+	p := progressSearch[S]{traversal: x, safetyChecked: safetyChecked, position: x.progressSeen}
 	if p.position == nil {
 		p.position = make(map[S]int, x.opts.ExpectedStates)
 	}
@@ -73,7 +74,7 @@ func (x *traversal[S]) progress(parallel bool) (err error) {
 
 func (p *progressSearch[S]) visitPending(state S) (int, error) {
 	i := len(p.stack)
-	if i == 0 && !p.parallel && p.progressSeen != nil {
+	if i == 0 && !p.safetyChecked && p.progressSeen != nil {
 		p.position[state] = unclaimedRoot
 	} else {
 		p.position[state] = i
@@ -90,8 +91,7 @@ func (p *progressSearch[S]) visitPending(state S) (int, error) {
 	cyclic := false
 	var ready [8]alternative
 	var offers []alternative
-	if p.parallel {
-		// The safety search has already checked this state.
+	if p.safetyChecked {
 		offers = p.machine.appendOffers(ready[:0], &state)
 	} else {
 		var err error
@@ -110,7 +110,7 @@ func (p *progressSearch[S]) visitPending(state S) (int, error) {
 		for v := range a.count {
 			c := a.choice
 			c.Variant = v
-			if p.parallel {
+			if p.safetyChecked {
 				if len(p.path) >= p.opts.MaxSteps {
 					return 0, pathLimit(p.opts.MaxSteps)
 				}
@@ -125,7 +125,7 @@ func (p *progressSearch[S]) visitPending(state S) (int, error) {
 			}
 			next := p.machine.Resume(state, c)
 			known := true
-			if !p.parallel {
+			if !p.safetyChecked {
 				if err := p.machine.checkStep(state, c, next); err != nil {
 					return 0, err
 				}
@@ -138,7 +138,7 @@ func (p *progressSearch[S]) visitPending(state S) (int, error) {
 					low = min(low, to)
 					cyclic = cyclic || to == i
 				}
-				if !p.parallel {
+				if !p.safetyChecked {
 					p.finish()
 				}
 			case p.machine.Eventually(next):
@@ -150,7 +150,7 @@ func (p *progressSearch[S]) visitPending(state S) (int, error) {
 					if _, err := p.visit(next, 0, 0); err != nil {
 						return 0, err
 					}
-				} else if !p.parallel {
+				} else if !p.safetyChecked {
 					p.finish()
 				}
 			default:
