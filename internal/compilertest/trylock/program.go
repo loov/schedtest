@@ -246,7 +246,7 @@ func Symmetric(s *st.Scenario) {
 			mu.Unlock()
 		}
 	})
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 // A length observation after Step can be interleaved with an unlock.

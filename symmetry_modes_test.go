@@ -34,7 +34,7 @@ func publishScenario(s *Scenario) {
 			mu.Unlock()
 		})
 	}
-	Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 type swapped struct{ Order, Done int }
@@ -277,7 +277,7 @@ func TestSymmetryCompiledCut(t *testing.T) {
 		for id := range checkedWorker(3) {
 			s.Go("worker", func(*Actor) { slots[id] = 1 })
 		}
-		Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -361,7 +361,7 @@ func TestSymmetryReplacedCheck(t *testing.T) {
 			for id := range checkedWorker(3) {
 				s.Go("worker", func(*Actor) { slots[id] = 1 })
 			}
-			Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		})
 		if err != nil {
 			t.Fatal(err)

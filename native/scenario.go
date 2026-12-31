@@ -125,9 +125,54 @@ func (a *Actor) fatal(message string) {
 	runtime.Goexit()
 }
 
+// Lanes declares a slice indexed by interchangeable actors in a copied
+// scenario. Actor first+i owns data[i]. A captured index of a named
+// int type can start at zero or first. Reserve that type for the
+// actor's own index. Call once per parallel slice. Native runs
+// ignore this declaration.
+//
+// Permuting these actors and their data must preserve every check. An
+// actor may use its index to select its own element, as in data[id] or
+// data[id:id+1:id+1], or that of the other actor of two, as in data[1-id].
+// It may skip its own element in a loop over all of data. Symmetry is
+// unavailable if it does something else with the index, such as checking
+// id == 0, subscripting another slice, slicing data[id:], changing it or
+// passing it to code that the model cannot follow. Explain names the line.
+// The same goes for Actor.Index.
+func (s *Scenario) Lanes[Elem any](first int, data []Elem) {}
+
+// InferLanes declares count interchangeable actors starting at first.
+// Each must run the same closure and index each captured slice directly
+// by its own zero-based loop variable. Checks and other actors must
+// preserve the symmetry. For slices in struct fields, slices indexed in
+// called functions or an index that starts at first, use Lanes. Native
+// runs ignore this declaration.
+func (s *Scenario) InferLanes(first, count int) {}
+
+// Scratch marks the current elements of data as temporary during setup.
+// Each step must overwrite an element before reading it, including
+// through aliases. The model discards the contents between steps.
+// Native runs ignore this declaration.
+func (s *Scenario) Scratch[Elem any](data []Elem) {}
+
 // Transition checks a pair of observations around every scheduled step.
 // Return a self-contained value such as an integer or a struct of counters.
 // Both callbacks must be read-only.
+func (s *Scenario) Transition[T comparable](observe func() T, valid func(before, after T) bool) {
+	_, file, line, _ := runtime.Caller(1)
+	if valid == nil {
+		panic(search.Misuse("schedtest: nil transition callback"))
+	}
+	Transition(s, observe, func(before, after T) error {
+		if !valid(before, after) {
+			return Violation(fmt.Sprintf("%s:%d", filepath.Base(file), line))
+		}
+		return nil
+	})
+}
+
+// Transition registers a native-only check that returns a custom error.
+// For a scenario shared with compiled tests, use [Scenario.Transition].
 func Transition[T comparable](s *Scenario, observe func() T, check func(before, after T) error) {
 	s.requireSetup("Transition")
 	if observe == nil || check == nil {

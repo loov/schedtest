@@ -42,7 +42,7 @@ func (flags *frameFeatures) observe(ins ssa.Instruction) {
 			*flags |= actorInvariant
 		case op.is("schedtest.Scenario.Group"):
 			*flags |= actorGroups
-		case op.is("schedtest.Lanes"), op.is("schedtest.InferLanes"):
+		case op.is("schedtest.Scenario.Lanes"), op.is("schedtest.Scenario.InferLanes"):
 			*flags |= actorLanes
 		}
 		if op != nil && !op.chooses() && (op.in[inActor] == parks || op.gap == gapBefore) {

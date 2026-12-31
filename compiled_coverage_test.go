@@ -175,19 +175,12 @@ func checkSnapshotPackage(t *testing.T, dir string, results *testInventory) {
 // A lane declaration can occur after an instruction the compiler
 // rejects. Count direct declarations separately from the first error.
 func declaresLanes(fn *ssa.Function) bool {
-	pkg := fn.Prog.ImportedPackage("github.com/loov/schedtest")
-	if pkg == nil {
-		return false
-	}
-	scope := pkg.Pkg.Scope()
-	lanes, infer := scope.Lookup("Lanes"), scope.Lookup("InferLanes")
 	for _, block := range fn.Blocks {
 		for _, ins := range block.Instrs {
 			if call, ok := ins.(*ssa.Call); ok {
-				if callee := call.Call.StaticCallee(); callee != nil {
-					if obj := callee.Object(); obj != nil && (obj == lanes || obj == infer) {
-						return true
-					}
+				op := intrinsicOf(call.Call.StaticCallee())
+				if op.is("schedtest.Scenario.Lanes") || op.is("schedtest.Scenario.InferLanes") {
+					return true
 				}
 			}
 		}

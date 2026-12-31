@@ -51,7 +51,8 @@ type cell struct {
 	initial                *ssa.Const
 }
 
-func (c *compiler) setup(setup *ssa.Function, cfg Config, start, group types.Object, conditions map[types.Object]condition) error {
+func (init *initializer) setup(setup *ssa.Function, cfg Config) error {
+	c := init.compiler
 	c.cells = map[ssa.Value]*cell{}
 	c.observers = map[*ssa.Function]bool{}
 	c.checkCost = map[*ssa.Function]int{}
@@ -64,13 +65,8 @@ func (c *compiler) setup(setup *ssa.Function, cfg Config, start, group types.Obj
 		return at(setup, setup.Pos(), "need a closed scenario setup")
 	}
 	c.constants = map[ssa.Value]*ssa.Const{}
-	scope := setup.Prog.ImportedPackage("github.com/loov/schedtest").Pkg.Scope()
-	init := initializer{
-		laneDeclaration: scope.Lookup("Lanes"), inferLanes: scope.Lookup("InferLanes"),
-		compiler: c, budget: 1 << 16,
-		scenario: map[ssa.Value]bool{setup.Params[0]: true},
-		start:    start, group: group, conditions: conditions,
-	}
+	init.budget = 1 << 16
+	init.scenario = map[ssa.Value]bool{setup.Params[0]: true}
 	// Analysis supplies the model's initial values. Never read a live
 	// host global, even when the actor is its only user.
 	for _, g := range cfg.Globals {

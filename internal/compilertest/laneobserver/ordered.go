@@ -23,7 +23,7 @@ func OrderedRead(s *st.Scenario) {
 	for id := range worker(3) {
 		s.Go("worker", func(*st.Actor) { slots[id] = 1 })
 	}
-	st.Lanes(s, 1, slots)
+	s.Lanes(1, slots)
 }
 
 func ChangedStride(s *st.Scenario) {
@@ -69,7 +69,7 @@ func PauseInsideScan(s *st.Scenario) {
 	for id := range worker(2) {
 		s.Go("worker", func(*st.Actor) { slots[id] = 1 })
 	}
-	st.Lanes(s, 1, slots)
+	s.Lanes(1, slots)
 }
 
 func SavedAddress(s *st.Scenario) {

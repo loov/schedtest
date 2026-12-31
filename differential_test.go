@@ -64,7 +64,7 @@ func laneProgram(s *Scenario, p [3]int) {
 			}
 		})
 	}
-	Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 // TestLaneReductions compares the reductions of an interpreted machine with

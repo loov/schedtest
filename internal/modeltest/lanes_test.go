@@ -37,8 +37,8 @@ func indexed(s *schedtest.Scenario) {
 			slots[id]++
 		})
 	}
-	schedtest.Lanes(s, 0, slots)
-	schedtest.Scratch(s, tmp)
+	s.Lanes(0, slots)
+	s.Scratch(tmp)
 }
 
 // TestLanes compares the reduced search with verification and counts the
@@ -82,8 +82,8 @@ func TestScratchRead(t *testing.T) {
 				slots[id] = tmp[id]
 			})
 		}
-		schedtest.Lanes(s, 0, slots)
-		schedtest.Scratch(s, tmp)
+		s.Lanes(0, slots)
+		s.Scratch(tmp)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -130,7 +130,7 @@ func TestLaneWalkMatchesPersistentStates(t *testing.T) {
 				}
 			})
 		}
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	}
 	m, err := schedtest.Compile(setup)
 	if err != nil {
@@ -164,7 +164,7 @@ func TestInferLanes(t *testing.T) {
 		for id := range 2 {
 			s.Go("", func(*schedtest.Actor) { slots[1-id]++ })
 		}
-		schedtest.InferLanes(s, 0, 2)
+		s.InferLanes(0, 2)
 	})
 	if err == nil || !strings.Contains(err.Error(), "indexed directly") {
 		t.Fatal(err)
@@ -181,7 +181,7 @@ func inferIndependentLanes(s *schedtest.Scenario) {
 			ready[id] = slots[id] == 7
 		})
 	}
-	schedtest.InferLanes(s, 0, 2)
+	s.InferLanes(0, 2)
 }
 
 // TestCachedWalk compares cached transitions with a search that must retain
@@ -199,7 +199,7 @@ func TestCachedWalk(t *testing.T) {
 				}
 			})
 		}
-		schedtest.Lanes(s, 0, values)
+		s.Lanes(0, values)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -248,7 +248,7 @@ func FuzzLaneWalk(f *testing.F) {
 					}
 				})
 			}
-			schedtest.Lanes(s, 0, values)
+			s.Lanes(0, values)
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -289,7 +289,7 @@ func TestIndependentEntry(t *testing.T) {
 		for id := range worker(3) {
 			s.Go("worker", func(*schedtest.Actor) { mu.Lock(); slots[id]++; mu.Unlock() })
 		}
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -320,7 +320,7 @@ func TestEntryDependency(t *testing.T) {
 				mu.Unlock()
 			})
 		}
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -353,7 +353,7 @@ func TestLaneReadConflict(t *testing.T) {
 				mu.Unlock()
 			})
 		}
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 		s.Go("writer", func(*schedtest.Actor) {
 			mu.Lock()
 			changed = true
@@ -383,7 +383,7 @@ func TestParallelLaneClock(t *testing.T) {
 				slots[id]++
 			})
 		}
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -417,7 +417,7 @@ func TestTimedLaneSubset(t *testing.T) {
 				mu.Unlock()
 			})
 		}
-		schedtest.Lanes(s, 1, slots[1:])
+		s.Lanes(1, slots[1:])
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -463,7 +463,7 @@ func TestLanesUndeclaredIndex(t *testing.T) {
 				total++
 			})
 		}
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -496,7 +496,7 @@ func laneIndexUse(s *schedtest.Scenario, use func(id worker, slots []int) bool) 
 			}
 		})
 	}
-	schedtest.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 // laneFirst fails for the worker that comes first if last says that it is the
@@ -717,7 +717,7 @@ func TestLanesIndexUses(t *testing.T) {
 					w.slots[a.Index()]++
 				})
 			}
-			schedtest.Lanes(s, 0, w.slots)
+			s.Lanes(0, w.slots)
 		},
 		"slot of a stored closure": func(s *schedtest.Scenario) {
 			slots := make([]int, 2)
@@ -729,7 +729,7 @@ func TestLanesIndexUses(t *testing.T) {
 					slots[id]++
 				})
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"stored closure": func(s *schedtest.Scenario) {
 			done := 0
@@ -741,7 +741,7 @@ func TestLanesIndexUses(t *testing.T) {
 					laneFirst(a, &done, last)
 				})
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"slot after a check": func(s *schedtest.Scenario) {
 			laneIndexUse(s, func(id worker, slots []int) bool {
@@ -759,7 +759,7 @@ func TestLanesIndexUses(t *testing.T) {
 					packageSlots[id] = 1
 				})
 			}
-			schedtest.Lanes(s, 0, packageSlots)
+			s.Lanes(0, packageSlots)
 		},
 		"slots of the others": func(s *schedtest.Scenario) {
 			laneIndexUse(s, func(id worker, slots []int) bool {
@@ -782,7 +782,7 @@ func TestLanesIndexUses(t *testing.T) {
 					laneFirst(a, &done, uses["last"])
 				})
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"stored pointer": func(s *schedtest.Scenario) {
 			done := 0
@@ -794,7 +794,7 @@ func TestLanesIndexUses(t *testing.T) {
 					laneFirst(a, &done, func() bool { return *p == 1 })
 				})
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"number of the actor": func(s *schedtest.Scenario) {
 			done := 0
@@ -805,7 +805,7 @@ func TestLanesIndexUses(t *testing.T) {
 					laneFirst(a, &done, func() bool { return a.Index() == 1 })
 				})
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"next of three": func(s *schedtest.Scenario) {
 			slots := make([]int, 3)
@@ -821,7 +821,7 @@ func TestLanesIndexUses(t *testing.T) {
 					}
 				})
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"undeclared neighbor": func(s *schedtest.Scenario) {
 			done := 0
@@ -832,7 +832,7 @@ func TestLanesIndexUses(t *testing.T) {
 					laneFirst(a, &done, func() bool { return slots[id+1] == 1 })
 				})
 			}
-			schedtest.Lanes(s, 0, slots[:2])
+			s.Lanes(0, slots[:2])
 		},
 	} {
 		m, err := schedtest.Compile(setup)
@@ -917,7 +917,7 @@ func TestLanesIndexUses(t *testing.T) {
 				}
 			})
 		}
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -934,7 +934,7 @@ func TestLanesIndexUses(t *testing.T) {
 					id++
 				})
 			}
-			schedtest.Lanes(s, 0, slots[:2])
+			s.Lanes(0, slots[:2])
 		},
 		"recover a panic that shows the actor index": func(s *schedtest.Scenario) {
 			slots := make([]int, 2)
@@ -944,7 +944,7 @@ func TestLanesIndexUses(t *testing.T) {
 					panic(int(id))
 				})
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		// The method can tell the workers apart.
 		"converted to an interface": func(s *schedtest.Scenario) {
@@ -952,7 +952,7 @@ func TestLanesIndexUses(t *testing.T) {
 			for id := range worker(2) {
 				s.Go("worker", func(*schedtest.Actor) { panic(fmt.Sprintf("lost %v", lostWorker(id))) })
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"compared with a value": func(s *schedtest.Scenario) {
 			slots := make([]int, 2)
@@ -963,7 +963,7 @@ func TestLanesIndexUses(t *testing.T) {
 					}
 				})
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 	} {
 		m, err := schedtest.Compile(setup)
@@ -988,7 +988,7 @@ func TestLanesIndexUses(t *testing.T) {
 				mu.Unlock()
 			})
 		}
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1003,7 +1003,7 @@ func TestLanesIndexUses(t *testing.T) {
 			weight := int(id)
 			s.Go("worker", func(*schedtest.Actor) { slots[id] += weight })
 		}
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1023,7 +1023,7 @@ func TestLanesIndexUses(t *testing.T) {
 			})
 		}
 		s.Go("reader", func(*schedtest.Actor) { _ = owner })
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1046,7 +1046,7 @@ func TestLanesAmbiguousIndex(t *testing.T) {
 				a.Step("pause")
 			})
 		}
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1064,7 +1064,7 @@ func TestLanesAmbiguousIndex(t *testing.T) {
 				a.Step("pause")
 			})
 		}
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1089,7 +1089,7 @@ func TestInferLanesOtherStorage(t *testing.T) {
 					a.Step("pause")
 				})
 			}
-			schedtest.InferLanes(s, 0, 2)
+			s.InferLanes(0, 2)
 		},
 		"field": func(s *schedtest.Scenario) {
 			slots := make([]int, 2)
@@ -1100,7 +1100,7 @@ func TestInferLanesOtherStorage(t *testing.T) {
 					a.Step("pause")
 				})
 			}
-			schedtest.InferLanes(s, 0, 2)
+			s.InferLanes(0, 2)
 		},
 	} {
 		if _, err := schedtest.Compile(setup); err == nil || !strings.Contains(err.Error(), "outside a declared slice") {
@@ -1122,7 +1122,7 @@ func TestLaneOther(t *testing.T) {
 					*p = 1
 				})
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"index": func(s *schedtest.Scenario) {
 			slots := make([]int, 2)
@@ -1133,7 +1133,7 @@ func TestLaneOther(t *testing.T) {
 					slots[other] = 1
 				})
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 	} {
 		m, err := schedtest.Compile(setup)
@@ -1172,7 +1172,7 @@ func TestLaneMutexKey(t *testing.T) {
 				}
 			})
 		}
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1190,7 +1190,7 @@ func TestLanesRange(t *testing.T) {
 	short := func(s *schedtest.Scenario) {
 		slots := make([]int, 1)
 		s.Go("worker", func(*schedtest.Actor) { slots[0]++ })
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	}
 	if _, err := schedtest.Compile(short); err == nil || !strings.Contains(err.Error(), "at least two elements") {
 		t.Fatal(err)
@@ -1200,7 +1200,7 @@ func TestLanesRange(t *testing.T) {
 		for id := range worker(2) {
 			s.Go("worker", func(*schedtest.Actor) { slots[id]++ })
 		}
-		schedtest.Lanes(s, 1, slots)
+		s.Lanes(1, slots)
 	}
 	if _, err := schedtest.Compile(outside); err == nil || !strings.Contains(err.Error(), "outside the 2 registered actors") {
 		t.Fatal(err)
@@ -1250,7 +1250,7 @@ func BenchmarkLanes(b *testing.B) {
 						}
 					}
 				})
-				schedtest.Lanes(s, 0, slots)
+				s.Lanes(0, slots)
 			})
 			if err != nil {
 				b.Fatal(err)
@@ -1312,7 +1312,7 @@ func BenchmarkLaneData(b *testing.B) {
 						}
 					})
 				}
-				schedtest.Lanes(s, 0, slots)
+				s.Lanes(0, slots)
 			})
 			if err != nil {
 				b.Fatal(err)
@@ -1368,7 +1368,7 @@ func TestLaneEmptyStruct(t *testing.T) {
 				slots[id] += p.zero() + useEmpty()
 			})
 		}
-		schedtest.InferLanes(s, 0, 2)
+		s.InferLanes(0, 2)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1390,7 +1390,7 @@ func TestLaneUnsignedComparison(t *testing.T) {
 				}
 			})
 		}
-		schedtest.Lanes(s, 127, slots)
+		s.Lanes(127, slots)
 	})
 	if err != nil {
 		t.Fatal(err)

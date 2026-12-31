@@ -81,7 +81,7 @@ func RepeatedRange(s *st.Scenario) {
 			a.Choose("sum", total(slots)+1)
 		}
 	})
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 // The outer loop alone fits the budget. Counting every row on
@@ -98,5 +98,5 @@ func RangeBudget(s *st.Scenario) {
 		}
 		a.Choose("seen", n+1)
 	})
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }

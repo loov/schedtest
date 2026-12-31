@@ -410,7 +410,7 @@ An invariant can check that a counter stays within bounds. A transition
 check can also detect a jump that skips a value within those bounds.
 
 ```go
-schedtest.Transition(s, func() int { return published }, func(before, after int) bool {
+s.Transition(func() int { return published }, func(before, after int) bool {
 	return after == before || after == before+1
 })
 ```

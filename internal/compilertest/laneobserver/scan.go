@@ -45,8 +45,8 @@ func CrossColumn(s *st.Scenario) {
 	s.Go("reader", func(a *st.Actor) {
 		a.Choose("seen", readOther(left, right)+1)
 	})
-	st.Lanes(s, 0, left)
-	st.Lanes(s, 0, right)
+	s.Lanes(0, left)
+	s.Lanes(0, right)
 }
 
 func locked(mu *sync.Mutex, slots []int) int {
@@ -66,7 +66,7 @@ func LockInScan(s *st.Scenario) {
 		s.Go("worker", func(*st.Actor) { slots[id] = 1 })
 	}
 	s.Go("reader", func(a *st.Actor) { a.Choose("seen", locked(&mu, slots)+1) })
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 // All branches advance the same counter. Charging each back edge
@@ -94,7 +94,7 @@ func MultipleContinues(s *st.Scenario) {
 		s.Go("worker", func(*st.Actor) { slots[id] = 1 })
 	}
 	s.Go("reader", func(a *st.Actor) { a.Choose("seen", skip(slots)+1) })
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 func ScanBudget(s *st.Scenario) {
@@ -109,7 +109,7 @@ func ScanBudget(s *st.Scenario) {
 		}
 		a.Choose("seen", n+1)
 	})
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 // Before any worker runs the reader adds the first element, skips
@@ -121,5 +121,5 @@ func ContinuePaths(s *st.Scenario) {
 		s.Go("worker", func(*st.Actor) { slots[i] = 0 })
 	}
 	s.Go("reader", func(a *st.Actor) { a.Choose("seen", skip(slots)+1) })
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }

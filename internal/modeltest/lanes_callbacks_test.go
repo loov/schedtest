@@ -70,7 +70,7 @@ func s%[1]d(s *schedtest.Scenario) {
 		%[6]s
 	})
 	_, _, _, _ = conds, k, c, l
-	schedtest.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 `
 
@@ -173,7 +173,7 @@ func s%[1]d(s *schedtest.Scenario) {
 		}
 	    _ = x
 	})
-	schedtest.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 `
 
@@ -240,7 +240,7 @@ func s%d(s *schedtest.Scenario) {
 		a.Step("read")
 		%s
 	})
-	schedtest.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 `
 

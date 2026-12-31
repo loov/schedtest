@@ -1,38 +1,19 @@
 package schedtest
 
 import (
-	"fmt"
-	"path/filepath"
-	"runtime"
-
 	"github.com/loov/schedtest/internal/search"
 	"github.com/loov/schedtest/native"
 )
 
-// Scenario is shared with [native.Scenario]. It registers actors with Go or Group and checks with Invariant,
-// Eventually, LeadsTo and Cover. The same setup works with native.Check
-// when it uses only operations supported by real goroutines.
+// Scenario is shared with [native.Scenario]. Use Go or Group to register actors
+// and Invariant, Transition, Eventually, LeadsTo or Cover to check them.
+// The same setup works with native.Check when it uses only operations
+// supported by real goroutines.
 type Scenario = native.Scenario
 
 // Actor is shared with [native.Actor]. Use Step to mark a scheduling point,
 // Choose or ChooseNamed to branch, and Fatal or Fatalf to fail a path.
 type Actor = native.Actor
-
-// Transition checks a pair of observations around every scheduled step.
-// Return a self-contained value such as an integer or a struct of counters.
-// Both callbacks must be read-only.
-func Transition[T comparable](s *Scenario, observe func() T, valid func(before, after T) bool) {
-	_, file, line, _ := runtime.Caller(1)
-	if valid == nil {
-		panic(search.Misuse("schedtest: nil transition callback"))
-	}
-	native.Transition(s, observe, func(before, after T) error {
-		if !valid(before, after) {
-			return Violation(fmt.Sprintf("%s:%d", filepath.Base(file), line))
-		}
-		return nil
-	})
-}
 
 // ModelState identifies an immutable snapshot within one [Compiled] machine.
 type ModelState = search.ModelState

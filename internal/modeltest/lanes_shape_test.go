@@ -402,9 +402,9 @@ func (p laneShape) setup(s *schedtest.Scenario) {
 	default:
 		s.Go("reader", func(a *schedtest.Actor) { p.read(a, w, nil, nil) })
 	}
-	schedtest.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 	if w.peers != nil {
-		schedtest.Lanes(s, 0, w.peers)
+		s.Lanes(0, w.peers)
 	}
 }
 
@@ -562,7 +562,7 @@ func (p laneSync) setup(s *schedtest.Scenario) {
 	default:
 		s.Go("reader", func(a *schedtest.Actor) { p.read(a, w) })
 	}
-	schedtest.Lanes(s, 0, w.slots)
+	s.Lanes(0, w.slots)
 }
 
 func (p laneSync) read(a *schedtest.Actor, w *syncWorld) {

@@ -229,7 +229,7 @@ func (g *snapshotProgram) configs(group bool) (marked, plain schedtest.ModelConf
 	}
 	if g.lanes {
 		actors = `for id := range worker(2) { s.Go("a", func(*schedtest.Actor) { f0(w, count, id) }) }
-	schedtest.Lanes(s, 0, w.slots)`
+	s.Lanes(0, w.slots)`
 	}
 	n, add := "w.n", "w.n++; w.cond.Broadcast()"
 	switch g.counter {

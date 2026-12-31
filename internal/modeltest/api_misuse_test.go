@@ -20,7 +20,7 @@ func TestModelMisuse(t *testing.T) {
 				s.Invariant(func() bool { lateInvariant(s); return true })
 			}
 			if i == 7 {
-				schedtest.Transition(s, func() int { lateInvariant(s); return 0 }, func(int, int) bool { return true })
+				s.Transition(func() int { lateInvariant(s); return 0 }, func(int, int) bool { return true })
 			}
 			s.Go("actor", func(a *schedtest.Actor) {
 				a.Step("start")
@@ -36,13 +36,13 @@ func TestModelMisuse(t *testing.T) {
 				case 4:
 					panic("invalid choice count")
 				case 8:
-					schedtest.Scratch(s, data)
+					s.Scratch(data)
 				case 9:
-					schedtest.Lanes(s, 0, data)
+					s.Lanes(0, data)
 				case 10:
-					schedtest.InferLanes(s, 0, 2)
+					s.InferLanes(0, 2)
 				case 11:
-					s.Can(func() bool { schedtest.Scratch(s, data); return true })
+					s.Can(func() bool { s.Scratch(data); return true })
 				case 5:
 					s.Can(func() bool { lateInvariant(s); return true })
 				}

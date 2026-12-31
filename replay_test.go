@@ -35,7 +35,7 @@ func TestReplayOwnFailure(t *testing.T) {
 				mu.Unlock()
 			})
 		}
-		Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)

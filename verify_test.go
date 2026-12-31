@@ -24,7 +24,7 @@ func TestVerifyOtherLane(t *testing.T) {
 				*p = 1
 			})
 		}
-		Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +90,7 @@ func choose(s *Scenario, c choosing) {
 			mu.Unlock()
 		})
 	}
-	Lanes(s, 1, slots)
+	s.Lanes(1, slots)
 }
 
 // TestVerifyLaneChoice checks verification of programs that choose a slot or a

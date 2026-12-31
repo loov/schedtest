@@ -66,8 +66,8 @@ func s%d(s *schedtest.Scenario) {
 		_ = sent
 	}
 	_ = hidden
-	schedtest.Lanes(s, 0, slots)
-	schedtest.Lanes(s, 0, own)
+	s.Lanes(0, slots)
+	s.Lanes(0, own)
 }
 `
 
@@ -83,7 +83,7 @@ func s%[1]d(s *schedtest.Scenario) {
 		entries[i] = %[4]s
 		s.Go("worker", entries[i].id.run%[1]d)
 	}
-	schedtest.Lanes(s, 0, entries)
+	s.Lanes(0, entries)
 }
 `
 
@@ -107,7 +107,7 @@ func s%d(s *schedtest.Scenario) {
 		}
 	})
 	_ = ptrs
-	schedtest.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 `
 

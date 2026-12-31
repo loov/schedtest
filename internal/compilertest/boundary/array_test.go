@@ -169,7 +169,7 @@ func TestCaseLaneSearch(t *testing.T) {
 					}
 				})
 			}
-			st.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		}
 		m, err := st.Compile(setup)
 		if err != nil {

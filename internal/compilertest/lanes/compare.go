@@ -23,7 +23,7 @@ func Compared(s *st.Scenario) {
 			}
 		})
 	}
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 
 func ComparedLoop(s *st.Scenario) {
@@ -38,7 +38,7 @@ func ComparedLoop(s *st.Scenario) {
 			}
 		})
 	}
-	st.InferLanes(s, 0, 2)
+	s.InferLanes(0, 2)
 }
 
 func Changed(s *st.Scenario) {
@@ -52,7 +52,7 @@ func Changed(s *st.Scenario) {
 			}
 		})
 	}
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 
 func DifferentType(s *st.Scenario) {
@@ -65,7 +65,7 @@ func DifferentType(s *st.Scenario) {
 			}
 		})
 	}
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 
 func ReusedLiteral(s *st.Scenario) {
@@ -78,7 +78,7 @@ func ReusedLiteral(s *st.Scenario) {
 			}
 		})
 	}
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 
 // A receiver can initiate the rendezvous or wake up with a delivery
@@ -95,5 +95,5 @@ func HandoffPanic(s *st.Scenario) {
 		})
 	}
 	s.Go("feed", func(*st.Actor) { in <- 1; in <- 2 })
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }

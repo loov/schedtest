@@ -134,7 +134,7 @@ func TestReadOnlyStopCallback(t *testing.T) {
 			case 3:
 				s.Cover("stop", stop)
 			case 4:
-				schedtest.Transition(s, stop, func(bool, bool) bool { return true })
+				s.Transition(stop, func(bool, bool) bool { return true })
 			case 5:
 				s.LeadsTo("stop", stop, func() bool { return true })
 			case 6:
@@ -143,7 +143,7 @@ func TestReadOnlyStopCallback(t *testing.T) {
 				for id := range slots {
 					s.Go("worker", func(*schedtest.Actor) { slots[id]++ })
 				}
-				schedtest.Lanes(s, 0, slots)
+				s.Lanes(0, slots)
 				return
 			}
 			s.Go("test", func(*schedtest.Actor) {})
@@ -250,7 +250,7 @@ func TestCollectContextLanes(t *testing.T) {
 				slots[id]++
 			})
 		}
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)

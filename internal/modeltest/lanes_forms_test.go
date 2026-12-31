@@ -468,7 +468,7 @@ func s%d(s *schedtest.Scenario) {
 		mu.Unlock()
 	})
 	_, _, _, _, _, _, _, _, _ = shared, weights, flags, names, pos, only, begin, owner, lead
-	schedtest.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 `
 

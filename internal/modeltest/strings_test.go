@@ -125,11 +125,11 @@ func TestWireText(t *testing.T) {
 func TestRuneReadPrefix(t *testing.T) {
 	schedtest.Check(t, func(s *schedtest.Scenario) {
 		b := make([]byte, 4)
-		schedtest.Scratch(s, b[1:])
+		s.Scratch(b[1:])
 		// SharedMemory can end a step between any two accesses.
 		// Keep every byte we intend to read outside the scratch suffix.
 		pair := make([]byte, 4)
-		schedtest.Scratch(s, pair[2:])
+		s.Scratch(pair[2:])
 		s.Go("decode", func(*schedtest.Actor) {
 			b[0] = 'A'
 			if r, n := utf8.DecodeRune(b); r != 'A' || n != 1 || !utf8.FullRune(b) {

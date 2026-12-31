@@ -15,7 +15,7 @@ func heldLanes(s *schedtest.Scenario, first int) {
 	for id := range worker(2) {
 		s.Go("worker", func(*schedtest.Actor) { slots[id] = 1 })
 	}
-	schedtest.Lanes(s, first, slots)
+	s.Lanes(first, slots)
 }
 
 // TestLaneHeldLocks checks lock order and Held contracts under symmetry. The
@@ -109,7 +109,7 @@ func TestLaneWriterMutex(t *testing.T) {
 				}
 			})
 		}
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)

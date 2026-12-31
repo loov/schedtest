@@ -26,7 +26,7 @@ func Records(s *st.Scenario) {
 			}
 		})
 	}
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 
 func InitialFields(s *st.Scenario) {
@@ -45,8 +45,8 @@ func InitialFields(s *st.Scenario) {
 		})
 	}
 	s.Invariant(func() bool { return sum == 0 || sum == 5 || sum == 6 || sum == 11 })
-	st.Lanes(s, 0, added)
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, added)
+	s.Lanes(0, rows)
 }
 
 func InferredFields(s *st.Scenario) {
@@ -60,7 +60,7 @@ func InferredFields(s *st.Scenario) {
 			}
 		})
 	}
-	st.InferLanes(s, 0, 2)
+	s.InferLanes(0, 2)
 }
 
 func FieldGroup(s *st.Scenario) {
@@ -71,7 +71,7 @@ func FieldGroup(s *st.Scenario) {
 		a.Step("use")
 		r.b = r.a + 1
 	})
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 
 func FieldPointer(s *st.Scenario) {
@@ -80,7 +80,7 @@ func FieldPointer(s *st.Scenario) {
 	for i := range worker(2) {
 		s.Go("worker", func(*st.Actor) { shared = &rows[i].count.value; *shared++ })
 	}
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 
 func inc[T ~int](p *T) { *p++ }
@@ -89,7 +89,7 @@ func FieldHelper(s *st.Scenario) {
 	for i := range worker(2) {
 		s.Go("worker", func(*st.Actor) { inc(&rows[i].count.value) })
 	}
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 
 func FieldObserver(s *st.Scenario) {
@@ -99,7 +99,7 @@ func FieldObserver(s *st.Scenario) {
 		s.Go("worker", func(*st.Actor) { rows[i].count.value++ })
 	}
 	s.Invariant(func() bool { return reader[0].count.value == 0 })
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 
 func FieldClosure(s *st.Scenario) {
@@ -111,7 +111,7 @@ func FieldClosure(s *st.Scenario) {
 			next()
 		})
 	}
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 
 func OtherField(s *st.Scenario) {
@@ -119,7 +119,7 @@ func OtherField(s *st.Scenario) {
 	for i := range worker(2) {
 		s.Go("worker", func(*st.Actor) { rows[1-i].count.value++ })
 	}
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 
 func PointerRecord(s *st.Scenario) {
@@ -127,7 +127,7 @@ func PointerRecord(s *st.Scenario) {
 	for i := range worker(2) {
 		s.Go("worker", func(*st.Actor) { rows[i].value = nil })
 	}
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 
 func WholeRecord(s *st.Scenario) {
@@ -135,7 +135,7 @@ func WholeRecord(s *st.Scenario) {
 	for i := range worker(2) {
 		s.Go("worker", func(*st.Actor) { tmp := rows[i]; tmp.marked = true; rows[i] = tmp })
 	}
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 
 func Undeclared(s *st.Scenario) {
@@ -151,7 +151,7 @@ func CheckedRecord(s *st.Scenario) {
 	for i := range worker(2) {
 		s.Go("worker", func(*st.Actor) { rows[i].inner.n-- })
 	}
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 
 type localLock = sync.Mutex
@@ -173,7 +173,7 @@ func PrivateLock(s *st.Scenario) {
 			r.mu.Unlock()
 		})
 	}
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 
 func NestedLocks(s *st.Scenario) {
@@ -193,7 +193,7 @@ func NestedLocks(s *st.Scenario) {
 		})
 	}
 	s.Invariant(func() bool { return total <= 2 })
-	st.InferLanes(s, 0, 2)
+	s.InferLanes(0, 2)
 }
 
 func WrongUnlock(s *st.Scenario) {
@@ -201,7 +201,7 @@ func WrongUnlock(s *st.Scenario) {
 	for i := range worker(2) {
 		s.Go("worker", func(*st.Actor) { rows[i].mu.Lock(); rows[i].other.Unlock() })
 	}
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 
 func Relock(s *st.Scenario) {
@@ -209,7 +209,7 @@ func Relock(s *st.Scenario) {
 	for i := range worker(2) {
 		s.Go("worker", func(*st.Actor) { rows[i].mu.Lock(); rows[i].mu.Lock(); rows[i].mu.Unlock() })
 	}
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 
 func Unbalanced(s *st.Scenario) {
@@ -221,7 +221,7 @@ func Unbalanced(s *st.Scenario) {
 			}
 		})
 	}
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 
 func ConditionalLock(s *st.Scenario) {
@@ -234,7 +234,7 @@ func ConditionalLock(s *st.Scenario) {
 			rows[i].mu.Unlock()
 		})
 	}
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 
 func LockEscape(s *st.Scenario) {
@@ -245,7 +245,7 @@ func LockEscape(s *st.Scenario) {
 			rows[i].mu.Unlock()
 		})
 	}
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 func lock(mu *sync.Mutex) { mu.Lock() }
 
@@ -254,7 +254,7 @@ func DeferredLock(s *st.Scenario) {
 	for i := range worker(2) {
 		s.Go("worker", func(*st.Actor) { rows[i].mu.Lock(); defer rows[i].mu.Unlock() })
 	}
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 
 func TryLock(s *st.Scenario) {
@@ -266,7 +266,7 @@ func TryLock(s *st.Scenario) {
 			}
 		})
 	}
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 
 // LockedCollect uses an uncontended private lock for the pause
@@ -287,5 +287,5 @@ func LockedCollect(s *st.Scenario) {
 			row.mu.Unlock()
 		})
 	}
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }

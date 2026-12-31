@@ -72,7 +72,7 @@ func TestLaneTypeInvariant(t *testing.T) {
 		for id := range worker(3) {
 			s.Go("worker", func(*schedtest.Actor) { slots[id].Raise(1) })
 		}
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func TestLaneTypeInvariant(t *testing.T) {
 		for id := range worker(3) {
 			s.Go("worker", func(*schedtest.Actor) { rack.Slots[id]++ })
 		}
-		schedtest.Lanes(s, 0, rack.Slots)
+		s.Lanes(0, rack.Slots)
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -96,7 +96,7 @@ func s%d(s *schedtest.Scenario) {
 			}
 		}
 	})
-	schedtest.Lanes(s, F, slots)
+	s.Lanes(F, slots)
 }
 `
 
@@ -227,7 +227,7 @@ func s%d(s *schedtest.Scenario) {
 			mu.Unlock()
 		})
 	}
-	schedtest.Lanes(s, F, slots)
+	s.Lanes(F, slots)
 }
 `
 
@@ -263,7 +263,7 @@ func s%d(s *schedtest.Scenario) {
 			mu.Unlock()
 		})
 	}
-	schedtest.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 `
 
@@ -326,7 +326,7 @@ func s%d(s *schedtest.Scenario) {
 			panic("asymmetric")
 		}
 	})
-	schedtest.Lanes(s, 0, t.slots[:])
+	s.Lanes(0, t.slots[:])
 }
 `
 

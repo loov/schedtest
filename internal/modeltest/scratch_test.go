@@ -11,7 +11,7 @@ import (
 func TestScratchWithoutLanes(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		tmp := make([]*int, 2)
-		schedtest.Scratch(s, tmp[1:])
+		s.Scratch(tmp[1:])
 		s.Go("use", func(a *schedtest.Actor) {
 			n := a.Choose("value", 2)
 			tmp[1] = &n
@@ -39,7 +39,7 @@ func TestScratchWithoutLanes(t *testing.T) {
 func TestScratchAlias(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		var buf [2]int
-		schedtest.Scratch(s, buf[1:])
+		s.Scratch(buf[1:])
 		alias := &buf[1]
 		s.Go("writer", func(a *schedtest.Actor) {
 			*alias = 7
@@ -61,9 +61,9 @@ func TestScratchAlias(t *testing.T) {
 func TestScratchOverlap(t *testing.T) {
 	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		buf := make([]bool, 3)
-		schedtest.Scratch(s, buf[:2])
+		s.Scratch(buf[:2])
 		s.Group("use", 2, func(*schedtest.Actor) {})
-		schedtest.Lanes(s, 0, buf[1:])
+		s.Lanes(0, buf[1:])
 	})
 	if err == nil || !strings.Contains(err.Error(), "Scratch overlaps Lanes") {
 		t.Fatal(err)
@@ -74,7 +74,7 @@ func TestScratchEntry(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		var mu sync.Mutex
 		buf := make([]bool, 2)
-		schedtest.Scratch(s, buf)
+		s.Scratch(buf)
 		s.Group("reader", 2, func(a *schedtest.Actor) {
 			mu.Lock()
 			clear(buf)
@@ -101,7 +101,7 @@ func TestScratchEntry(t *testing.T) {
 func TestScratchProbe(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		buf := make([]int, 2)
-		schedtest.Scratch(s, buf)
+		s.Scratch(buf)
 		s.Go("fill", func(a *schedtest.Actor) {
 			buf[0] = 3
 			if !s.Can(func() bool {

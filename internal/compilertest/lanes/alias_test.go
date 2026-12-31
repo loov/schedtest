@@ -17,7 +17,7 @@ func sharedAlias(s *st.Scenario, change update) {
 			}
 		})
 	}
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 func TestSharedAliases(t *testing.T) {

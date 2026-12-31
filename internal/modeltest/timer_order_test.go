@@ -133,7 +133,7 @@ func timerLanes(s *schedtest.Scenario, _ bool) {
 			<-kept[id]
 		})
 	}
-	schedtest.Lanes(s, 0, kept)
+	s.Lanes(0, kept)
 }
 
 // TestTimerOrder checks that every reduction agrees with the full search on

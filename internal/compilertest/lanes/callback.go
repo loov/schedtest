@@ -24,8 +24,8 @@ func register(s *st.Scenario, change update) {
 			}
 		})
 	}
-	st.Lanes(s, 0, x)
-	st.Lanes(s, 0, y)
+	s.Lanes(0, x)
+	s.Lanes(0, y)
 }
 
 func increment[T ~int](i T, slots []int) int {
@@ -108,7 +108,7 @@ func collect(s *st.Scenario, take update) {
 			sum += take(i, values)
 		})
 	}
-	st.Lanes(s, 0, values)
+	s.Lanes(0, values)
 }
 
 // InferLanes requires direct indexing even if an explicit declaration
@@ -120,7 +120,7 @@ func infer(s *st.Scenario, change update) {
 			slots[id] = change(id, slots)
 		})
 	}
-	st.InferLanes(s, 0, 2)
+	s.InferLanes(0, 2)
 }
 
 func InferredCallback(s *st.Scenario) { infer(s, increment[worker]) }

@@ -162,7 +162,7 @@ func Symmetric(s *st.Scenario) {
 		slots[a.Index()]++
 		mu.Unlock()
 	})
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 func DeferredTry(s *st.Scenario) {

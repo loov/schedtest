@@ -66,7 +66,7 @@ func s%d(s *schedtest.Scenario) {
 		}
 	})
 	_, _, _, _, _, _, _, _ = m, np, lp, ap, cp, mp, words, zero
-	schedtest.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 `
 

@@ -20,7 +20,7 @@ func TestParallelLaneDeadlock(t *testing.T) {
 				padding[0] = slots[i]
 			})
 		}
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	}
 	for range 10 {
 		m, err := schedtest.Compile(setup)

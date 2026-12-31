@@ -27,7 +27,7 @@ func TestEntryAfterOtherActor(t *testing.T) {
 				mu.Unlock()
 			})
 		}
-		schedtest.Lanes(s, 1, slots)
+		s.Lanes(1, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +54,7 @@ func TestEntryAfterWrite(t *testing.T) {
 			})
 		}
 		s.Go("writer", func(a *schedtest.Actor) { slots[a.Choose("slot", 2)] = 1 })
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -12,7 +12,7 @@ func Direct(s *st.Scenario) {
 	s.Go("reader", func(a *st.Actor) {
 		a.Choose("seen", slots[0]+1)
 	})
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 // The observer comes before the workers. Slot zero belongs to actor one.
@@ -24,7 +24,7 @@ func observe(s *st.Scenario, read func([]int) int) {
 	for id := range worker(2) {
 		s.Go("worker", func(*st.Actor) { slots[id] = 1 })
 	}
-	st.Lanes(s, 1, slots)
+	s.Lanes(1, slots)
 }
 
 func Callback(s *st.Scenario) {
@@ -37,7 +37,7 @@ func Write(s *st.Scenario) {
 		s.Go("worker", func(*st.Actor) { slots[id] = 1 })
 	}
 	s.Go("reader", func(*st.Actor) { slots[0]++ })
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 func CallbackWrite(s *st.Scenario) {
@@ -65,7 +65,7 @@ func Dynamic(s *st.Scenario) {
 		i := a.Choose("slot", 2)
 		a.Choose("seen", slots[i]+1)
 	})
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 func Rebind(s *st.Scenario) {
@@ -74,7 +74,7 @@ func Rebind(s *st.Scenario) {
 		s.Go("worker", func(*st.Actor) { slots[id] = 1 })
 	}
 	s.Go("reader", func(*st.Actor) { slots = nil })
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 func Inferred(s *st.Scenario) {
@@ -83,7 +83,7 @@ func Inferred(s *st.Scenario) {
 		s.Go("worker", func(*st.Actor) { slots[id] = 1 })
 	}
 	s.Go("reader", func(a *st.Actor) { a.Choose("seen", slots[0]+1) })
-	st.InferLanes(s, 0, 2)
+	s.InferLanes(0, 2)
 }
 
 func Alias(s *st.Scenario) {
@@ -93,7 +93,7 @@ func Alias(s *st.Scenario) {
 		s.Go("worker", func(*st.Actor) { slots[id] = 1 })
 	}
 	s.Go("reader", func(a *st.Actor) { a.Choose("seen", alias[0]+1) })
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 func at[T any](slots []T, i int) T { return slots[i] }

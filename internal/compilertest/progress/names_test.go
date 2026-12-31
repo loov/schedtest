@@ -158,7 +158,7 @@ func namedLanes(s *st.Scenario) {
 	s.Group("work", 2, func(a *st.Actor) {
 		values[a.Index()] = a.ChooseNamed("bit", []string{"zero", "one"})
 	})
-	st.Lanes(s, 0, values)
+	s.Lanes(0, values)
 }
 
 // Both sites use the same label. Only the first has choice names,

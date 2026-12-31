@@ -27,7 +27,7 @@ func TestLaneReferences(t *testing.T) {
 			for id := range worker(2) {
 				s.Go("worker", func(*schedtest.Actor) { owner = &slots[id] })
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 			s.Go("reader", func(*schedtest.Actor) { _ = owner })
 		},
 		"inferred": func(s *schedtest.Scenario) {
@@ -36,7 +36,7 @@ func TestLaneReferences(t *testing.T) {
 			for id := range worker(2) {
 				s.Go("worker", func(*schedtest.Actor) { owner = &slots[id] })
 			}
-			schedtest.InferLanes(s, 0, 2)
+			s.InferLanes(0, 2)
 			s.Go("reader", func(*schedtest.Actor) { _ = owner })
 		},
 		"slice": func(s *schedtest.Scenario) {
@@ -45,7 +45,7 @@ func TestLaneReferences(t *testing.T) {
 			for id := range worker(2) {
 				s.Go("worker", func(*schedtest.Actor) { part = slots[id : id+1 : id+1] })
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 			s.Go("reader", func(*schedtest.Actor) { _ = part })
 		},
 		"interface": func(s *schedtest.Scenario) {
@@ -54,7 +54,7 @@ func TestLaneReferences(t *testing.T) {
 			for id := range worker(2) {
 				s.Go("worker", func(*schedtest.Actor) { box = &slots[id] })
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 			s.Go("reader", func(*schedtest.Actor) { _ = box })
 		},
 		"closure": func(s *schedtest.Scenario) {
@@ -63,7 +63,7 @@ func TestLaneReferences(t *testing.T) {
 			for id := range worker(2) {
 				s.Go("worker", func(*schedtest.Actor) { add = func() { slots[id]++ } })
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 			s.Go("reader", func(*schedtest.Actor) { _ = add })
 		},
 		"channel": func(s *schedtest.Scenario) {
@@ -72,7 +72,7 @@ func TestLaneReferences(t *testing.T) {
 			for id := range worker(2) {
 				s.Go("worker", func(*schedtest.Actor) { queue <- &slots[id] })
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"allocated": func(s *schedtest.Scenario) {
 			slots := make([]int, 2)
@@ -80,7 +80,7 @@ func TestLaneReferences(t *testing.T) {
 			for id := range worker(2) {
 				s.Go("worker", func(*schedtest.Actor) { list = &node{&slots[id], list} })
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 			s.Go("reader", func(*schedtest.Actor) { _ = list })
 		},
 		"setup object": func(s *schedtest.Scenario) {
@@ -90,7 +90,7 @@ func TestLaneReferences(t *testing.T) {
 				n := &node{slot: &slots[id]}
 				s.Go("worker", func(*schedtest.Actor) { owner = n })
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 			s.Go("reader", func(*schedtest.Actor) { _ = owner })
 		},
 		"timer": func(s *schedtest.Scenario) {
@@ -98,7 +98,7 @@ func TestLaneReferences(t *testing.T) {
 			for id := range worker(2) {
 				s.Go("worker", func(*schedtest.Actor) { time.AfterFunc(time.Second, func() { slots[id]++ }) })
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"other slot": func(s *schedtest.Scenario) {
 			slots := make([]node, 2)
@@ -106,8 +106,8 @@ func TestLaneReferences(t *testing.T) {
 			for id := range worker(2) {
 				s.Go("worker", func(a *schedtest.Actor) { slots[id].slot = &values[1-id] })
 			}
-			schedtest.Lanes(s, 0, slots)
-			schedtest.Lanes(s, 0, values)
+			s.Lanes(0, slots)
+			s.Lanes(0, values)
 		},
 		"other actor": func(s *schedtest.Scenario) {
 			slots := make([]int, 2)
@@ -119,7 +119,7 @@ func TestLaneReferences(t *testing.T) {
 				a.Step("keep")
 				_ = *p
 			})
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"kept record": func(s *schedtest.Scenario) {
 			// The record leads to the slot, so holding it across a step is
@@ -134,7 +134,7 @@ func TestLaneReferences(t *testing.T) {
 				a.Step("keep")
 				_ = *r.slot
 			})
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"neighbour's record": func(s *schedtest.Scenario) {
 			slots := make([]int, 2)
@@ -147,8 +147,8 @@ func TestLaneReferences(t *testing.T) {
 					slots[id] = *r.slot
 				})
 			}
-			schedtest.Lanes(s, 0, slots)
-			schedtest.Lanes(s, 0, recs)
+			s.Lanes(0, slots)
+			s.Lanes(0, recs)
 		},
 		"part of a table": func(s *schedtest.Scenario) {
 			slots := make([]int, 3)
@@ -157,7 +157,7 @@ func TestLaneReferences(t *testing.T) {
 				s.Go("worker", func(*schedtest.Actor) { slots[id]++ })
 			}
 			s.Go("reader", func(*schedtest.Actor) { recs = recs[1:] })
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"map entry": func(s *schedtest.Scenario) {
 			slots := make([]int, 2)
@@ -165,7 +165,7 @@ func TestLaneReferences(t *testing.T) {
 			for id := range worker(2) {
 				s.Go("worker", func(*schedtest.Actor) { byName["last"] = &slots[id] })
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 			s.Go("reader", func(*schedtest.Actor) { _ = byName["last"] })
 		},
 		"own map": func(s *schedtest.Scenario) {
@@ -174,7 +174,7 @@ func TestLaneReferences(t *testing.T) {
 			for id := range worker(2) {
 				s.Go("worker", func(*schedtest.Actor) { last = map[string]*int{"own": &slots[id]} })
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 			s.Go("reader", func(*schedtest.Actor) { _ = last })
 		},
 		"atomic pointer": func(s *schedtest.Scenario) {
@@ -183,7 +183,7 @@ func TestLaneReferences(t *testing.T) {
 			for id := range worker(2) {
 				s.Go("worker", func(*schedtest.Actor) { owner.Store(&slots[id]) })
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"atomic value": func(s *schedtest.Scenario) {
 			slots := make([]int, 2)
@@ -191,7 +191,7 @@ func TestLaneReferences(t *testing.T) {
 			for id := range worker(2) {
 				s.Go("worker", func(*schedtest.Actor) { owner.Store(&slots[id]) })
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"context value": func(s *schedtest.Scenario) {
 			type key struct{}
@@ -200,7 +200,7 @@ func TestLaneReferences(t *testing.T) {
 			for id := range worker(2) {
 				s.Go("worker", func(*schedtest.Actor) { ctx = context.WithValue(ctx, key{}, &slots[id]) })
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 			s.Go("reader", func(*schedtest.Actor) { _ = ctx })
 		},
 		"removed map entry": func(s *schedtest.Scenario) {
@@ -210,7 +210,7 @@ func TestLaneReferences(t *testing.T) {
 				s.Go("worker", func(*schedtest.Actor) { slots[id]++ })
 			}
 			s.Go("reader", func(*schedtest.Actor) { delete(byName, "a") })
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"slice variable": func(s *schedtest.Scenario) {
 			slots := make([]int, 2)
@@ -221,7 +221,7 @@ func TestLaneReferences(t *testing.T) {
 					p[0]++
 				})
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"actor": func(s *schedtest.Scenario) {
 			var leader *schedtest.Actor
@@ -241,7 +241,7 @@ func TestLaneReferences(t *testing.T) {
 					}
 				})
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"boxed actor": func(s *schedtest.Scenario) {
 			slots := make([]int, 2)
@@ -249,7 +249,7 @@ func TestLaneReferences(t *testing.T) {
 			for id := range worker(2) {
 				s.Go("worker", func(a *schedtest.Actor) { slots[id]++; box = a })
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 			s.Go("reader", func(*schedtest.Actor) { _ = box })
 		},
 		"other's actor": func(s *schedtest.Scenario) {
@@ -257,7 +257,7 @@ func TestLaneReferences(t *testing.T) {
 			for id := range worker(2) {
 				s.Go("worker", func(a *schedtest.Actor) { slots[1-id].peer = a })
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"other's object": func(s *schedtest.Scenario) {
 			slots := make([]node, 2)
@@ -270,7 +270,7 @@ func TestLaneReferences(t *testing.T) {
 					slots[1-id].next.next = &slots[id]
 				})
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 	} {
 		m, err := schedtest.Compile(setup)
@@ -318,7 +318,7 @@ func TestLaneClearedPointer(t *testing.T) {
 				}
 			}
 		})
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -346,7 +346,7 @@ func TestLaneMapEdit(t *testing.T) {
 				delete(byName, "c")
 			})
 		}
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -400,8 +400,8 @@ func TestLaneCommonData(t *testing.T) {
 				panic("wrong table")
 			}
 		})
-		schedtest.Lanes(s, 0, slots)
-		schedtest.Lanes(s, 0, q.recs)
+		s.Lanes(0, slots)
+		s.Lanes(0, q.recs)
 		s.Invariant(func() bool { return current == nil || len(current.recs) == 3 })
 	})
 	if err != nil {
@@ -435,7 +435,7 @@ func TestLaneScan(t *testing.T) {
 				panic("missed a worker")
 			}
 		})
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -616,8 +616,8 @@ func TestLaneMarked(t *testing.T) {
 					}
 					mu.Unlock()
 				})
-				schedtest.Lanes(s, 0, slots)
-				schedtest.Lanes(s, 0, links)
+				s.Lanes(0, slots)
+				s.Lanes(0, links)
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -664,7 +664,7 @@ func TestLaneFirstState(t *testing.T) {
 			}
 			mu.Unlock()
 		})
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -762,7 +762,7 @@ func TestLaneLockedScan(t *testing.T) {
 					check(seen[0] + seen[1])
 				})
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		})
 		if err != nil {
 			t.Fatal(kind, err)
@@ -865,7 +865,7 @@ func laneRead(s *schedtest.Scenario, read func(mu *sync.Mutex, slots []int) int,
 		}
 		mu.Unlock()
 	})
-	schedtest.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 // slotChanged finds that the first slot got a value after the reader saw none.
@@ -1364,7 +1364,7 @@ func TestLaneOwnReferences(t *testing.T) {
 			for id := range worker(3) {
 				s.Go("worker", func(a *schedtest.Actor) { useOwn(a, kind, &slots[id]) })
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		})
 		if err != nil {
 			t.Error(kind, err)

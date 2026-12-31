@@ -57,7 +57,7 @@ func TestNativeTransition(t *testing.T) {
 		s.Go("down", func(a *Actor) { a.Step("dec"); n-- })
 		_, file, line, _ := runtime.Caller(0)
 		site = fmt.Sprintf("%s:%d", filepath.Base(file), line+2)
-		Transition(s, func() int { return n }, func(before, after int) bool { return after >= before })
+		s.Transition(func() int { return n }, func(before, after int) bool { return after >= before })
 	}, Options{})
 	if site == "" || err == nil || !strings.Contains(err.Error(), "invariant failed at "+site) || !strings.Contains(err.Error(), "dec") {
 		t.Fatal(err)

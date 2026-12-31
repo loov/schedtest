@@ -63,7 +63,7 @@ type counters struct{ Total, Free int }
 func badDecrement(s *schedtest.Scenario) {
 	count := counters{3, 3}
 	s.Go("take", func(a *schedtest.Actor) { count.Free -= 1 + a.Choose("amount", 2) })
-	schedtest.Transition(s, func() counters { return count }, func(a, b counters) bool {
+	s.Transition(func() counters { return count }, func(a, b counters) bool {
 		return a.Total == b.Total && a.Free-b.Free <= 1
 	})
 }
@@ -312,11 +312,11 @@ func TestTransitionAddress(t *testing.T) {
 		func(s *schedtest.Scenario) {
 			var ch chan int
 			s.Go("", func(a *schedtest.Actor) { ch = make(chan int); a.Step("replace"); ch = make(chan int) })
-			schedtest.Transition(s, func() chan int { return ch }, func(before, after chan int) bool { return before == nil || before == after })
+			s.Transition(func() chan int { return ch }, func(before, after chan int) bool { return before == nil || before == after })
 		},
 		func(s *schedtest.Scenario) {
 			s.Go("", func(*schedtest.Actor) {})
-			schedtest.Transition(s, func() observation { return observation{} }, func(a, b observation) bool { return a == b })
+			s.Transition(func() observation { return observation{} }, func(a, b observation) bool { return a == b })
 		},
 	} {
 		if _, err := schedtest.Compile(setup); err == nil || !strings.Contains(err.Error(), "Transition") || !strings.Contains(err.Error(), "progress_test.go:") {
@@ -331,7 +331,7 @@ func TestTransitionOrder(t *testing.T) {
 	for _, first := range []bool{false, true} {
 		m, err := schedtest.CompileCase(first, func(s *schedtest.Scenario, first bool) {
 			transition := func() {
-				schedtest.Transition(s, func() int { return 0 }, func(int, int) bool { return false })
+				s.Transition(func() int { return 0 }, func(int, int) bool { return false })
 			}
 			if first {
 				transition()

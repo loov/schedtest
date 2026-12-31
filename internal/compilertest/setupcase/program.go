@@ -189,7 +189,7 @@ func Symmetric(s *st.Scenario) {
 	for i := range slots {
 		s.Go("worker", func(*st.Actor) { slots[i]++ })
 	}
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 // Neither a channel nor the captured index belongs to the allocation

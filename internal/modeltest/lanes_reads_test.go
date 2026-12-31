@@ -40,9 +40,9 @@ func s%[1]d(s *schedtest.Scenario) {
 		_, _, _ = n, set, local
 	})
 	_, _, _, _, _, _, _, _, _, _, _, _, _ = marks, recs, seen, weights, buf, other, runes, words, args, list, index, errNo, start
-	schedtest.Lanes(s, 0, slots)
-	schedtest.Lanes(s, 0, marks)
-	schedtest.Lanes(s, 0, recs)
+	s.Lanes(0, slots)
+	s.Lanes(0, marks)
+	s.Lanes(0, recs)
 }
 `
 

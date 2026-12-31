@@ -11,7 +11,7 @@ func Receive(s *st.Scenario) {
 		s.Go("worker", func(*st.Actor) { values[i] = <-in })
 	}
 	s.Go("feed", func(*st.Actor) { in <- 1; in <- 2 })
-	st.Lanes(s, 0, values)
+	s.Lanes(0, values)
 }
 
 // Only the pending send distinguishes workers that have chosen
@@ -31,7 +31,7 @@ func Send(s *st.Scenario) {
 		sum += <-out
 	})
 	s.Invariant(func() bool { return sum <= 2 })
-	st.InferLanes(s, 0, 2)
+	s.InferLanes(0, 2)
 }
 
 func Rendezvous(s *st.Scenario) {
@@ -41,7 +41,7 @@ func Rendezvous(s *st.Scenario) {
 	for i := range worker(2) {
 		s.Go("worker", func(*st.Actor) { values[i] = <-start })
 	}
-	st.Lanes(s, 1, values)
+	s.Lanes(1, values)
 }
 
 func Select(s *st.Scenario) {
@@ -58,7 +58,7 @@ func Select(s *st.Scenario) {
 		})
 	}
 	s.Go("feed", func(*st.Actor) { in <- 1; in <- 2 })
-	st.Lanes(s, 0, values)
+	s.Lanes(0, values)
 }
 
 // Both workers get a zero. Only the comma-ok result tells a delivery
@@ -72,7 +72,7 @@ func CloseAfterSend(s *st.Scenario) {
 		})
 	}
 	s.Go("feed", func(*st.Actor) { in <- 0; close(in) })
-	st.Lanes(s, 0, rows)
+	s.Lanes(0, rows)
 }
 
 func MultipleClosers(s *st.Scenario) {
@@ -84,5 +84,5 @@ func MultipleClosers(s *st.Scenario) {
 			close(out)
 		})
 	}
-	st.Lanes(s, 0, values)
+	s.Lanes(0, values)
 }

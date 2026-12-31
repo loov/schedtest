@@ -187,7 +187,7 @@ func (p *modelExecution) reductions(m *modelMachine, hooks *search.ModelHooks) {
 		}
 	}
 	if len(groups) == 0 {
-		hooks.SymmetryReason = "no identical initial actor group. Declare interchangeable indexed slices with schedtest.Lanes"
+		hooks.SymmetryReason = "no identical initial actor group. Declare interchangeable indexed slices with schedtest.Scenario.Lanes"
 		return
 	}
 	hooks.SymmetryReason = "group members have identical initial registers and continuations"

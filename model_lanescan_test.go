@@ -29,9 +29,9 @@ func TestLaneEmptyColumn(t *testing.T) {
 				s.Go("worker", func(*Actor) { rows[i] = struct{}{} })
 			}
 			if infer {
-				InferLanes(s, 0, len(rows))
+				s.InferLanes(0, len(rows))
 			} else {
-				Lanes(s, 0, rows)
+				s.Lanes(0, rows)
 			}
 		})
 		if err != nil {

@@ -224,8 +224,8 @@ func analyzeSource(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					_, deferred := ins.(*ssa.Defer)
 					a.unwinds = a.unwinds || deferred || a.recovers
 					switch name {
-					case "schedtest.Transition":
-						result := static.Signature.Params().At(1).Type().Underlying().(*types.Signature).Results().At(0).Type()
+					case "schedtest.Scenario.Transition":
+						result := static.Signature.Params().At(0).Type().Underlying().(*types.Signature).Results().At(0).Type()
 						if !transitionValue(result, map[types.Type]bool{}) {
 							report("Transition must observe self-contained values without references")
 						}

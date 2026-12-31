@@ -925,7 +925,7 @@ func TestOperandOrderLanes(t *testing.T) {
 				})
 			}
 			s.Go("feed", func(*schedtest.Actor) { turn <- 1; turn <- 1 })
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		}},
 		{"first", refused, func(s *schedtest.Scenario) {
 			slots, turn := make([]orderSlot, 3), make(chan int, 3)
@@ -940,7 +940,7 @@ func TestOperandOrderLanes(t *testing.T) {
 				}
 				_ = any(slots[0]) == any(orderSlot{a: one()})
 			})
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		}},
 		{"changed", differs, func(s *schedtest.Scenario) {
 			slots, turn := make([]orderSlot, 3), make(chan int, 3)
@@ -959,7 +959,7 @@ func TestOperandOrderLanes(t *testing.T) {
 				turn <- 1
 				turn <- 1
 			})
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {

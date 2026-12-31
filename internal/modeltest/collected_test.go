@@ -84,7 +84,7 @@ func TestHistoryAfterLimitation(t *testing.T) {
 			locked = true
 			mu.Lock()
 		})
-		schedtest.Transition(s, func() bool { return locked }, func(_, after bool) bool {
+		s.Transition(func() bool { return locked }, func(_, after bool) bool {
 			for after {
 			}
 			return true

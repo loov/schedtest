@@ -57,7 +57,7 @@ func workers(s *st.Scenario) {
 	for id := range worker(2) {
 		s.Go("worker", func(*st.Actor) { slots[id]++ })
 	}
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 func Lanes(s *st.Scenario) { workers(s) }

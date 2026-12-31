@@ -124,6 +124,12 @@ func (c *genericCell[T]) fill() T {
 	return c.n
 }
 
+// The method and receiver have independent type arguments.
+func (c *genericCell[T]) add[U ~int16 | ~int](delta U) T {
+	c.n += T(delta)
+	return c.n
+}
+
 func genericActor[T octet](s *schedtest.Scenario) {
 	type local struct{ n T }
 	s.Go("helper", func(a *schedtest.Actor) {
@@ -148,6 +154,10 @@ func TestGenericHelpers(t *testing.T) {
 			fill, other := c.fill, (*genericCell[uint8]).fill
 			if countTo256[uint8]() != 0 || fill() != 0 || other(&c) != 0 {
 				a.Fatal("no wrap")
+			}
+			add := c.add[int16]
+			if add(-1) != 255 || c.add(1) != 0 {
+				a.Fatal("wrong generic method result")
 			}
 		})
 	})

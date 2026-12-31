@@ -60,7 +60,7 @@ func Lanes(s *st.Scenario) {
 		})
 	}
 	total = 0
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 func ActorOnly(s *st.Scenario) {

@@ -716,7 +716,7 @@ func TestSnapshotLanes(t *testing.T) {
 					s.Go("worker", func(a *schedtest.Actor) { w.own(a, id) })
 				}
 			}
-			schedtest.Lanes(s, 0, w.slots)
+			s.Lanes(0, w.slots)
 		})
 		if err != nil {
 			t.Fatal(err)

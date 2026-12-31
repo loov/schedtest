@@ -445,16 +445,16 @@ func init() {
 		"time.Timer.Reset":           {run: setClock(func(v *executor, a words) int64 { return v.changeTimer("time.Timer.Reset", a[0], a[1]) }), use: stopsTimer | comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "timer in %s"},
 		"time.Timer.Stop":            {run: setClock(func(v *executor, a words) int64 { return v.changeTimer("time.Timer.Stop", a[0], a[1]) }), use: stopsTimer | deferrable | comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "timer in %s"},
 
-		"schedtest.InferLanes": register(effect(func(v *executor, a words) { v.inferLanes(int(a[1]), int(a[2])) })),
-		"schedtest.Scratch": register(func(v *executor, _ behavior, c *ssa.CallCommon, _ words) (int64, outcome) {
+		"schedtest.Scenario.InferLanes": register(effect(func(v *executor, a words) { v.inferLanes(int(a[1]), int(a[2])) })),
+		"schedtest.Scenario.Scratch": register(func(v *executor, _ behavior, c *ssa.CallCommon, _ words) (int64, outcome) {
 			v.scratchSlice(c.Args[1])
 			return 0, finished
 		}),
-		"schedtest.Lanes": register(func(v *executor, _ behavior, c *ssa.CallCommon, _ words) (int64, outcome) {
+		"schedtest.Scenario.Lanes": register(func(v *executor, _ behavior, c *ssa.CallCommon, _ words) (int64, outcome) {
 			v.lanes(c.Args)
 			return 0, finished
 		}),
-		"schedtest.Transition": register(effect((*executor).registerTransition)),
+		"schedtest.Scenario.Transition": register(effect((*executor).registerTransition)),
 		"schedtest.Scenario.Go": register(effect(func(v *executor, a words) {
 			v.registerActors(a[1], 1, a[2], false)
 		})),
@@ -694,11 +694,6 @@ func intrinsicName(fn *ssa.Function) string {
 			if recv := base.Signature.Recv(); recv != nil {
 				if ptr, ok := recv.Type().(*types.Pointer); ok && isSpecial(ptr.Elem(), "github.com/loov/schedtest", "History") {
 					return "schedtest.History." + base.Name()
-				}
-			} else {
-				switch base.Name() {
-				case "Lanes", "Scratch", "InferLanes", "Transition":
-					return "schedtest." + base.Name()
 				}
 			}
 		case "slices":

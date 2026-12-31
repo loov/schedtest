@@ -23,7 +23,7 @@ func PeerOffset(s *st.Scenario) {
 			a.Choose("seen", n+1)
 		})
 	}
-	st.Lanes(s, 1, slots)
+	s.Lanes(1, slots)
 }
 
 func PeerPointer(s *st.Scenario) {
@@ -74,7 +74,7 @@ func PeerMixed(s *st.Scenario) {
 			a.Choose("seen", slots[i]+1)
 		})
 	}
-	st.Lanes(s, 1, slots)
+	s.Lanes(1, slots)
 }
 
 func PeerIncrement(s *st.Scenario) { type alias = worker; register(s, peerIncrement[alias]) }
@@ -104,5 +104,5 @@ func PeerLoop(s *st.Scenario) {
 			}
 		})
 	}
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }

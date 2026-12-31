@@ -46,7 +46,7 @@ func TestLaneCapturedFailure(t *testing.T) {
 					panic("wrong pair")
 				}
 			})
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		// Two workers leave the ring. The third still leads to one of them.
 		"ring": func(s *schedtest.Scenario) {
@@ -84,7 +84,7 @@ func TestLaneCapturedFailure(t *testing.T) {
 					}
 				}
 			})
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		// A worker reaches its struct through its slot and then drops it.
 		"slot data": func(s *schedtest.Scenario) {
@@ -108,7 +108,7 @@ func TestLaneCapturedFailure(t *testing.T) {
 					panic("wrong pair")
 				}
 			})
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		// The struct in shared memory names a worker by its field.
 		"leader": func(s *schedtest.Scenario) {
@@ -132,7 +132,7 @@ func TestLaneCapturedFailure(t *testing.T) {
 					panic("wrong leader")
 				}
 			})
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		// Workers with different setup values are not alike.
 		"weight": func(s *schedtest.Scenario) {
@@ -147,7 +147,7 @@ func TestLaneCapturedFailure(t *testing.T) {
 					panic("wrong weight")
 				}
 			})
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		// Each weight equals the worker's index, and one weight counts.
 		"numbered weight": func(s *schedtest.Scenario) {
@@ -167,7 +167,7 @@ func TestLaneCapturedFailure(t *testing.T) {
 					}
 				})
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		// The reader holds a pointer to each slot and tells them apart.
 		"slot pointers": func(s *schedtest.Scenario) {
@@ -185,7 +185,7 @@ func TestLaneCapturedFailure(t *testing.T) {
 				}
 				mu.Unlock()
 			})
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		// The reader keeps a worker's struct, but no pointer to its slot.
 		"kept": func(s *schedtest.Scenario) {
@@ -209,7 +209,7 @@ func TestLaneCapturedFailure(t *testing.T) {
 					}
 				}
 			})
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		// Two of three workers share a struct.
 		"pair": func(s *schedtest.Scenario) {
@@ -232,7 +232,7 @@ func TestLaneCapturedFailure(t *testing.T) {
 					panic("wrong pair")
 				}
 			})
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 	} {
 		m, err := schedtest.Compile(setup)
@@ -267,7 +267,7 @@ func TestLaneCapturedData(t *testing.T) {
 					}
 				})
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"channels": func(s *schedtest.Scenario) {
 			slots := make([]int, 2)
@@ -292,7 +292,7 @@ func TestLaneCapturedData(t *testing.T) {
 					panic("lost a value")
 				}
 			})
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"reply": func(s *schedtest.Scenario) {
 			type request struct {
@@ -315,7 +315,7 @@ func TestLaneCapturedData(t *testing.T) {
 					r.reply <- r.n
 				}
 			})
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"context": func(s *schedtest.Scenario) {
 			slots, total := make([]int, 2), 0
@@ -333,7 +333,7 @@ func TestLaneCapturedData(t *testing.T) {
 				})
 			}
 			s.Go("stop", func(*schedtest.Actor) { stop() })
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"request": func(s *schedtest.Scenario) {
 			type request struct {
@@ -355,7 +355,7 @@ func TestLaneCapturedData(t *testing.T) {
 					<-queue
 				}
 			})
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"child context": func(s *schedtest.Scenario) {
 			slots, total := make([]int, 2), 0
@@ -373,7 +373,7 @@ func TestLaneCapturedData(t *testing.T) {
 					slots[id]++
 				})
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"slot addresses": func(s *schedtest.Scenario) {
 			var mu sync.Mutex
@@ -389,7 +389,7 @@ func TestLaneCapturedData(t *testing.T) {
 				}
 				mu.Unlock()
 			})
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"timers": func(s *schedtest.Scenario) {
 			slots, total := make([]int, 2), 0
@@ -405,7 +405,7 @@ func TestLaneCapturedData(t *testing.T) {
 					slots[id]++
 				})
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"table": func(s *schedtest.Scenario) {
 			slots := make([]int, 2)
@@ -421,7 +421,7 @@ func TestLaneCapturedData(t *testing.T) {
 					panic("no value")
 				}
 			})
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 		"peers": func(s *schedtest.Scenario) {
 			var mu sync.Mutex
@@ -435,7 +435,7 @@ func TestLaneCapturedData(t *testing.T) {
 					mu.Unlock()
 				})
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 	} {
 		m, err := schedtest.Compile(setup)
@@ -470,8 +470,8 @@ func TestLaneLinkedRecords(t *testing.T) {
 		for id := range worker(3) {
 			s.Go("worker", func(*schedtest.Actor) { values[id]++ })
 		}
-		schedtest.Lanes(s, 0, values)
-		schedtest.Lanes(s, 0, next)
+		s.Lanes(0, values)
+		s.Lanes(0, next)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -491,7 +491,7 @@ func TestLaneCapturedMerge(t *testing.T) {
 				slots[id] = a.Choose("value", 2)
 			})
 		}
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -525,7 +525,7 @@ func TestLaneListedData(t *testing.T) {
 				}
 			}
 		})
-		schedtest.Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -563,7 +563,7 @@ func TestLaneDeadlineWalks(t *testing.T) {
 					}
 				})
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		})
 		if err != nil {
 			t.Fatal(err)

@@ -148,7 +148,7 @@ func laneReader(s *Scenario, read func(a *Actor, mu *sync.Mutex, slots []int, to
 		})
 	}
 	s.Go("reader", func(a *Actor) { read(a, &mu, slots, &total) })
-	Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 	s.Go("other", func(a *Actor) {
 		for range steps {
 			a.Step("other")
@@ -225,7 +225,7 @@ func TestLaneChecker(t *testing.T) {
 					mu.Unlock()
 				})
 			}
-			Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 			s.Invariant(func() bool { return slots[2] == 0 || slots[0]+slots[1] > 0 })
 		}},
 		{"chosen index", symcheck.Index, true, true, func(s *Scenario) {
@@ -265,7 +265,7 @@ func TestLaneChecker(t *testing.T) {
 				mu.Unlock()
 			})
 		}
-		Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	}
 	for _, fault := range []int{symcheck.Ref, symcheck.Skip} {
 		symcheck.Fault = fault
@@ -297,7 +297,7 @@ func TestLaneChecker(t *testing.T) {
 			}
 			mu.Unlock()
 		})
-		Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	}, true, true)
 	// Without a fault nothing drops the symmetry.
 	symcheck.Fault = 0
@@ -315,7 +315,7 @@ func TestLaneCheckerFault(t *testing.T) {
 			s.Go("worker", func(a *Actor) { slots[id] = a.Choose("value", 2) })
 		}
 		s.Go("sleeper", func(*Actor) { time.Sleep(3 * time.Nanosecond) })
-		Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -503,7 +503,7 @@ func BenchmarkLaneChecker(b *testing.B) {
 							}
 						})
 					}
-					Lanes(s, 0, slots)
+					s.Lanes(0, slots)
 				})
 				if err != nil {
 					b.Fatal(err)
@@ -541,7 +541,7 @@ func TestLaneRecursiveFacts(t *testing.T) {
 				slots[id] = saved[i].N
 			})
 		}
-		Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -560,7 +560,7 @@ func TestLaneSuspendedCallback(t *testing.T) {
 				})
 			})
 		}
-		Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -595,7 +595,7 @@ func TestLaneWideChoice(t *testing.T) {
 		for id := range checkedWorker(2) {
 			s.Go("worker", func(a *Actor) { slots[id] = a.Choose("pick", int(^uint(0)>>2)+1) })
 		}
-		Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	}
 	// Avoid enumerating an intentionally enormous choice in crosscheck.
 	m, err := (ModelConfig{}).compileScenario(setup, nil, nil)
@@ -616,7 +616,7 @@ func TestLaneForkChecks(t *testing.T) {
 		for id := range checkedWorker(2) {
 			s.Go("worker", func(*Actor) { time.Sleep(time.Second); slots[id]++ })
 		}
-		Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -796,7 +796,7 @@ func TestLaneOptionalOperands(t *testing.T) {
 				slots[id] = other[1]
 			})
 		}
-		Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -855,7 +855,7 @@ func TestLaneCacheContexts(t *testing.T) {
 			})
 		}
 		s.Go("stop", func(*Actor) { cancel() })
-		Lanes(s, 0, slots)
+		s.Lanes(0, slots)
 	})
 	if err != nil {
 		t.Fatal(err)

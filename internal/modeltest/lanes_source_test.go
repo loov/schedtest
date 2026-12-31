@@ -413,8 +413,8 @@ func s%d(s *schedtest.Scenario) {
 	})
 	_, _, _, _, _ = weights, last, table, place, end
 	%s
-	schedtest.Lanes(s, 0, slots)
-	schedtest.Lanes(s, 0, table)
+	s.Lanes(0, slots)
+	s.Lanes(0, table)
 }
 `
 
@@ -452,7 +452,7 @@ func s%d(s *schedtest.Scenario) {
 		mu.Unlock()
 	})
 	_ = weights
-	schedtest.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 `
 
@@ -525,7 +525,7 @@ func s%d(s *schedtest.Scenario) {
 			panic("asymmetric")
 		}
 	})
-	schedtest.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 `
 

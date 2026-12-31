@@ -33,7 +33,7 @@ func s%d(s *schedtest.Scenario) {
 	    _, _, _ = one, some, n
 	})
 	_, _, _ = &res, &other, &both
-	schedtest.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 `
 

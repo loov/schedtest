@@ -378,9 +378,9 @@ func s%d(s *schedtest.Scenario) {
 		}
 		mu.Unlock()
 	})
-	schedtest.Lanes(s, 0, slots)
-	schedtest.Lanes(s, 0, bytes)
-	schedtest.Lanes(s, 0, words)
+	s.Lanes(0, slots)
+	s.Lanes(0, bytes)
+	s.Lanes(0, words)
 }
 `
 
@@ -418,7 +418,7 @@ func s%d(s *schedtest.Scenario) {
 		}
 		mu.Unlock()
 	})
-	schedtest.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 `
 

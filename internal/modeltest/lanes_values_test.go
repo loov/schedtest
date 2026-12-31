@@ -53,7 +53,7 @@ func s%d(s *schedtest.Scenario) {
 			%s
 		})
 	}
-	schedtest.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 `
 
@@ -76,7 +76,7 @@ func s%d(s *schedtest.Scenario) {
 		defer mu.Unlock()
 		%s
 	})
-	schedtest.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 `
 
@@ -135,49 +135,49 @@ var valueBodies = map[string][][3]string{
 	},
 	// The number of words in a Scratch slice does not divide evenly.
 	"scratch": {
-		{"tmp := make([]int, 3); schedtest.Scratch(s, tmp)", "", "clear(tmp); tmp[i] = 1; check(!later && tmp[1] == 1)"},
-		{"tmp := make([]int, 5); schedtest.Scratch(s, tmp)", "", "clear(tmp); tmp[i] = 1; check(!later && tmp[1] == 1)"},
-		{"tmp := make([]int, 3); schedtest.Scratch(s, tmp)", "", "clear(tmp); tmp[i] = 1; p := &tmp[1]; check(!later && *p == 1)"},
-		{"tmp := make([]int, 3); schedtest.Scratch(s, tmp)", "", "clear(tmp); tmp[i] = 1; check(!later && slices.Clone(tmp)[1] == 1)"},
-		{"tmp := make([]int, 3); schedtest.Scratch(s, tmp)", "", "clear(tmp); tmp[i] = 1; check(!later && slices.Index(tmp, 1) == 1)"},
-		{"tmp := make([][2]int, 3); schedtest.Scratch(s, tmp)", "", "clear(tmp); tmp[i][1] = 1; check(!later && tmp[1][1] == 1)"},
-		{"tmp := make([]int, 4); schedtest.Scratch(s, tmp)", "", "clear(tmp); tmp[i] = 1; check(!later && tmp[1] == 1)"},
-		{"tmp := make([]int, 3); schedtest.Scratch(s, tmp)", "", "clear(tmp); tmp[i]++; tmp[i+1] += 2; check(!later && tmp[1] == 3-2*i && tmp[0] == 0)"},
-		{"tmp := make([]int, 3); schedtest.Scratch(s, tmp)", "", "clear(tmp); tmp[i+1] = 1; check(!later && tmp[2] == 1)"},
-		{"tmp := make([]int, 3); schedtest.Scratch(s, tmp)", "", "clear(tmp); check(!later && tmp[1]+tmp[2] == 1); tmp[i] = 1; check(!later && tmp[1] == 1)"},
-		{"tmp := make([]int, 3); schedtest.Scratch(s, tmp)", "", "clear(tmp); copy(tmp, slots); check(!later && tmp[1] == 1)"},
-		{"tmp := make([]int, 3); schedtest.Scratch(s, tmp)", "", "tmp[0], tmp[1] = slots[0], slots[1]; check(!later && tmp[1] == 1)"},
-		{"tmp := make([]int, 3); schedtest.Scratch(s, tmp)", "", "clear(tmp); for k := range 2 { tmp[k] = slots[k] }; check(!later && tmp[1] == 1)"},
-		{"tmp := make([]int, 1); schedtest.Scratch(s, tmp)", "", "tmp[0] = slots[1]; check(!later && tmp[0] == 1)"},
+		{"tmp := make([]int, 3); s.Scratch(tmp)", "", "clear(tmp); tmp[i] = 1; check(!later && tmp[1] == 1)"},
+		{"tmp := make([]int, 5); s.Scratch(tmp)", "", "clear(tmp); tmp[i] = 1; check(!later && tmp[1] == 1)"},
+		{"tmp := make([]int, 3); s.Scratch(tmp)", "", "clear(tmp); tmp[i] = 1; p := &tmp[1]; check(!later && *p == 1)"},
+		{"tmp := make([]int, 3); s.Scratch(tmp)", "", "clear(tmp); tmp[i] = 1; check(!later && slices.Clone(tmp)[1] == 1)"},
+		{"tmp := make([]int, 3); s.Scratch(tmp)", "", "clear(tmp); tmp[i] = 1; check(!later && slices.Index(tmp, 1) == 1)"},
+		{"tmp := make([][2]int, 3); s.Scratch(tmp)", "", "clear(tmp); tmp[i][1] = 1; check(!later && tmp[1][1] == 1)"},
+		{"tmp := make([]int, 4); s.Scratch(tmp)", "", "clear(tmp); tmp[i] = 1; check(!later && tmp[1] == 1)"},
+		{"tmp := make([]int, 3); s.Scratch(tmp)", "", "clear(tmp); tmp[i]++; tmp[i+1] += 2; check(!later && tmp[1] == 3-2*i && tmp[0] == 0)"},
+		{"tmp := make([]int, 3); s.Scratch(tmp)", "", "clear(tmp); tmp[i+1] = 1; check(!later && tmp[2] == 1)"},
+		{"tmp := make([]int, 3); s.Scratch(tmp)", "", "clear(tmp); check(!later && tmp[1]+tmp[2] == 1); tmp[i] = 1; check(!later && tmp[1] == 1)"},
+		{"tmp := make([]int, 3); s.Scratch(tmp)", "", "clear(tmp); copy(tmp, slots); check(!later && tmp[1] == 1)"},
+		{"tmp := make([]int, 3); s.Scratch(tmp)", "", "tmp[0], tmp[1] = slots[0], slots[1]; check(!later && tmp[1] == 1)"},
+		{"tmp := make([]int, 3); s.Scratch(tmp)", "", "clear(tmp); for k := range 2 { tmp[k] = slots[k] }; check(!later && tmp[1] == 1)"},
+		{"tmp := make([]int, 1); s.Scratch(tmp)", "", "tmp[0] = slots[1]; check(!later && tmp[0] == 1)"},
 	},
 	// The address of an element tells which worker it belongs to.
 	"address": {
-		{"tmp := make([]int, 2); schedtest.Scratch(s, tmp); var p *int", "", "tmp[i], slots[i] = 1, 0; if p == nil { p = &slots[i] }; mu.Unlock(); mu.Lock(); check(slots[0]+slots[1] < 9 && p != &slots[i]); slots[i] = 9"},
-		{"tmp := make([]int, 1); schedtest.Scratch(s, tmp); var p *int", "", "tmp[0], slots[i] = 1, 0; if p == nil { p = &slots[i] }; mu.Unlock(); mu.Lock(); check(slots[0]+slots[1] < 9 && p != &slots[i]); slots[i] = 9"},
-		{"tmp := make([]int, 2); schedtest.Scratch(s, tmp); var p *int", "", "slots[i] = 0; if p == nil { p = &tmp[i] }; mu.Unlock(); mu.Lock(); check(slots[0]+slots[1] < 9 && p != &tmp[i]); slots[i] = 9"},
-		{"tmp := make([]int, 4); schedtest.Scratch(s, tmp); var p *int", "", "slots[i] = 0; if p == nil { p = &tmp[i] }; mu.Unlock(); mu.Lock(); check(slots[0]+slots[1] < 9 && p != &tmp[i]); slots[i] = 9"},
-		{"tmp := make([][2]int, 2); schedtest.Scratch(s, tmp); var p *int", "", "slots[i] = 0; if p == nil { p = &tmp[i][1] }; mu.Unlock(); mu.Lock(); check(slots[0]+slots[1] < 9 && p != &tmp[i][1]); slots[i] = 9"},
-		{"tmp := make([][2]int, 2); schedtest.Scratch(s, tmp); var p []int", "", "slots[i] = 0; if p == nil { p = tmp[i][:] }; mu.Unlock(); mu.Lock(); check(slots[0]+slots[1] < 9 && &p[0] != &tmp[i][0]); slots[i] = 9"},
-		{"tmp := make([]int, 2); schedtest.Scratch(s, tmp); var p atomic.Pointer[int]", "", "slots[i] = 0; if p.Load() == nil { p.Store(&tmp[i]) }; mu.Unlock(); mu.Lock(); check(slots[0]+slots[1] < 9 && p.Load() != &tmp[i]); slots[i] = 9"},
-		{"tmp := make([]int, 2); schedtest.Scratch(s, tmp); m := map[*int]bool{}", "", "slots[i] = 0; if len(m) == 0 { m[&tmp[i]] = true }; mu.Unlock(); mu.Lock(); check(slots[0]+slots[1] < 9 && !m[&tmp[i]]); slots[i] = 9"},
-		{"tmp := make([]int, 2); schedtest.Scratch(s, tmp); var f func() *int", "", "slots[i] = 0; if f == nil { p := &tmp[i]; f = func() *int { return p } }; mu.Unlock(); mu.Lock(); check(slots[0]+slots[1] < 9 && f() != &tmp[i]); slots[i] = 9"},
-		{"tmp := make([]int, 2); schedtest.Scratch(s, tmp); p := &tmp[0]", "", "slots[i] = 0; check(p == &tmp[i]); p = nil"},
+		{"tmp := make([]int, 2); s.Scratch(tmp); var p *int", "", "tmp[i], slots[i] = 1, 0; if p == nil { p = &slots[i] }; mu.Unlock(); mu.Lock(); check(slots[0]+slots[1] < 9 && p != &slots[i]); slots[i] = 9"},
+		{"tmp := make([]int, 1); s.Scratch(tmp); var p *int", "", "tmp[0], slots[i] = 1, 0; if p == nil { p = &slots[i] }; mu.Unlock(); mu.Lock(); check(slots[0]+slots[1] < 9 && p != &slots[i]); slots[i] = 9"},
+		{"tmp := make([]int, 2); s.Scratch(tmp); var p *int", "", "slots[i] = 0; if p == nil { p = &tmp[i] }; mu.Unlock(); mu.Lock(); check(slots[0]+slots[1] < 9 && p != &tmp[i]); slots[i] = 9"},
+		{"tmp := make([]int, 4); s.Scratch(tmp); var p *int", "", "slots[i] = 0; if p == nil { p = &tmp[i] }; mu.Unlock(); mu.Lock(); check(slots[0]+slots[1] < 9 && p != &tmp[i]); slots[i] = 9"},
+		{"tmp := make([][2]int, 2); s.Scratch(tmp); var p *int", "", "slots[i] = 0; if p == nil { p = &tmp[i][1] }; mu.Unlock(); mu.Lock(); check(slots[0]+slots[1] < 9 && p != &tmp[i][1]); slots[i] = 9"},
+		{"tmp := make([][2]int, 2); s.Scratch(tmp); var p []int", "", "slots[i] = 0; if p == nil { p = tmp[i][:] }; mu.Unlock(); mu.Lock(); check(slots[0]+slots[1] < 9 && &p[0] != &tmp[i][0]); slots[i] = 9"},
+		{"tmp := make([]int, 2); s.Scratch(tmp); var p atomic.Pointer[int]", "", "slots[i] = 0; if p.Load() == nil { p.Store(&tmp[i]) }; mu.Unlock(); mu.Lock(); check(slots[0]+slots[1] < 9 && p.Load() != &tmp[i]); slots[i] = 9"},
+		{"tmp := make([]int, 2); s.Scratch(tmp); m := map[*int]bool{}", "", "slots[i] = 0; if len(m) == 0 { m[&tmp[i]] = true }; mu.Unlock(); mu.Lock(); check(slots[0]+slots[1] < 9 && !m[&tmp[i]]); slots[i] = 9"},
+		{"tmp := make([]int, 2); s.Scratch(tmp); var f func() *int", "", "slots[i] = 0; if f == nil { p := &tmp[i]; f = func() *int { return p } }; mu.Unlock(); mu.Lock(); check(slots[0]+slots[1] < 9 && f() != &tmp[i]); slots[i] = 9"},
+		{"tmp := make([]int, 2); s.Scratch(tmp); p := &tmp[0]", "", "slots[i] = 0; check(p == &tmp[i]); p = nil"},
 	},
 }
 
 // valueFair has the same parts for programs that treat both workers alike.
 var valueFair = [][3]string{
-	{"tmp := make([]int, 2); schedtest.Scratch(s, tmp)", "", "tmp[i] = total; check(tmp[i] > 2)"},
-	{"tmp := make([]int, 4); schedtest.Scratch(s, tmp)", "", "buf := tmp[2*i : 2*i+2 : 2*i+2]; clear(buf); buf[1]++; check(buf[1] > 2)"},
-	{"tmp := make([][2]int, 2); schedtest.Scratch(s, tmp)", "", "clear(tmp[i][:]); tmp[i][1] = total; check(tmp[i][1] > 2)"},
-	{"tmp := make([][2]int, 3); schedtest.Scratch(s, tmp)", "", "tmp[i] = [2]int{total, 1}; check(tmp[i][0] > 2)"},
-	{"tmp := make([]int, 2); schedtest.Scratch(s, tmp)", "", "clear(tmp); for k := range 2 { tmp[k] = slots[k] }; n := 0; for k := range 2 { n += tmp[k] }; check(n > 3)"},
-	{"tmp := make([]int, 2); schedtest.Scratch(s, tmp); p := &slots[0]", "", "tmp[i] = total; p = &slots[i]; check(*p > 2)"},
-	{"tmp := make([]int, 2); schedtest.Scratch(s, tmp)", "", "p := &tmp[i]; *p = total; check(*p > 2)"},
-	{"tmp := make([]int, 2); schedtest.Scratch(s, tmp)", "p := &tmp[i]", "*p = total; check(*p > 2)"},
-	{"tmp := make([]int, 4); schedtest.Scratch(s, tmp)", "buf := tmp[2*i : 2*i+2 : 2*i+2]", "clear(buf); buf[1]++; check(buf[1] > 2)"},
-	{"tmp := make([]int, 1); schedtest.Scratch(s, tmp)", "", "tmp[0] = total; check(tmp[0] > 2)"},
-	{"tmp := make([]int, 5); schedtest.Scratch(s, tmp)", "", "clear(tmp); tmp[1] = total; tmp[4] = 1; check(tmp[1]+tmp[4] > 3)"},
+	{"tmp := make([]int, 2); s.Scratch(tmp)", "", "tmp[i] = total; check(tmp[i] > 2)"},
+	{"tmp := make([]int, 4); s.Scratch(tmp)", "", "buf := tmp[2*i : 2*i+2 : 2*i+2]; clear(buf); buf[1]++; check(buf[1] > 2)"},
+	{"tmp := make([][2]int, 2); s.Scratch(tmp)", "", "clear(tmp[i][:]); tmp[i][1] = total; check(tmp[i][1] > 2)"},
+	{"tmp := make([][2]int, 3); s.Scratch(tmp)", "", "tmp[i] = [2]int{total, 1}; check(tmp[i][0] > 2)"},
+	{"tmp := make([]int, 2); s.Scratch(tmp)", "", "clear(tmp); for k := range 2 { tmp[k] = slots[k] }; n := 0; for k := range 2 { n += tmp[k] }; check(n > 3)"},
+	{"tmp := make([]int, 2); s.Scratch(tmp); p := &slots[0]", "", "tmp[i] = total; p = &slots[i]; check(*p > 2)"},
+	{"tmp := make([]int, 2); s.Scratch(tmp)", "", "p := &tmp[i]; *p = total; check(*p > 2)"},
+	{"tmp := make([]int, 2); s.Scratch(tmp)", "p := &tmp[i]", "*p = total; check(*p > 2)"},
+	{"tmp := make([]int, 4); s.Scratch(tmp)", "buf := tmp[2*i : 2*i+2 : 2*i+2]", "clear(buf); buf[1]++; check(buf[1] > 2)"},
+	{"tmp := make([]int, 1); s.Scratch(tmp)", "", "tmp[0] = total; check(tmp[0] > 2)"},
+	{"tmp := make([]int, 5); s.Scratch(tmp)", "", "clear(tmp); tmp[1] = total; tmp[4] = 1; check(tmp[1]+tmp[4] > 3)"},
 	{"", "buf := make([]int, 0, 4)", "check(len(append(buf[:0], total)) > 1)"},
 	{"", "buf := make([]int, 4)", "check(len(buf[:total]) > 2)"},
 	{"", "buf := make([]int, 0, 4)", "check(len(buf[:total]) > 2)"},

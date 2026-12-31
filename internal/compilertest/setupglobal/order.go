@@ -96,5 +96,5 @@ func EarlyCopy(s *st.Scenario) {
 			}
 		})
 	}
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }

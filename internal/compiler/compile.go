@@ -134,13 +134,21 @@ func (cfg Config) prepare(setup *ssa.Function) (*compiler, error) {
 	if err := c.order(setup); err != nil {
 		return nil, err
 	}
-	if err := c.setup(setup, cfg, start, group, map[types.Object]condition{
-		method("Scenario", "Invariant"):  invariantCheck,
-		method("Scenario", "Predicate"):  predicateCheck,
-		method("Scenario", "Cover"):      coverCheck,
-		method("Scenario", "Eventually"): eventualCheck,
-		method("Scenario", "LeadsTo"):    responseCheck,
-	}); err != nil {
+	init := initializer{
+		compiler:        c,
+		start:           start,
+		group:           group,
+		laneDeclaration: method("Scenario", "Lanes"),
+		inferLanes:      method("Scenario", "InferLanes"),
+		conditions: map[types.Object]condition{
+			method("Scenario", "Invariant"):  invariantCheck,
+			method("Scenario", "Predicate"):  predicateCheck,
+			method("Scenario", "Cover"):      coverCheck,
+			method("Scenario", "Eventually"): eventualCheck,
+			method("Scenario", "LeadsTo"):    responseCheck,
+		},
+	}
+	if err := init.setup(setup, cfg); err != nil {
 		return nil, err
 	}
 	for i := 0; i < len(c.functions); i++ {

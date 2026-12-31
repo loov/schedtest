@@ -59,7 +59,7 @@ func TestLaneControl(t *testing.T) {
 				rows[a.Index()]++
 				lanePause()
 			})
-			schedtest.Lanes(s, 0, rows)
+			s.Lanes(0, rows)
 		})
 		if err != nil {
 			t.Fatal(err)

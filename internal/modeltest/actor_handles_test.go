@@ -170,7 +170,7 @@ func TestRegistrationHandle(t *testing.T) {
 		},
 		func(s *schedtest.Scenario) {
 			s.Go("actor", func(*schedtest.Actor) {})
-			schedtest.Transition(nil, func() int { return 0 }, func(int, int) bool { return true })
+			(*schedtest.Scenario)(nil).Transition(func() int { return 0 }, func(int, int) bool { return true })
 		},
 	} {
 		if _, err := schedtest.Compile(setup); err == nil || !strings.Contains(err.Error(), "actor_handles_test.go:") {

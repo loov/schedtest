@@ -229,7 +229,7 @@ func TestLinearSymmetry(t *testing.T) {
 			for i := range slots {
 				s.Go("actor", func(a *schedtest.Actor) { slots[i] = 1; h.End(h.Begin(1), slots[i]) })
 			}
-			schedtest.Lanes(s, 0, slots)
+			s.Lanes(0, slots)
 		},
 	} {
 		m, err := schedtest.CompileLinear(0, step, setup)

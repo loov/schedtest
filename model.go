@@ -168,33 +168,6 @@ func copyCase[T any](input T) T {
 	return fresh.Convert(v.Type()).Interface().(T)
 }
 
-// Lanes declares a slice indexed by interchangeable actors in a copied
-// scenario. Actor first+i owns data[i]. A captured index of a named
-// int type can start at zero or first. Reserve that type for the
-// actor's own index. Call once per parallel slice.
-//
-// Permuting these actors and their data must preserve every check. An
-// actor may use its index to select its own element, as in data[id] or
-// data[id:id+1:id+1], or that of the other actor of two, as in data[1-id].
-// It may skip its own element in a loop over all of data. Symmetry is
-// unavailable if it does something else with the index, such as checking
-// id == 0, subscripting another slice, slicing data[id:], changing it or
-// passing it to code that the model cannot follow. Explain names the line.
-// The same goes for Actor.Index.
-func Lanes[Elem any](s *Scenario, first int, data []Elem) {}
-
-// InferLanes declares count interchangeable actors starting at first.
-// Each must run the same closure and index each captured slice directly
-// by its own zero-based loop variable. Checks and other actors must
-// preserve the symmetry. For slices in struct fields, slices indexed in
-// called functions or an index that starts at first, use Lanes.
-func InferLanes(s *Scenario, first, count int) {}
-
-// Scratch marks the current elements of data as temporary during setup.
-// Each step must overwrite an element before reading it, including
-// through aliases. The model discards the contents between steps.
-func Scratch[Elem any](s *Scenario, data []Elem) {}
-
 // Both runs the same setup in separately selectable native and model
 // subtests. Call Both inside Run.
 // Use scenarios with the same clock assumptions in both runners.

@@ -193,5 +193,5 @@ func Lanes(s *st.Scenario) {
 		mu.Unlock()
 	})
 	s.Go("release", func(*st.Actor) { mu.Unlock() })
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }

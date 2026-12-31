@@ -15,12 +15,12 @@ func TestTaskLayout(t *testing.T) {
 	for i, setup := range []func(*schedtest.Scenario){
 		func(s *schedtest.Scenario) {
 			s.Go("actor", func(*schedtest.Actor) {})
-			schedtest.Transition(s, savedTask, func(a, b trace.Task) bool { return a != b })
+			s.Transition(savedTask, func(a, b trace.Task) bool { return a != b })
 		},
 		func(s *schedtest.Scenario) {
 			type view = taskSnapshot[alias]
 			s.Go("actor", func(*schedtest.Actor) {})
-			schedtest.Transition(s, func() view { return view{} }, func(a, b view) bool { return a == b })
+			s.Transition(func() view { return view{} }, func(a, b view) bool { return a == b })
 		},
 		func(s *schedtest.Scenario) {
 			s.Go("", func(a *schedtest.Actor) {

@@ -10,7 +10,7 @@ func Sum(s *st.Scenario) {
 	s.Go("reader", func(a *st.Actor) {
 		a.Choose("seen", slots[0]+slots[1]+1)
 	})
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 func SumThree(s *st.Scenario) {
@@ -21,7 +21,7 @@ func SumThree(s *st.Scenario) {
 	s.Go("reader", func(a *st.Actor) {
 		a.Choose("seen", slots[0]+slots[1]+slots[2]+1)
 	})
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 func reverse(slots []int) int { return slots[1] + slots[0] }
@@ -41,8 +41,8 @@ func MixedSum(s *st.Scenario) {
 	s.Go("reader", func(a *st.Actor) {
 		a.Choose("seen", left[0]+right[1]+1)
 	})
-	st.Lanes(s, 0, left)
-	st.Lanes(s, 0, right)
+	s.Lanes(0, left)
+	s.Lanes(0, right)
 }
 
 func RepeatedSum(s *st.Scenario) {
@@ -59,7 +59,7 @@ func PausedSum(s *st.Scenario) {
 		a.Step("pause")
 		a.Choose("seen", first+slots[1]+1)
 	})
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 func ExtraSum(s *st.Scenario) {
@@ -91,7 +91,7 @@ func RangeSum(s *st.Scenario) {
 		s.Go("worker", func(*st.Actor) { slots[id] = 1 })
 	}
 	s.Go("reader", func(a *st.Actor) { a.Choose("seen", total(slots)+1) })
-	st.Lanes(s, 0, slots)
+	s.Lanes(0, slots)
 }
 
 func MutatingRange(s *st.Scenario) {

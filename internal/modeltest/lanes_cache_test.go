@@ -35,7 +35,7 @@ func TestLaneCachedOutsider(t *testing.T) {
 					}
 				})
 			}
-			schedtest.Lanes(s, before, slots)
+			s.Lanes(before, slots)
 		})
 		if err != nil {
 			t.Fatal(err)

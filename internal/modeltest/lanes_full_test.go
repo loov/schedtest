@@ -326,7 +326,7 @@ func (p laneProgram) setup(s *schedtest.Scenario) {
 	} else {
 		s.Go("reader", func(a *schedtest.Actor) { p.read(a, w) })
 	}
-	schedtest.Lanes(s, 1, w.slots)
+	s.Lanes(1, w.slots)
 }
 
 // check compares the symmetric searches with the full one, which has no lane
