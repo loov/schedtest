@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest/internal/search"
+	"github.com/loov/schedtest/native"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -182,11 +183,12 @@ func nativeRunner(p *modelExecution, replacements []string, setup func(*Scenario
 		if err := exec.checkNativeDefers(last); err != nil {
 			return result, err
 		}
-		nativeTerminal, err := search.RunRoute(&result, t, route, setup, finish)
+		replay, err := native.ReplayRoute(t, setup, route, finish)
+		result.Schedule, result.Native = replay.Schedule, replay.Failure
 		if err != nil {
 			return result, err
 		}
-		if nativeTerminal != referenceTerminal {
+		if replay.Terminal != referenceTerminal {
 			return result, nil
 		}
 		p, panicked := search.Find[*search.PanicFailure](result.Native)

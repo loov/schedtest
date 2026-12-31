@@ -12,7 +12,6 @@ import (
 func TestLibraryResults(t *testing.T) {
 	unknown := map[string]bool{
 		gosource.NativePath + ".Locked":             true, // unlocks its first argument
-		gosource.SearchPath + ".ForScenario":        true, // calls the supplied setup
 		gosource.SearchPath + ".ReplayHistory":      true, // calls the history observer
 		gosource.SearchPath + ".LookupPredicate":    true, // calls a user-supplied predicate
 		gosource.SchedtestPath + ".LookupPredicate": true, // calls a user-supplied predicate

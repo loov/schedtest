@@ -1,9 +1,11 @@
-package search
+package native
 
 import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/loov/schedtest/internal/search"
 )
 
 // TestStateFields checks that nested fields affect a snapshot unless
@@ -184,11 +186,11 @@ func TestStateRejectsBadAdd(t *testing.T) {
 		{"uintptr", func(s *State) { s.Add("p", struct{ addr uintptr }{}) }, "p.addr (uintptr)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := SearchPaths(t, func(r *Scheduler) {
+			_, err := searchPaths(t, func(r *Scheduler) {
 				r.State = tc.add
 				r.Go(func(a *Actor) { a.Step("step") })
 			}, Options{})
-			f, ok := Find[*Failure](err)
+			f, ok := search.Find[*Failure](err)
 			if !ok || !strings.Contains(err.Error(), tc.want) || f.Matches(err) {
 				t.Fatalf("want misuse containing %q, got %v", tc.want, err)
 			}

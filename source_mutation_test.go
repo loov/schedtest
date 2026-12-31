@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/loov/schedtest/internal/search"
+	"github.com/loov/schedtest/native"
 )
 
 func overlayExample(s *Scenario, want int) {
@@ -163,7 +163,7 @@ func TestTracePanicIsNotDetection(t *testing.T) {
 		for _, run := range []func(ModelConfig) (Stats, error){
 			func(ModelConfig) (Stats, error) { return twoWriters().Explore(opts) },
 			func(ModelConfig) (Stats, error) {
-				return search.Explore(t, func(s *Scenario) { s.Go("actor", func(*Actor) {}) }, opts)
+				return native.Explore(t, func(s *Scenario) { s.Go("actor", func(*Actor) {}) }, opts)
 			},
 		} {
 			r, err := change.Run(run)

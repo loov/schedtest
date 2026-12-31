@@ -48,7 +48,7 @@ func (m *Machine[Snapshot]) prepareSearch(opts Options) (Options, []Choice, erro
 		return opts, nil, fmt.Errorf("schedtest: Storage requires snapshot storage accounting")
 	}
 	opts = opts.forSchedule()
-	route, err := parseSchedule(opts.Schedule)
+	route, err := ParseSchedule(opts.Schedule)
 	if err != nil {
 		return opts, nil, err
 	}
@@ -103,7 +103,7 @@ func (m *Machine[Snapshot]) validateMode(opts Options) error {
 	case ReductionNone:
 	case ReductionPartialOrder:
 		if opts.Symmetry {
-			if opts.Workers > 1 || opts.Verify || opts.Trace != nil || opts.Graph != nil || opts.budgeted() || opts.MaxRuns != 0 || m.bind.WalkFactory == nil {
+			if opts.Workers > 1 || opts.Verify || opts.Trace != nil || opts.Graph != nil || Budgeted(opts) || opts.MaxRuns != 0 || m.bind.WalkFactory == nil {
 				return fmt.Errorf("schedtest: partial order with symmetry requires an unlimited serial lane search")
 			}
 		} else if m.Access == nil || m.Actors > 64 {
@@ -114,7 +114,7 @@ func (m *Machine[Snapshot]) validateMode(opts Options) error {
 			return fmt.Errorf("schedtest: dynamic order requires at most 64 actors and no symmetry")
 		}
 	case ReductionEntry:
-		if m.bind.Entry == nil || opts.Workers > 1 || opts.MaxRuns > 0 || opts.budgeted() || opts.Trace != nil || opts.Graph != nil || opts.Symmetry {
+		if m.bind.Entry == nil || opts.Workers > 1 || opts.MaxRuns > 0 || Budgeted(opts) || opts.Trace != nil || opts.Graph != nil || opts.Symmetry {
 			return fmt.Errorf("schedtest: entry reduction requires entry information and an unlimited serial safety search without tracing or symmetry")
 		}
 	case ReductionDPOR:
@@ -140,7 +140,7 @@ func (m *Machine[Snapshot]) validateMode(opts Options) error {
 	if err := m.validateFairness(opts); err != nil {
 		return err
 	}
-	if opts.policy() && (opts.Compact || opts.Symmetry) || opts.budgeted() && (opts.Verify || opts.Workers > 1) {
+	if opts.policy() && (opts.Compact || opts.Symmetry) || Budgeted(opts) && (opts.Verify || opts.Workers > 1) {
 		return fmt.Errorf("schedtest: budgeted value search requires serial safety exploration without reductions")
 	}
 	if opts.MaxBytes != 0 && (m.StorageBytes == nil || opts.Compact || opts.Verify || opts.Workers > 1) {

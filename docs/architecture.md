@@ -61,7 +61,7 @@ or exits. [Frame unwinding](../model_unwind.go) runs deferred
 calls and handles recovery. A typed machine can also use managed frames
 for detailed replay and reduction checks.
 
-The [native search](../internal/search/search.go) explores schedules over real Go
+The [native search](../native/search.go) explores schedules over real Go
 code. Native and compiled steps can differ. Compare outcomes when
 the two runners have different scheduling points. Compare state and
 step counts only when both explore the same choices.

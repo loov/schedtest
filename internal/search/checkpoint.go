@@ -178,18 +178,18 @@ func (c *Checkpoint) release() {
 type campaign[S comparable] struct {
 	*traversal[S]
 	*frontier
-	scratch State
-	offers  []alternative
+	scratch StateKey
+	offers  []Alternative
 }
 
 // key encodes the snapshot and, for bounded searches, the last actor that ran.
 func (c *campaign[S]) key(s *S, last int) []byte {
-	c.scratch.reset()
+	c.scratch.Reset()
 	if c.opts.PreemptionBound != nil {
-		c.scratch.Int(last)
+		c.scratch.Number(uint64(last))
 	}
 	c.scratch.Add("", s)
-	return c.scratch.buf
+	return c.scratch.Bytes
 }
 
 // openCheckpoint claims the search's checkpoint and checks that this search
@@ -266,7 +266,7 @@ func (c *campaign[S]) coverageKey(state S, choice Choice) Choice {
 
 // visitBudget replays the saved prefix without charging for it and explores
 // new branches until the budget runs out. key folds the path for the seeded
-// shuffle, see mixChoice.
+// shuffle, see MixChoice.
 func (c *campaign[S]) visitBudget(state S, last, used int, key uint64) (bool, error) {
 	depth := len(c.path)
 	offered, err := c.machine.expand(c.offers[:0], &state)
@@ -278,9 +278,9 @@ func (c *campaign[S]) visitBudget(state S, last, used int, key uint64) (bool, er
 		c.finish()
 		return true, nil
 	}
-	canSwitch := preemptible(offered, last)
+	canSwitch := Preemptible(offered, last)
 	if depth == len(c.Frames) {
-		offered = c.opts.variants(offered)
+		offered = Variants(c.opts, offered)
 		hits := c.Hits
 		if c.opts.Coverage && c.machine.Site != nil && len(offered) > 1 {
 			hits = make(map[Choice]int, len(offered))
@@ -288,7 +288,7 @@ func (c *campaign[S]) visitBudget(state S, last, used int, key uint64) (bool, er
 				hits[a.Choice] = c.Hits[c.coverageKey(state, a.Choice)]
 			}
 		}
-		c.opts.order(offered, key, hits)
+		Order(c.opts, offered, key, hits)
 		// Once the parent has copied its offers we can reuse the scratch
 		// space in the child. Keep each cursor's own choices for replay.
 		if depth == cap(c.Frames) {
@@ -359,7 +359,7 @@ func (c *campaign[S]) visitBudget(state S, last, used int, key uint64) (bool, er
 		}
 		if known {
 			c.finish()
-		} else if ok, err := c.visitBudget(next, choice.Actor, cost, mixChoice(key, choice)); !ok || err != nil {
+		} else if ok, err := c.visitBudget(next, choice.Actor, cost, MixChoice(key, choice)); !ok || err != nil {
 			return false, err
 		}
 		c.path = c.path[:depth]

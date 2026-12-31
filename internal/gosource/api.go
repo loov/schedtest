@@ -1,7 +1,7 @@
 package gosource
 
-// Scenario, Actor and Scheduler are aliases. Go objects and method
-// receivers refer to the search package even in a file that imports
+// Scenario and Actor are shared by both runners. Go objects and method
+// receivers refer to the native package even in a file that imports
 // only schedtest or native.
 const (
 	SchedtestPath = "github.com/loov/schedtest"

@@ -178,8 +178,8 @@ func describeType(t reflect.Type, named func(reflect.Type) string) string {
 	return b.String()
 }
 
-// profileNative enables native profiling for command reports.
-func (o *Options) profileNative() {
+// ProfileNative enables native profiling for command reports.
+func ProfileNative(o *Options) {
 	if command.Current.Reports != "" && o.Profile == nil {
 		o.Profile = new(Profile)
 	}

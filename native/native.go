@@ -12,41 +12,6 @@ import (
 	"github.com/loov/schedtest/internal/search"
 )
 
-// Scenario registers actors with Go or Group and checks with Invariant.
-// It is the same type as schedtest.Scenario.
-type Scenario = search.Scenario
-
-// Actor controls one goroutine. Use Step or Choose to give the scheduler
-// a choice. Inside Search, return when Step returns false or Choose returns -1.
-type Actor = search.Actor
-
-// Scheduler holds one path’s actors and callbacks. Register actors with
-// Go. Use State to enable pruning and Stop to release blocked actors.
-type Scheduler = search.Scheduler
-
-// Timer is a one-shot timer created by Scheduler.AfterFunc.
-type Timer = search.Timer
-
-// Mutex schedules acquisitions explicitly. Use Scheduler.NewMutex when an
-// actor may reach a step while holding the lock.
-type Mutex = search.Mutex
-
-// Cond is a condition variable created by Mutex.NewCond. Hold the mutex
-// while calling Wait, Signal or Broadcast.
-type Cond = search.Cond
-
-// Fragment caches part of a snapshot. Call Invalidate after every write
-// to a value included by Append.
-type Fragment = search.Fragment
-
-// State collects the values that identify a snapshot. Include everything
-// that can affect later steps, including pending arguments and actor locals.
-type State = search.State
-
-// Encoder records actor-local state for Actor.Track. Encode the values in
-// the same order on every call.
-type Encoder = search.Encoder
-
 // Profile counts setups, replayed steps, checks and snapshot work. Use a
 // fresh profile for each search.
 type Profile = search.Profile
@@ -70,21 +35,7 @@ type Failure = search.Failure
 // Use the same setup with schedtest.Check to compare compiled execution.
 func Check(t *testing.T, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
-	return Search(t, search.ForScenario(setup), opts)
-}
-
-// Explore runs the same search as Check and returns its first failure.
-func Explore(t *testing.T, setup func(*Scenario), opts Options) (Stats, error) {
-	t.Helper()
-	return search.Explore(t, setup, opts)
-}
-
-// Search calls setup once per path with direct access to the scheduler.
-// Create fresh state in setup. Run tests serially because Search sets
-// GOMAXPROCS to one for the duration of the search.
-func Search(t *testing.T, setup func(*Scheduler), opts Options) Stats {
-	t.Helper()
-	return search.Search(t, setup, opts)
+	return Search(t, forScenario(setup), opts)
 }
 
 // Locked holds mu while taking a native snapshot. Use the same mutex
@@ -135,6 +86,16 @@ type PathLimit = search.PathLimit
 
 // PanicFailure records a panic and the stack of the goroutine that panicked.
 type PanicFailure = search.PanicFailure
+
+// PanicOrigin identifies the callback or actor that raised a panic.
+type PanicOrigin = search.PanicOrigin
+
+const (
+	CallbackPanic  = search.CallbackPanic
+	ActorPanic     = search.ActorPanic
+	ActorAssertion = search.ActorAssertion
+	CleanupPanic   = search.CleanupPanic
+)
 
 // Action matches scheduled steps, including individual Choose outcomes.
 type Action = search.Action

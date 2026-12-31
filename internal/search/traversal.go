@@ -30,7 +30,7 @@ type traversal[S comparable] struct {
 	sleepAccess [][64]Access
 	step        *StepRecord
 	// offers stacks the choices on the current DPOR or response path.
-	offers []alternative
+	offers []Alternative
 	// The sleepers' word sets form a stack.
 	reads, writes []int64
 	sets          []WordSet

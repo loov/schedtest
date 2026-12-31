@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loov/schedtest/native"
+
 	"github.com/loov/schedtest/internal/search"
 )
 
@@ -158,8 +160,8 @@ func TestBrokenErrors(t *testing.T) {
 	} {
 		returns := func([2]int) error { return bad }
 		panics := func([2]int) error { panic(bad) }
-		explore := func(setup func(*search.Scheduler)) func(Options) (Stats, error) {
-			return func(o Options) (Stats, error) { return search.RunScenario(t, setup, o) }
+		explore := func(setup func(*native.Scheduler)) func(Options) (Stats, error) {
+			return func(o Options) (Stats, error) { return native.ExploreScheduler(t, setup, o) }
 		}
 		machine := func(edit func(*search.Machine[[2]int])) func(Options) (Stats, error) {
 			m := twoWriters()
@@ -174,16 +176,16 @@ func TestBrokenErrors(t *testing.T) {
 			explore func(Options) (Stats, error)
 			o       Options
 		}{
-			{"actor panic", true, explore(func(r *search.Scheduler) { r.Go(func(a *Actor) { a.Step("x"); panic(bad) }) }), Options{}},
-			{"native check", false, explore(func(r *search.Scheduler) {
+			{"actor panic", true, explore(func(r *native.Scheduler) { r.Go(func(a *Actor) { a.Step("x"); panic(bad) }) }), Options{}},
+			{"native check", false, explore(func(r *native.Scheduler) {
 				r.Go(func(a *Actor) { a.Step("x") })
 				r.Check = func() error { return bad }
 			}), Options{}},
-			{"blocked", false, explore(func(r *search.Scheduler) {
+			{"blocked", false, explore(func(r *native.Scheduler) {
 				r.Go(func(a *Actor) { a.Await("x", func() int { return 0 }) })
 				r.Blocked = func() error { return bad }
 			}), Options{}},
-			{"stop panic", true, explore(func(r *search.Scheduler) { r.Stop = func() { panic(bad) } }), Options{}},
+			{"stop panic", true, explore(func(r *native.Scheduler) { r.Stop = func() { panic(bad) } }), Options{}},
 			{"resume panic", true, machine(func(m *search.Machine[[2]int]) {
 				m.Resume = func([2]int, Choice) [2]int { panic(bad) }
 			}), Options{}},

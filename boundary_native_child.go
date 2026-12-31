@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest/internal/search"
+	"github.com/loov/schedtest/native"
 )
 
 type NativeProjection = projection[any]
@@ -75,7 +76,9 @@ func (b *frameBinding) compiledNative(m modelMachine, setup func(*Scenario)) sea
 		if result.Reference != want { //nolint:errorlint // Compare the exact result of the compiled step.
 			return result, fmt.Errorf("schedtest: compiled replay disagrees with failure: %v", result.Reference)
 		}
-		if _, err := search.RunRoute(&result, t, r.Path, setup, nil); err != nil {
+		replay, err := native.ReplayRoute(t, setup, r.Path, nil)
+		result.Schedule, result.Native = replay.Schedule, replay.Failure
+		if err != nil {
 			return result, err
 		}
 		if panicked {
@@ -86,7 +89,6 @@ func (b *frameBinding) compiledNative(m modelMachine, setup func(*Scenario)) sea
 			result.Reproduced = plan.matchesAssertion(violation, result.Native)
 			return result, nil
 		}
-		var err error
 		result.Reproduced, err = sameOutcome(want, result.Native)
 		return result, err
 	}

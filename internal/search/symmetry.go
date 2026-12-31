@@ -478,7 +478,7 @@ func (x *symmetrySample[S]) keys(visits int) error {
 	seen := map[uint64]bool{start: true}
 	open := reservoir[S]{random: x.random, limit: visits}
 	open.add(x.Initial)
-	var offers []alternative
+	var offers []Alternative
 	var all, followed, required []uint64
 	for len(open.open) > 0 && x.steps > 0 {
 		s := open.take()

@@ -1,22 +1,38 @@
-package search
+package machine
 
 import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/loov/schedtest/internal/search"
+	"github.com/loov/schedtest/native"
 )
+
+// twoWriters gives each of two actors two writes so schedules can differ in
+// preemption count.
+func twoWriters() Machine[[2]int] {
+	return Machine[[2]int]{Actors: 2,
+		Offer: func(s [2]int, i int) (string, int) {
+			if s[i] < 2 {
+				return "write", 1
+			}
+			return "", 0
+		},
+		Resume: func(s [2]int, c Choice) [2]int { s[c.Actor]++; return s }}
+}
 
 // writersPlan runs twoWriters as goroutines too.
 func writersPlan() Plan[[2]int] {
-	return Plan[[2]int]{Machine: twoWriters(), Setup: func(r *Scheduler, s [2]int, check func([2]int) error) {
+	return Plan[[2]int]{Machine: twoWriters(), Setup: func(r *native.Scheduler, s [2]int, check func([2]int) error) {
 		for i := range s {
-			r.Go(func(a *Actor) {
+			r.Go(func(a *native.Actor) {
 				for s[i] < 2 && a.Step("write") {
 					s[i]++
 				}
 			})
 		}
-		r.State = func(st *State) { st.Add("s", s) }
+		r.State = func(st *native.State) { st.Add("s", s) }
 		if check != nil {
 			r.Check = func() error { return check(s) }
 		}
@@ -73,7 +89,7 @@ func TestPlanReplayCallbacks(t *testing.T) {
 		} else if want != nil {
 			f, _ := errors.AsType[*Failure](want)
 			g, ok := errors.AsType[*Failure](got)
-			if !ok || FailureSignature(g.Cause) != FailureSignature(f.Cause) && !samePanic(g.Cause, f.Cause) {
+			if !ok || search.FailureSignature(g.Cause) != search.FailureSignature(f.Cause) && !search.SamePanic(g.Cause, f.Cause) {
 				t.Errorf("%s: goroutines returned %v, want %v", name, got, want)
 			}
 		}
@@ -92,8 +108,8 @@ func when(bad bool, err error) error {
 // is a failure, like in the search.
 func TestPlanReplayBlocked(t *testing.T) {
 	p := Plan[int]{Machine: Machine[int]{Actors: 1, Offer: func(int, int) (string, int) { return "wait", 0 }},
-		Setup: func(r *Scheduler, _ int, check func(int) error) {
-			r.Go(func(a *Actor) { a.Await("wait", func() int { return 0 }) })
+		Setup: func(r *native.Scheduler, _ int, check func(int) error) {
+			r.Go(func(a *native.Actor) { a.Await("wait", func() int { return 0 }) })
 		}}
 	if _, err := p.replay(t, Options{}); !errors.Is(err, Deadlock(0)) {
 		t.Errorf("no Terminal: %v", err)
@@ -113,14 +129,9 @@ func TestPlanReplayBlocked(t *testing.T) {
 func TestPlanReplayRefuses(t *testing.T) {
 	yes := func([2]int) bool { return true }
 	p := writersPlan()
-	p.Responses = []Response[[2]int]{{"r", yes, yes}}
+	p.Responses = []Response[[2]int]{{Name: "r", When: yes, Then: yes}}
 	if _, err := p.replay(t, Options{}); err == nil {
 		t.Error("skipped Responses")
-	}
-	p = writersPlan()
-	p.bind.Goals = []Goal[[2]int]{{"g", yes}}
-	if _, err := p.replay(t, Options{}); err == nil {
-		t.Error("skipped goals")
 	}
 	for name, o := range map[string]Options{"weak": {WeakFair: true}, "actions": {FairActions: []Action{func(Choice) bool { return true }}}, "stutter": {Stutter: true}} {
 		p := writersPlan()
@@ -134,9 +145,9 @@ func TestPlanReplayNamedDeadlock(t *testing.T) {
 	cause := errors.Join(Deadlock(1), Violation("blocked"))
 	p := Plan[int]{
 		Machine: Machine[int]{Actors: 2, Offer: func(int, int) (string, int) { return "wait", 0 }, Terminal: func(int) error { return cause }},
-		Setup: func(r *Scheduler, _ int, check func(int) error) {
+		Setup: func(r *native.Scheduler, _ int, check func(int) error) {
 			for _, name := range []string{"first", "second"} {
-				r.Go(func(a *Actor) { a.Await(name, func() int { return 0 }) })
+				r.Go(func(a *native.Actor) { a.Await(name, func() int { return 0 }) })
 			}
 		}}
 	_, err := p.replay(t, Options{})
@@ -149,7 +160,7 @@ func TestPlanKeepsBefore(t *testing.T) {
 		p := writersPlan()
 		var before, checked int
 		setup := p.Setup
-		p.Setup = func(r *Scheduler, s [2]int, check func([2]int) error) {
+		p.Setup = func(r *native.Scheduler, s [2]int, check func([2]int) error) {
 			setup(r, s, check)
 			r.Before = func(Choice) { before++ }
 		}

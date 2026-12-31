@@ -1,15 +1,17 @@
-package search
+package native
 
 import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/loov/schedtest/internal/search"
 )
 
 // TestShortNativeFailure checks that a shortened failure points to the
 // offending native actor and source line.
 func TestShortNativeFailure(t *testing.T) {
-	_, err := RunScenario(t, func(r *Scheduler) {
+	_, err := ExploreScheduler(t, func(r *Scheduler) {
 		s := Scenario{r}
 		var wrong bool
 		s.Go("unrelated", func(*Actor) {})
@@ -25,7 +27,7 @@ func TestShortNativeFailure(t *testing.T) {
 // TestNativeWaitDiagnostic checks the invariant diagnostic after a blocked
 // native receiver wakes.
 func TestNativeWaitDiagnostic(t *testing.T) {
-	_, err := RunScenario(t, func(r *Scheduler) {
+	_, err := ExploreScheduler(t, func(r *Scheduler) {
 		s := Scenario{r}
 		done := make(chan struct{})
 		received := false
@@ -44,7 +46,7 @@ func TestScenarioRejectsNilCallbacks(t *testing.T) {
 	ok := func() bool { return true }
 	for name, register := range map[string]func(*Scenario){
 		"Invariant":           func(s *Scenario) { s.Invariant(nil) },
-		"Transition observe":  func(s *Scenario) { Transition[int](s, nil, func(int, int) bool { return true }) },
+		"Transition observe":  func(s *Scenario) { Transition[int](s, nil, func(int, int) error { return nil }) },
 		"Transition valid":    func(s *Scenario) { Transition(s, func() int { return 0 }, nil) },
 		"Predicate nil":       func(s *Scenario) { s.Predicate("p", nil) },
 		"Predicate empty":     func(s *Scenario) { s.Predicate("", ok) },
@@ -69,7 +71,7 @@ func (n *trackedInt) EncodeState(s *State) { s.Int(int(*n)) }
 // TestTrackAfterStep checks that Track panics once the actor has taken a
 // step, while scenario actors and timer callbacks may call it first thing.
 func TestTrackAfterStep(t *testing.T) {
-	_, err := RunScenario(t, func(r *Scheduler) {
+	_, err := ExploreScheduler(t, func(r *Scheduler) {
 		r.Go(func(a *Actor) {
 			var n trackedInt
 			if a.Step("first") {
@@ -81,7 +83,7 @@ func TestTrackAfterStep(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "before the first step") {
 		t.Fatal(err)
 	}
-	Search(t, ForScenario(func(s *Scenario) {
+	Search(t, forScenario(func(s *Scenario) {
 		s.Go("actor", func(a *Actor) { var n trackedInt; a.Track(&n); a.Step("work") })
 		s.AfterFunc("timer", 0, func(a *Actor) { var n trackedInt; a.Track(&n); a.Step("work") })
 		s.State = func(*State) {}
@@ -91,7 +93,7 @@ func TestTrackAfterStep(t *testing.T) {
 // TestEnterArgumentsAudit checks that Enter encodes its arguments with the
 // search's encoding, so an audit sees a stale Fragment in them.
 func TestEnterArgumentsAudit(t *testing.T) {
-	_, err := RunScenario(t, func(r *Scheduler) {
+	_, err := ExploreScheduler(t, func(r *Scheduler) {
 		var args Fragment
 		r.Go(func(a *Actor) {
 			for i := range 2 {
@@ -124,7 +126,7 @@ func TestMisuse(t *testing.T) {
 		f, ok := errors.AsType[*Failure](err)
 		if !ok || !strings.Contains(err.Error(), "schedtest: ") {
 			t.Errorf("%s: %v", name, err)
-		} else if ModelFailure(f.Cause) {
+		} else if search.ModelFailure(f.Cause) {
 			t.Errorf("%s: blamed the code under test: %v", name, err)
 		}
 	}
@@ -151,7 +153,7 @@ func TestFragmentAudit(t *testing.T) {
 	}
 	n++
 	defer func() {
-		if r := recover(); r == nil || !strings.Contains(string(r.(Misuse)), "stale fragment") {
+		if r := recover(); r == nil || !strings.Contains(string(r.(search.Misuse)), "stale fragment") {
 			t.Fatal(r)
 		}
 	}()
@@ -164,19 +166,19 @@ func TestLateConditions(t *testing.T) {
 		"invariant":  func(s *Scenario) { s.Invariant(yes) },
 		"eventually": func(s *Scenario) { s.Eventually(yes) },
 		"predicate":  func(s *Scenario) { s.Predicate("yes", yes) },
-		"transition": func(s *Scenario) { Transition(s, yes, func(bool, bool) bool { return true }) },
+		"transition": func(s *Scenario) { Transition(s, yes, func(bool, bool) error { return nil }) },
 	} {
 		_, err := Explore(t, func(s *Scenario) {
 			s.Go("late", func(*Actor) { register(s) })
 		}, Options{})
-		if p, ok := Find[*PanicFailure](err); !ok || !p.misuse {
+		if p, ok := search.Find[*PanicFailure](err); !ok || search.ModelFailure(p) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	_, err := Explore(t, func(s *Scenario) {
 		s.Eventually(func() bool { s.Invariant(yes); return true })
 	}, Options{})
-	if p, ok := Find[*PanicFailure](err); !ok || !p.misuse {
+	if p, ok := search.Find[*PanicFailure](err); !ok || search.ModelFailure(p) {
 		t.Errorf("initial progress check: %v", err)
 	}
 }

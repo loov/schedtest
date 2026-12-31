@@ -13,12 +13,6 @@ func (r Response[S]) starts(s S, checked bool) bool {
 	return r.When(s) && !checked && !r.Then(s)
 }
 
-// LeadsTo registers a recurring response on the compiled model.
-// Both conditions are read-only and are evaluated at scheduling points.
-func (s *Scenario) LeadsTo(name string, when, then func() bool) {
-	requireModel("LeadsTo")
-}
-
 type responseFailure struct {
 	name  string
 	cause error
@@ -32,7 +26,7 @@ func (m Machine[S]) hasProgress() bool { return m.Eventually != nil || len(m.Res
 // An optional action can stay enabled forever without being taken.
 // At a state with no fairness obligation, stuttering forever is fair.
 // Callers pass the nonempty offers of one state.
-func (o Options) canStutter(offers []alternative) bool {
+func (o Options) canStutter(offers []Alternative) bool {
 	if !o.Stutter || o.WeakFair {
 		return false
 	}

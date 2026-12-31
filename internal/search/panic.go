@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"reflect"
 	"runtime"
+	"runtime/debug"
 )
 
 func nativePayload(value any, text string) any {
@@ -77,3 +78,46 @@ var HostSentinels = map[string]error{
 	"io/fs.ErrExist":        fs.ErrExist,
 	"io/fs.ErrNotExist":     fs.ErrNotExist,
 }
+
+// CatchPanic captures the stack in the panicking goroutine before synctest
+// tears down the run.
+func CatchPanic(err *error) {
+	if v := recover(); v != nil {
+		*err = PanicError(v)
+	}
+}
+
+func PanicError(v any) error {
+	fair, fromAction := v.(fairPanic)
+	if fromAction {
+		v = fair.value
+	}
+	if p, ok := v.(ModelPanic); ok {
+		return p
+	}
+	if msg, ok := v.(ContractViolation); ok {
+		return Violation(msg)
+	}
+	if msg, ok := v.(limitation); ok {
+		return Limitation("model: " + string(msg))
+	}
+	_, misused := v.(Misuse)
+	value, _ := v.(error)
+	text, complete := formatText("%v", v)
+	return &PanicFailure{
+		Raw:        v,
+		incomplete: !complete,
+		Payload:    nativePayload(v, text),
+		Message:    "panic: " + text,
+		stack:      string(debug.Stack()),
+		Value:      Sound(value),
+		misuse:     misused,
+		fairAction: fromAction,
+	}
+}
+
+// Misuse is the panic value for a call that breaks a schedtest API
+// contract, such as Go after setup. The failure it causes is reported
+// but never matched or minimized, because it says nothing about the code
+// under test.
+type Misuse string

@@ -156,7 +156,7 @@ func TestResponseMatches(t *testing.T) {
 	}
 }
 func TestStutterWideChoice(t *testing.T) {
-	offers := []alternative{{Count: int(^uint(0) >> 1)}}
+	offers := []Alternative{{Count: int(^uint(0) >> 1)}}
 	if !(Options{Stutter: true}).canStutter(offers) {
 		t.Fatal("no fairness obligation")
 	}

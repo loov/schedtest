@@ -1,8 +1,10 @@
-package search
+package native
 
 import (
 	"sync/atomic"
 	"time"
+
+	"github.com/loov/schedtest/internal/search"
 )
 
 // Timer is a controlled one-shot timer. Its deadline and the start
@@ -18,7 +20,7 @@ type Timer struct {
 func (r *Scheduler) AfterFunc(name string, d time.Duration, fn func(*Actor)) *Timer {
 	r.requireSetup("AfterFunc")
 	if fn == nil {
-		panic(Misuse("schedtest: nil actor"))
+		panic(search.Misuse("schedtest: nil actor"))
 	}
 	site := callerSite(1)
 	t := &Timer{deadline: time.Now().Add(d)}

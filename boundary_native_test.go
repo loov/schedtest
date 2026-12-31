@@ -4,6 +4,8 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/loov/schedtest/native"
+
 	"github.com/loov/schedtest/internal/search"
 )
 
@@ -81,7 +83,7 @@ func TestNativeAssertionOrigin(t *testing.T) {
 		func(a *Actor) { a.Fatal("oops") },
 		func(*Actor) { panic(value) },
 	} {
-		_, err := search.SearchPaths(t, func(r *search.Scheduler) { r.Go(body) }, Options{})
+		_, err := native.ExploreScheduler(t, func(r *native.Scheduler) { r.Go(body) }, Options{})
 		failures[i] = err
 		if got := (nativeProjection{Assertion: "site: "}).matchesAssertion("site: oops", err); got != (i == 0) {
 			t.Errorf("actor %d assertion match %t", i, got)

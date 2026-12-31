@@ -752,39 +752,15 @@ func TestRareReductions(t *testing.T) {
 	}
 }
 
-// native runs p as goroutines and passes each reached state to check.
-func (p *randomProgram) native(check func(randomState) error) func(*Scheduler) {
-	m := p.machine()
-	return func(r *Scheduler) {
-		var s randomState
-		for i := range p.ops {
-			r.Go(func(a *Actor) {
-				for int(s.PC[i]) < len(p.ops[i]) {
-					v := a.Await("step", func() int { _, n := p.offer(s, i); return n })
-					if v < 0 {
-						return
-					}
-					s, _, _ = p.step(s, Choice{Actor: i, Variant: v})
-				}
-			})
-		}
-		if m.Delay != nil {
-			r.Delay = func() time.Duration { return m.Delay(s) }
-			r.Before = func(c Choice) {
-				if c.Actor < 0 {
-					s, _, _ = p.step(s, c)
-				}
-			}
-		}
-		r.State = func(st *State) { st.Add("state", s) }
-		r.Check = func() error { return check(s) }
-		r.Blocked = func() error { return nil }
-	}
+type RandomState = randomState
+
+func (p *randomProgram) lengths() [3]int {
+	return [3]int{len(p.ops[0]), len(p.ops[1]), len(p.ops[2])}
 }
 
-// TestRandomNative compares the states the native runner reaches with the
+// CheckRandomNative compares the states the native runner reaches with the
 // value search, with and without a preemption bound, and replays failures.
-func TestRandomNative(t *testing.T) {
+func CheckRandomNative(t *testing.T, run func(Machine[randomState], [3]int, func(randomState) error, Options) (Stats, error)) {
 	failures := 0
 	for seed := range uint64(100) {
 		p := newRandomProgram(seed)
@@ -801,7 +777,7 @@ func TestRandomNative(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := map[randomState]bool{}
-			_, err = SearchPaths(t, p.native(func(s randomState) error { got[s] = true; return nil }), o)
+			_, err = run(p.machine(), p.lengths(), func(s randomState) error { got[s] = true; return nil }, o)
 			if err != nil || !maps.Equal(got, want) {
 				t.Fatalf("seed %d, bounded %v, iterative %v, exact %v, seeded %v, coverage %v: reached %d of %d states: %v\n%+v",
 					seed, o.PreemptionBound != nil, o.Iterative, o.Exact, o.Seed != 0, o.Coverage, len(got), len(want), err, p)
@@ -814,8 +790,8 @@ func TestRandomNative(t *testing.T) {
 			if q.fault.kind == terminalFault || q.fault.kind == terminalPanic {
 				continue // a native path that ends has nothing left to check
 			}
-			setup := q.native(q.machine().Check)
-			_, err := RunScenario(t, setup, Options{})
+			m := q.machine()
+			_, err := run(m, q.lengths(), m.Check, Options{})
 			if err == nil && (q.fault.kind == offerPanic || q.fault.kind == negativeOffer) {
 				continue // the native runner does not ask an actor that returned
 			}
@@ -825,7 +801,7 @@ func TestRandomNative(t *testing.T) {
 				t.Fatalf("seed %d: missed a failure: %v\n%+v", seed, err, *q)
 			}
 			for _, path := range [][]Choice{f.Path, f.Reproducer()} {
-				_, again := RunScenario(t, setup, Options{Schedule: Schedule(path)})
+				_, again := run(m, q.lengths(), m.Check, Options{Schedule: Schedule(path)})
 				if g, ok := again.(*Failure); !ok || FailureSignature(g.Cause) != FailureSignature(f.Cause) {
 					t.Errorf("seed %d: replay of %q ended with %v, want %v\n%+v", seed, Schedule(path), again, err, *q)
 				}

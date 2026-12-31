@@ -1,16 +1,18 @@
-package search
+package native
 
 import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/loov/schedtest/internal/search"
 )
 
 // TestAuditEncoder detects an omitted local when identical gates lead to
 // different results.
 func TestAuditEncoder(t *testing.T) {
 	// Two paths reach the same gates, but the omitted local changes the next result.
-	_, err := SearchPaths(t, func(r *Scheduler) {
+	_, err := searchPaths(t, func(r *Scheduler) {
 		var value int
 		r.Go(func(a *Actor) {
 			n := a.Choose("pick", 2)
@@ -26,7 +28,7 @@ func TestAuditEncoder(t *testing.T) {
 	requireMultipleRuns(t, err)
 }
 func TestAuditChoices(t *testing.T) {
-	_, err := SearchPaths(t, func(r *Scheduler) {
+	_, err := searchPaths(t, func(r *Scheduler) {
 		var armed bool
 		r.Go(func(a *Actor) {
 			armed = a.Choose("pick", 2) == 1
@@ -59,12 +61,12 @@ func TestReplayAuditLoop(t *testing.T) {
 		})
 		r.State = func(*State) {}
 	}
-	_, err := SearchPaths(t, setup, Options{Audit: true})
-	f, ok := Find[*Failure](err)
+	_, err := searchPaths(t, setup, Options{Audit: true})
+	f, ok := search.Find[*Failure](err)
 	if !ok || f.Run != 2 || f.Reproducer() == nil || !strings.Contains(err.Error(), "inconsistent successor") {
 		t.Fatal(err)
 	}
-	_, again := SearchPaths(t, setup, Options{Audit: true, Schedule: Schedule(f.Reproducer())})
+	_, again := searchPaths(t, setup, Options{Audit: true, Schedule: Schedule(f.Reproducer())})
 	if again == nil || !strings.Contains(again.Error(), "inconsistent successor") {
 		t.Fatal(again)
 	}

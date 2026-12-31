@@ -10,7 +10,7 @@ import (
 func special(t types.Type) string {
 	if n, ok := types.Unalias(t).(*types.Named); ok && n.Obj().Pkg() != nil {
 		switch path := n.Obj().Pkg().Path(); path {
-		case "runtime/trace", "syscall", "sync", "sync/atomic", "testing", "time", "context", "github.com/loov/schedtest", gosource.SearchPath:
+		case "runtime/trace", "syscall", "sync", "sync/atomic", "testing", "time", "context", "github.com/loov/schedtest", gosource.NativePath:
 			return path + "." + n.Obj().Name()
 		}
 	}
@@ -69,9 +69,9 @@ var specialKinds = map[string]traceKind{
 	"time.Time":           traceScalar,
 
 	"github.com/loov/schedtest.History": traceScalar,
-	gosource.SearchPath + ".Scheduler":  traceScalar,
-	gosource.SearchPath + ".Actor":      traceHandle,
-	gosource.SearchPath + ".Scenario":   traceHandle,
+	gosource.NativePath + ".Scheduler":  traceScalar,
+	gosource.NativePath + ".Actor":      traceHandle,
+	gosource.NativePath + ".Scenario":   traceHandle,
 }
 
 // opaqueLayout reports whether a value has a private representation.

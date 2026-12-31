@@ -89,8 +89,8 @@ func (p *progressSearch[S]) visitPending(state S) (int, error) {
 	}
 	low := i
 	cyclic := false
-	var ready [8]alternative
-	var offers []alternative
+	var ready [8]Alternative
+	var offers []Alternative
 	if p.safetyChecked {
 		offers = p.machine.appendOffers(ready[:0], &state)
 	} else {
@@ -189,14 +189,14 @@ func (p *progressSearch[S]) visitPending(state S) (int, error) {
 }
 
 // offers lists enabled actor choices and any available clock advance.
-func Offers[Snapshot comparable](m *Machine[Snapshot], s Snapshot) []alternative {
+func Offers[Snapshot comparable](m *Machine[Snapshot], s Snapshot) []Alternative {
 	return m.appendOffers(nil, &s)
 }
 
 // expand appends the choices offered in s and runs Terminal if there are none.
 // The searches and the replay share it, so a schedule that ends in s also
 // reproduces a failure of the callbacks that find the next step.
-func (m *Machine[Snapshot]) expand(out []alternative, s *Snapshot) ([]alternative, error) {
+func (m *Machine[Snapshot]) expand(out []Alternative, s *Snapshot) ([]Alternative, error) {
 	n := len(out)
 	out = m.appendOffers(out, s)
 	if len(out) == n && m.Terminal != nil {
@@ -210,19 +210,19 @@ func sameClockStep(a, b time.Duration) bool {
 	return max(a, 0) == max(b, 0)
 }
 
-func (m *Machine[Snapshot]) appendOffers(out []alternative, s *Snapshot) []alternative {
+func (m *Machine[Snapshot]) appendOffers(out []Alternative, s *Snapshot) []Alternative {
 	for actor := range m.Actors {
 		label, n := m.Offer(*s, actor)
 		if n < 0 {
 			negativeCount(actor)
 		}
 		if n > 0 {
-			out = append(out, alternative{Choice{Actor: actor, Label: label}, n})
+			out = append(out, Alternative{Choice{Actor: actor, Label: label}, n})
 		}
 	}
 	if m.Delay != nil {
 		if d := m.Delay(*s); d > 0 {
-			out = append(out, alternative{Choice{Actor: -1, Delay: d}, 1})
+			out = append(out, Alternative{Choice{Actor: -1, Delay: d}, 1})
 		}
 	}
 	return out
@@ -354,7 +354,7 @@ func (m *Machine[Snapshot]) progressEnd(path []Choice, states []Snapshot, o Opti
 	// Count consecutive states starting at the first state of the
 	// cycle. Several offers can enable the same obligation.
 	counts := make(map[int]int)
-	var offers []alternative
+	var offers []Alternative
 	for i, state := range states[start:len(path)] {
 		offers = m.appendOffers(offers[:0], &state)
 		for _, a := range offers {

@@ -3,13 +3,10 @@ package search
 import (
 	"flag"
 	"fmt"
-	"path/filepath"
 	"reflect"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
-	"testing"
 	"time"
 
 	"github.com/loov/schedtest/internal/command"
@@ -74,9 +71,9 @@ func Schedule(path []Choice) string {
 	return strings.Join(fields, ",")
 }
 
-// parseSchedule decodes actor, variant and clock tokens. An empty string
+// ParseSchedule decodes actor, variant and clock tokens. An empty string
 // requests a fresh search.
-func parseSchedule(raw string) ([]Choice, error) {
+func ParseSchedule(raw string) ([]Choice, error) {
 	if raw == "" {
 		return nil, nil
 	}
@@ -107,10 +104,10 @@ func parseSchedule(raw string) ([]Choice, error) {
 	return path, nil
 }
 
-// unavailable identifies the first requested step the runner could not
+// Unavailable identifies the first requested step the runner could not
 // execute. A Failure already names schedtest, so callers that return it
 // directly add the prefix.
-func unavailable(j int, c Choice) error {
+func Unavailable(j int, c Choice) error {
 	return fmt.Errorf("schedule step %d unavailable: %s", j+1, Schedule([]Choice{c}))
 }
 
@@ -151,7 +148,7 @@ func (f *Failure) Unwrap() error { return f.Cause }
 // ended the goroutine of a worker, which would end the test in a replay.
 // Treat the slice as read-only.
 func (f *Failure) Reproducer() []Choice {
-	if Has[crossRunError](f.Cause) {
+	if Has[CrossRunError](f.Cause) {
 		return nil
 	}
 	if p, ok := Find[*PanicFailure](f.Cause); ok && (p.exited || p.callback == reductionCallback) {
@@ -425,7 +422,7 @@ func ModelFailure(err error) bool {
 		return !p.misuse && p.callback == NoCallback
 	}
 	return Has[Violation](err) || Has[Deadlock](err) || Has[Fault](err) ||
-		Has[ProgressError](err) || Wraps(err, errLostWakeup)
+		Has[ProgressError](err) || Wraps(err, ErrLostWakeup)
 }
 
 // FailureSignature identifies an error across replays and smaller inputs.
@@ -463,7 +460,7 @@ func FailureSignature(err error) string {
 
 // samePanic reports whether two errors come from equal panics. The native
 // runner adds the actor to a panic, which gives it another signature.
-func samePanic(a, b error) bool {
+func SamePanic(a, b error) bool {
 	p, ok := Find[*PanicFailure](a)
 	q, both := Find[*PanicFailure](b)
 	if !ok || !both || p.incomplete || q.incomplete || p.Message != q.Message || reflect.TypeOf(p.Raw) != reflect.TypeOf(q.Raw) {
@@ -554,27 +551,6 @@ func switches(path []Choice) int {
 	return count
 }
 
-// runScenario runs native paths and retries shorter schedules when a failure
-// can be reproduced safely.
-func RunScenario(t *testing.T, setup func(*Scheduler), o Options) (Stats, error) {
-	stats, err := SearchPaths(t, setup, o)
-	if f, ok := Find[*Failure](err); ok {
-		f.minimize(func(path []Choice) *Failure {
-			if len(path) == 0 {
-				return nil
-			}
-			// Keep options that change what a replay reports. Callbacks,
-			// budgets and search strategy do not apply to one schedule.
-			retry := o.only(onShrink)
-			retry.Schedule = Schedule(path)
-			_, err := SearchPaths(t, setup, retry)
-			failed, _ := Find[*Failure](err)
-			return failed
-		})
-	}
-	return stats, err
-}
-
 // diagnose replays failures on machines with source information to collect
 // events and waits. It leaves ordinary callbacks single-shot.
 func (m Machine[Snapshot]) diagnose(f *Failure, o Options, shrink bool) {
@@ -605,7 +581,7 @@ func (m Machine[Snapshot]) diagnose(f *Failure, o Options, shrink bool) {
 	if diverged != nil {
 		f.warnings += fmt.Sprintf("\n  no wait graph: %s", withoutStack(diverged))
 	}
-	if ModelFailure(f.Cause) && !f.Matches(&Failure{Cause: err}) && !samePanic(f.Cause, err) {
+	if ModelFailure(f.Cause) && !f.Matches(&Failure{Cause: err}) && !SamePanic(f.Cause, err) {
 		f.warnings += fmt.Sprintf("\n  diagnostic replay did not reproduce the failure, it ended with: %s", withoutStack(err))
 	}
 	f.formatDetails()
@@ -638,23 +614,6 @@ func (f *Failure) formatDetails() {
 	}
 	b.WriteString(f.warnings)
 	f.Details = b.String()
-}
-
-// sourceSite holds the actor name and return address until a failure needs a
-// source location.
-type sourceSite struct {
-	name string
-	pc   uintptr
-}
-
-// String resolves the actor's return address to a file and line when
-// available.
-func (site sourceSite) String() string {
-	if site.pc == 0 {
-		return site.name
-	}
-	frame, _ := runtime.CallersFrames([]uintptr{site.pc}).Next()
-	return fmt.Sprintf("%s ./%s:%d", site.name, filepath.Base(frame.File), frame.Line)
 }
 
 // Location renders the selected frame before a step, including unchanged

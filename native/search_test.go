@@ -1,4 +1,4 @@
-package search
+package native
 
 import (
 	"errors"
@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/loov/schedtest/internal/search"
 )
 
 // TestInterleavings compares the explored schedules and cleanup calls with the
@@ -188,7 +190,7 @@ func TestFailures(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
-			_, err := SearchPaths(t, tc.setup, Options{MaxSteps: 3})
+			_, err := searchPaths(t, tc.setup, Options{MaxSteps: 3})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("got %v, want %q", err, tc.want)
 			}
@@ -228,7 +230,7 @@ func TestSleepingActor(t *testing.T) {
 // TestTimerCycleAfterActor detects a repeating timer after the actor that
 // armed it has exited.
 func TestTimerCycleAfterActor(t *testing.T) {
-	_, err := SearchPaths(t, func(r *Scheduler) {
+	_, err := searchPaths(t, func(r *Scheduler) {
 		armed := false
 		r.Go(func(a *Actor) {
 			if a.Step("start") {
@@ -252,7 +254,7 @@ func TestTimerCycleAfterActor(t *testing.T) {
 // state even when the choices still match.
 func TestDivergentStateWithIdenticalOffers(t *testing.T) {
 	n := 0
-	_, err := SearchPaths(t, func(r *Scheduler) {
+	_, err := searchPaths(t, func(r *Scheduler) {
 		n++
 		r.Go(func(a *Actor) {
 			if a.Step("start") {
@@ -302,7 +304,7 @@ func TestWideChoice(t *testing.T) {
 // TestPanicIncludesSchedule checks that a panic report identifies the variant
 // that triggered it.
 func TestPanicIncludesSchedule(t *testing.T) {
-	_, err := SearchPaths(t, func(r *Scheduler) {
+	_, err := searchPaths(t, func(r *Scheduler) {
 		r.Go(func(a *Actor) {
 			if a.Choose("pick", 2) == 1 {
 				panic("boom")
@@ -317,7 +319,7 @@ func TestPanicIncludesSchedule(t *testing.T) {
 // TestSetupPanic checks that setup panics are reported and cleanup runs once.
 func TestSetupPanic(t *testing.T) {
 	stopped := 0
-	_, err := SearchPaths(t, func(r *Scheduler) {
+	_, err := searchPaths(t, func(r *Scheduler) {
 		r.Stop = func() { stopped++ }
 		panic("setup failed")
 	}, Options{})
@@ -331,7 +333,7 @@ func TestSetupPanic(t *testing.T) {
 func TestWakeState(t *testing.T) {
 	for _, progress := range []bool{false, true} {
 		var profile Profile
-		st, err := SearchPaths(t, func(r *Scheduler) {
+		st, err := searchPaths(t, func(r *Scheduler) {
 			var scratch, value int
 			r.Go(func(a *Actor) { a.Step("probe") })
 			r.State = func(s *State) { s.Int(scratch); s.Int(value) }
@@ -375,7 +377,7 @@ func TestEqualLabelsAtDifferentSites(t *testing.T) {
 				s.State = func(st *State) { st.Add("done", done) }
 			}, Options{})
 		} else {
-			_, err = SearchPaths(t, func(r *Scheduler) {
+			_, err = searchPaths(t, func(r *Scheduler) {
 				done := false
 				r.Go(func(a *Actor) {
 					a.Step("tick")
@@ -404,7 +406,7 @@ func TestEqualLabelsAtDifferentSites(t *testing.T) {
 // synctest panic.
 func TestBlockedWithoutStop(t *testing.T) {
 	for _, helper := range []bool{false, true} {
-		_, err := SearchPaths(t, func(r *Scheduler) {
+		_, err := searchPaths(t, func(r *Scheduler) {
 			never := make(chan struct{})
 			r.Go(func(a *Actor) {
 				if !a.Step("wait") {
@@ -429,7 +431,7 @@ func TestBlockedWithoutStop(t *testing.T) {
 // at its next step instead of spinning during teardown.
 func TestStepAfterStop(t *testing.T) {
 	exited := false
-	_, err := SearchPaths(t, func(r *Scheduler) {
+	_, err := searchPaths(t, func(r *Scheduler) {
 		r.Go(func(a *Actor) {
 			defer func() { exited = true }()
 			for {
@@ -452,7 +454,7 @@ func TestNativeRejectsMachineOptions(t *testing.T) {
 		"auto":     {Auto: true},
 		"expected": {ExpectedStates: -1},
 	} {
-		_, err := SearchPaths(t, func(r *Scheduler) {
+		_, err := searchPaths(t, func(r *Scheduler) {
 			r.Go(func(a *Actor) { a.Step("step") })
 		}, opts)
 		if err == nil {
@@ -493,10 +495,10 @@ func TestBoundedStates(t *testing.T) {
 	}
 }
 func TestAwaitNil(t *testing.T) {
-	_, err := SearchPaths(t, func(r *Scheduler) {
+	_, err := searchPaths(t, func(r *Scheduler) {
 		r.Go(func(a *Actor) { a.Await("wait", nil) })
 	}, Options{})
-	if p, ok := Find[*PanicFailure](err); !ok || !p.misuse {
+	if p, ok := search.Find[*PanicFailure](err); !ok || search.ModelFailure(p) {
 		t.Fatal(err)
 	}
 }
@@ -518,7 +520,7 @@ func TestNativeTraceFailure(t *testing.T) {
 		if !ok || len(f.Path) != 1 || f.Path[0].Actor != 0 || len(f.Events) != 1 || f.Events[0].Choice.Actor != 0 {
 			t.Fatal(err)
 		}
-		if Has[Violation](err) != tc.fail || !tc.fail && !strings.Contains(err.Error(), "trace") {
+		if search.Has[Violation](err) != tc.fail || !tc.fail && !strings.Contains(err.Error(), "trace") {
 			t.Fatal(err)
 		}
 	}
@@ -532,7 +534,7 @@ func TestNativeProgressStates(t *testing.T) {
 				s.Eventually(func() bool { return n == target })
 				s.Go("actor", func(a *Actor) { n++; a.Step("step"); n++ })
 			}, opts)
-			if stats.States != 2 || (target == 3) != Has[ProgressError](err) {
+			if stats.States != 2 || (target == 3) != search.Has[ProgressError](err) {
 				t.Errorf("target %d: %+v %v", target, stats, err)
 			}
 		}
@@ -543,7 +545,7 @@ func TestNativeProgressStates(t *testing.T) {
 // to the initial state, before pruning has ever seen that state.
 func TestLongTimerCycle(t *testing.T) {
 	const period = 257
-	st, err := SearchPaths(t, func(r *Scheduler) {
+	st, err := searchPaths(t, func(r *Scheduler) {
 		var n int
 		r.Delay = func() time.Duration { return time.Second }
 		r.Before = func(Choice) { n = (n + 1) % period }
@@ -555,20 +557,20 @@ func TestLongTimerCycle(t *testing.T) {
 }
 func TestIdleProgress(t *testing.T) {
 	for _, held := range []bool{false, true} {
-		_, err := SearchPaths(t, func(r *Scheduler) {
+		_, err := searchPaths(t, func(r *Scheduler) {
 			r.Delay = func() time.Duration { return time.Second }
 			r.State = func(s *State) { s.Int(1) }
-			r.progress = func() bool { return held }
+			r.Progress = func() bool { return held }
 		}, Options{})
-		f, ok := Find[*Failure](err)
-		if !ok || Has[ProgressError](err) == held || f.Matches(err) == held {
+		f, ok := search.Find[*Failure](err)
+		if !ok || search.Has[ProgressError](err) == held || f.Matches(err) == held {
 			t.Errorf("held %t: %v", held, err)
 		}
 	}
 }
 func TestIterativeNativeValidation(t *testing.T) {
 	for _, limit := range []time.Duration{time.Nanosecond, time.Second} {
-		_, err := SearchPaths(t, func(*Scheduler) {}, Options{Auto: true, Iterative: true, PreemptionBound: new(int), TimeLimit: limit})
+		_, err := searchPaths(t, func(*Scheduler) {}, Options{Auto: true, Iterative: true, PreemptionBound: new(int), TimeLimit: limit})
 		if err == nil || !strings.Contains(err.Error(), "Auto") {
 			t.Errorf("%s: %v", limit, err)
 		}
@@ -603,14 +605,14 @@ func TestAwaitReady(t *testing.T) {
 					s.Scheduler.Go(wait)
 				}
 			}, Options{})
-			if !Has[Violation](err) {
+			if !search.Has[Violation](err) {
 				t.Errorf("reverse %t, polled %t: %v", reverse, polled, err)
 			}
 		}
 	}
 }
 func TestAwaitReadyCycle(t *testing.T) {
-	_, err := SearchPaths(t, func(r *Scheduler) {
+	_, err := searchPaths(t, func(r *Scheduler) {
 		var actors [2]*Actor
 		for i := range actors {
 			actors[i] = r.Go(func(a *Actor) {
@@ -623,7 +625,7 @@ func TestAwaitReadyCycle(t *testing.T) {
 			})
 		}
 	}, Options{})
-	if p, ok := Find[*PanicFailure](err); !ok || !p.misuse {
+	if p, ok := search.Find[*PanicFailure](err); !ok || search.ModelFailure(p) {
 		t.Fatal(err)
 	}
 }
@@ -638,7 +640,7 @@ func TestInitialReadiness(t *testing.T) {
 				}
 				s.Eventually(func() bool { return !done && a.Ready() == ready })
 			}, Options{})
-			if ready && err != nil || !ready && !Has[ProgressError](err) {
+			if ready && err != nil || !ready && !search.Has[ProgressError](err) {
 				t.Errorf("state %t, ready %t: %v", state, ready, err)
 			}
 		}
@@ -653,7 +655,7 @@ func TestFatalBeforeBlockedDefer(t *testing.T) {
 		func(a *Actor) { a.Fatalf("%s", "original") },
 		nil,
 	} {
-		_, err := SearchPaths(t, func(r *Scheduler) {
+		_, err := searchPaths(t, func(r *Scheduler) {
 			cleanup := make(chan struct{})
 			r.Stop = func() { close(cleanup) }
 			r.Go(func(a *Actor) {
@@ -665,10 +667,10 @@ func TestFatalBeforeBlockedDefer(t *testing.T) {
 			})
 		}, Options{})
 		if fail == nil {
-			if !Has[Deadlock](err) {
+			if !search.Has[Deadlock](err) {
 				t.Errorf("expected deadlock on ordinary return, got %v", err)
 			}
-		} else if v, ok := Find[Violation](err); !ok || v != "original" {
+		} else if v, ok := search.Find[Violation](err); !ok || v != "original" {
 			t.Errorf("lost assertion: %v", err)
 		}
 	}
@@ -685,7 +687,7 @@ func requireMultipleRuns(t *testing.T, err error) {
 }
 func TestDivergentChoices(t *testing.T) {
 	run := 0
-	_, err := SearchPaths(t, func(r *Scheduler) {
+	_, err := searchPaths(t, func(r *Scheduler) {
 		run++
 		r.Go(func(a *Actor) { a.Choose(fmt.Sprint(run), 2) })
 	}, Options{})

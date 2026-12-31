@@ -37,7 +37,7 @@ func (r *replay[S]) Run(route []Choice) (err error) {
 		// several shorter ones, so a progress witness replays in full.
 		if r.opts.MaxSteps > 0 && i == r.opts.MaxSteps {
 			if len(Offers(&r.m, r.state)) == 0 {
-				return unavailable(i, c)
+				return Unavailable(i, c)
 			}
 			if r.pending() {
 				trial := *r
@@ -116,18 +116,18 @@ func (r *replay[S]) step(c Choice) (err error) {
 	m := &r.m
 	if c.Actor < 0 {
 		if m.Delay == nil || m.Delay(r.state) != c.Delay {
-			return unavailable(len(r.Path), c)
+			return Unavailable(len(r.Path), c)
 		}
 	} else {
 		if c.Actor >= m.Actors {
-			return unavailable(len(r.Path), c)
+			return Unavailable(len(r.Path), c)
 		}
 		label, n := m.Offer(r.state, c.Actor)
 		if n < 0 {
 			negativeCount(c.Actor)
 		}
 		if c.Variant >= n {
-			return unavailable(len(r.Path), c)
+			return Unavailable(len(r.Path), c)
 		}
 		c.Label = label
 	}
@@ -190,7 +190,7 @@ func (r *replay[S]) responses() (err error) {
 	// replay reaches a panicking When or Then.
 	defer func() {
 		if v := recover(); v != nil {
-			err = panicError(v)
+			err = PanicError(v)
 			if p, ok := Find[*PanicFailure](err); ok {
 				p.responseCheck = true
 			}

@@ -676,13 +676,13 @@ func intrinsicName(fn *ssa.Function) string {
 	base := cmp.Or(fn.Origin(), fn)
 	// Methods on aliases such as Scenario may come from an indirect
 	// import with no SSA package. The object still names the receiver.
-	if obj := base.Object(); obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == gosource.SearchPath {
+	if obj := base.Object(); obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == gosource.NativePath {
 		if recv := base.Signature.Recv(); recv != nil {
 			if ptr, ok := recv.Type().(*types.Pointer); ok {
 				switch special(ptr.Elem()) {
-				case gosource.SearchPath + ".Actor":
+				case gosource.NativePath + ".Actor":
 					return "schedtest.Actor." + obj.Name()
-				case gosource.SearchPath + ".Scenario":
+				case gosource.NativePath + ".Scenario":
 					return "schedtest.Scenario." + obj.Name()
 				}
 			}

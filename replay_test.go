@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loov/schedtest/native"
+
 	"github.com/loov/schedtest/internal/search"
 )
 
@@ -118,14 +120,14 @@ func TestReplayOwnFailure(t *testing.T) {
 	replayModes(t, "pause", pauses, map[string]Options{"stutter": {Stutter: true}})
 
 	native := func(o Options) (Stats, error) {
-		return search.Explore(t, func(s *Scenario) {
+		return native.Explore(t, func(s *Scenario) {
 			n := 0
 			s.Group("add", 2, func(a *Actor) {
 				v := n
 				a.Step("add")
 				n = v + 1
 			})
-			s.State = func(st *search.State) { st.Int(n) }
+			s.State = func(st *native.State) { st.Int(n) }
 			s.Invariant(func() bool { return n < 1 })
 		}, o)
 	}

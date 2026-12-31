@@ -6,13 +6,6 @@ import (
 	"strings"
 )
 
-// Cover requires a serial model search to reach a state where ok
-// holds. The predicate must be read-only. Replay reports the predicates
-// reached on that path without requiring the others.
-func (s *Scenario) Cover(name string, ok func() bool) {
-	requireModel("Cover")
-}
-
 // Witness describes the first path to a coverage goal and a shorter replay.
 // Both paths can be passed to Schedule, including a zero-step path.
 type Witness struct {

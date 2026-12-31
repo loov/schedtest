@@ -176,7 +176,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 		return m.iterative(opts)
 	}
 	together := opts.Reduction == ReductionPartialOrder && opts.Symmetry
-	deadline := opts.deadline()
+	deadline := Deadline(opts)
 	if opts.Verify {
 		return m.verify(opts)
 	}

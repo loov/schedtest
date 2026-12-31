@@ -1,4 +1,4 @@
-package search
+package native
 
 import (
 	"fmt"
@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/loov/schedtest/internal/search"
 )
 
 // Scenario groups actors and invariants for one run. When the search ends a
@@ -31,7 +33,7 @@ func (s *Scenario) Go(name string, fn func(*Actor)) {
 // their caller's position, since fn has not started yet.
 func (s *Scenario) register(name string, fn func(*Actor)) {
 	if fn == nil {
-		panic(Misuse("schedtest: nil actor"))
+		panic(search.Misuse("schedtest: nil actor"))
 	}
 	var site [1]uintptr
 	runtime.Callers(3, site[:])
@@ -51,7 +53,7 @@ func (s *Scenario) register(name string, fn func(*Actor)) {
 // accepts at most 1024 members per group.
 func (s *Scenario) Group(name string, n int, fn func(*Actor)) {
 	if n < 1 {
-		panic(Misuse("schedtest: empty group"))
+		panic(search.Misuse("schedtest: empty group"))
 	}
 	for i := range n {
 		s.register(fmt.Sprintf("%s[%d]", name, i), fn)
@@ -63,7 +65,7 @@ func (s *Scenario) Group(name string, n int, fn func(*Actor)) {
 func (s *Scenario) Invariant(ok func() bool) {
 	s.requireSetup("Invariant")
 	if ok == nil {
-		panic(Misuse("schedtest: nil invariant"))
+		panic(search.Misuse("schedtest: nil invariant"))
 	}
 	_, file, line, _ := runtime.Caller(1)
 	prev := s.Check
@@ -80,9 +82,9 @@ func (s *Scenario) Invariant(ok func() bool) {
 	}
 }
 
-// ForScenario makes actors exit on cancellation after running their
+// forScenario makes actors exit on cancellation after running their
 // defers. Direct Scheduler users handle the return from Step themselves.
-func ForScenario(setup func(*Scenario)) func(*Scheduler) {
+func forScenario(setup func(*Scenario)) func(*Scheduler) {
 	return func(r *Scheduler) {
 		r.scenario = true
 		setup(&Scenario{r})
@@ -92,17 +94,17 @@ func ForScenario(setup func(*Scenario)) func(*Scheduler) {
 // Explore runs a native scenario and returns its first failure.
 func Explore(t *testing.T, setup func(*Scenario), opts Options) (Stats, error) {
 	t.Helper()
-	return RunScenario(t, ForScenario(setup), opts)
+	return ExploreScheduler(t, forScenario(setup), opts)
 }
 
 // Eventually requires the condition to hold initially or after some step
 // on every path. A native cycle requires a complete Scheduler.State fingerprint.
 func (s *Scenario) Eventually(ok func() bool) {
 	s.requireSetup("Eventually")
-	if s.progress != nil || ok == nil {
-		panic(Misuse("schedtest: expected one eventual condition"))
+	if s.Progress != nil || ok == nil {
+		panic(search.Misuse("schedtest: expected one eventual condition"))
 	}
-	s.progress = ok
+	s.Progress = ok
 }
 
 // Fatal ends the current path with an assertion failure. The report
@@ -118,7 +120,7 @@ func (a *Actor) fatal(message string) {
 	if a == nil || a.runOwner == nil || !a.runOwner.started {
 		panic(v)
 	}
-	a.recordPanic(v, ActorAssertion)
+	a.recordPanic(v, search.ActorAssertion)
 	a.stopped = true
 	runtime.Goexit()
 }
@@ -126,13 +128,11 @@ func (a *Actor) fatal(message string) {
 // Transition checks a pair of observations around every scheduled step.
 // Return a self-contained value such as an integer or a struct of counters.
 // Both callbacks must be read-only.
-func Transition[T comparable](s *Scenario, observe func() T, valid func(before, after T) bool) {
+func Transition[T comparable](s *Scenario, observe func() T, check func(before, after T) error) {
 	s.requireSetup("Transition")
-	if observe == nil || valid == nil {
-		panic(Misuse("schedtest: nil transition callback"))
+	if observe == nil || check == nil {
+		panic(search.Misuse("schedtest: nil transition callback"))
 	}
-	// Skip both this helper and the public schedtest.Transition call.
-	_, file, line, _ := runtime.Caller(2)
 	var before T
 	prevBefore, prevCheck := s.Before, s.transition
 	s.Before = func(c Choice) {
@@ -147,17 +147,14 @@ func Transition[T comparable](s *Scenario, observe func() T, valid func(before, 
 				return err
 			}
 		}
-		if !valid(before, observe()) {
-			return Violation(fmt.Sprintf("%s:%d", filepath.Base(file), line))
-		}
-		return nil
+		return check(before, observe())
 	}
 }
 
 // These calls return when the model executes them. Use a function
 // variable so static analysis can also see the code after each call.
 var requireModel = func(method string) {
-	panic(Misuse("schedtest: " + method + " requires a compiled model"))
+	panic(search.Misuse("schedtest: " + method + " requires a compiled model"))
 }
 
 // Can reports whether an operation returns true on a private copy of
@@ -176,4 +173,35 @@ func (s *Scenario) Can(operation func() bool) bool {
 func (s *Scenario) Waiters(cond *sync.Cond) int {
 	requireModel("Waiters")
 	return 0
+}
+
+// Cover requires a serial model search to reach a state where ok
+// holds. The predicate must be read-only. Replay reports the predicates
+// reached on that path without requiring the others.
+func (s *Scenario) Cover(name string, ok func() bool) {
+	requireModel("Cover")
+}
+
+// Predicate names a read-only condition for Script.Expect, Script.Until
+// and LookupPredicate.
+// Register it during setup with a unique name. Ordinary searches and
+// native runs do not evaluate it.
+func (s *Scenario) Predicate(name string, ok func() bool) {
+	s.requireSetup("Predicate")
+	if name == "" || ok == nil {
+		panic(search.Misuse("schedtest: expected a named predicate"))
+	}
+	if s.predicates[name] {
+		panic(search.Misuse("schedtest: duplicate predicate " + name))
+	}
+	if s.predicates == nil {
+		s.predicates = make(map[string]bool)
+	}
+	s.predicates[name] = true
+}
+
+// LeadsTo registers a recurring response on the compiled model.
+// Both conditions are read-only and are evaluated at scheduling points.
+func (s *Scenario) LeadsTo(name string, when, then func() bool) {
+	requireModel("LeadsTo")
 }

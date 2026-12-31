@@ -49,24 +49,6 @@ func (s *Commands) Advance(delay time.Duration) {
 	*s = append(*s, scriptCommand{kind: advanceClock, delay: delay})
 }
 
-// Predicate names a read-only condition for Script.Expect, Script.Until
-// and LookupPredicate.
-// Register it during setup with a unique name. Ordinary searches and
-// native runs do not evaluate it.
-func (s *Scenario) Predicate(name string, ok func() bool) {
-	s.requireSetup("Predicate")
-	if name == "" || ok == nil {
-		panic(Misuse("schedtest: expected a named predicate"))
-	}
-	if s.predicates[name] {
-		panic(Misuse("schedtest: duplicate predicate " + name))
-	}
-	if s.predicates == nil {
-		s.predicates = make(map[string]bool)
-	}
-	s.predicates[name] = true
-}
-
 // LookupPredicate returns the condition registered by Scenario.Predicate
 // or Scenario.Cover and whether it exists. Call the condition only with
 // states from m. It reads the saved state without advancing the schedule.
@@ -157,7 +139,7 @@ func (s Commands) Execute(m Machine[ModelState], opts Options, check bool) (path
 	}
 	r.replay = NewReplay(m, opts)
 	if check {
-		r.route, err = parseSchedule(opts.Schedule)
+		r.route, err = ParseSchedule(opts.Schedule)
 		if err != nil {
 			return nil, err
 		}
@@ -202,7 +184,7 @@ func (r *scriptRun) run(cmd scriptCommand) error {
 			return fmt.Errorf("Advance requires a positive duration")
 		}
 		if r.m.Delay == nil || r.m.Delay(r.state) != cmd.delay {
-			return r.expect(unavailable(len(r.Path), c))
+			return r.expect(Unavailable(len(r.Path), c))
 		}
 		return r.step(c)
 	case expectState, untilState:

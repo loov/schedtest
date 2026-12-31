@@ -1,16 +1,16 @@
-package search
+package native
 
 import (
-	"errors"
 	"fmt"
 	"reflect"
 	"runtime"
-	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing/synctest"
 	"time"
+
+	"github.com/loov/schedtest/internal/search"
 )
 
 // Scheduler holds the actors and callbacks for one path. Register them during
@@ -51,9 +51,11 @@ type Scheduler struct {
 
 	scenario bool
 	started  bool
-	progress func() bool
+	// Progress must hold at least once on each path.
+	Progress func() bool
 	pending  bool
-	final    func() error // Machine.Terminal of a plan
+	// Terminal checks a path with no ready actors. It may accept a blocked state by returning nil.
+	Terminal func() error
 	actors   []*Actor
 	locks    []*Mutex
 	nextCond int
@@ -118,7 +120,7 @@ type offer struct {
 func (r *Scheduler) Go(fn func(*Actor)) *Actor {
 	r.requireSetup("Go")
 	if fn == nil {
-		panic(Misuse("schedtest: nil actor"))
+		panic(search.Misuse("schedtest: nil actor"))
 	}
 	a := &Actor{exitOnStop: r.scenario, id: len(r.actors), runOwner: r, run: fn, gate: make(chan int)}
 	r.actors = append(r.actors, a)
@@ -164,7 +166,7 @@ func (a *Actor) ChooseNamed(label string, names []string) int {
 // choose parks the actor with n alternatives offered at site.
 func (a *Actor) choose(label string, n int, site uintptr) int {
 	if n <= 0 {
-		panic(Misuse("schedtest: Choose needs at least one variant"))
+		panic(search.Misuse("schedtest: Choose needs at least one variant"))
 	}
 	return a.park(offer{label: label, variants: n, site: site})
 }
@@ -210,7 +212,7 @@ func (a *Actor) exit() {
 // from the actor count.
 func (r *Scheduler) requireSetup(op string) {
 	if r.started {
-		panic(Misuse("schedtest: call " + op + " during setup, before the actors start"))
+		panic(search.Misuse("schedtest: call " + op + " during setup, before the actors start"))
 	}
 }
 
@@ -222,9 +224,9 @@ func (r *Scheduler) start() {
 			defer a.published.Store(actorReturned)
 			defer func() {
 				if v := recover(); v != nil {
-					a.recordPanic(v, ActorPanic)
+					a.recordPanic(v, search.ActorPanic)
 				} else if !returned && endedTest() {
-					a.recordPanic(Misuse("schedtest: the actor ended its goroutine with FailNow, Fatal, SkipNow or Skip of package testing, which only the test goroutine may call; use Actor.Fatal to fail the path"), ActorPanic)
+					a.recordPanic(search.Misuse("schedtest: the actor ended its goroutine with FailNow, Fatal, SkipNow or Skip of package testing, which only the test goroutine may call; use Actor.Fatal to fail the path"), search.ActorPanic)
 				}
 			}()
 			a.run(a)
@@ -263,7 +265,7 @@ func endedTest() bool {
 }
 
 // recordPanic keeps the first failure even if unwinding panics too.
-func (a *Actor) recordPanic(v any, origin PanicOrigin) {
+func (a *Actor) recordPanic(v any, origin search.PanicOrigin) {
 	if a.failure != nil {
 		return
 	}
@@ -271,14 +273,14 @@ func (a *Actor) recordPanic(v any, origin PanicOrigin) {
 	// end this goroutine. Publish a failure even in that case.
 	defer func() {
 		if a.failure == nil {
-			a.failure = callbackExit()
+			a.failure = search.CallbackExit()
 		}
 	}()
-	a.failure = panicError(v)
-	if p, ok := Find[*PanicFailure](a.failure); ok {
+	a.failure = search.PanicError(v)
+	if p, ok := search.Find[*PanicFailure](a.failure); ok {
 		p.Origin = origin
 		if a.runOwner.stopping {
-			p.Origin = CleanupPanic
+			p.Origin = search.CleanupPanic
 		}
 	}
 }
@@ -329,7 +331,7 @@ func (r *Scheduler) settle() {
 }
 
 // choices appends the ready actors and the earliest available clock advance.
-func (r *Scheduler) choices(choices []alternative) []alternative {
+func (r *Scheduler) choices(choices []search.Alternative) []search.Alternative {
 	var delay time.Duration
 	if r.Delay != nil {
 		delay = r.Delay()
@@ -341,11 +343,11 @@ func (r *Scheduler) choices(choices []alternative) []alternative {
 			}
 		}
 		if a.Ready() {
-			choices = append(choices, alternative{Choice{Actor: i, Label: a.label}, a.variants})
+			choices = append(choices, search.Alternative{Choice: Choice{Actor: i, Label: a.label}, Count: a.variants})
 		}
 	}
 	if delay > 0 {
-		choices = append(choices, alternative{Choice{Actor: -1, Delay: delay}, 1})
+		choices = append(choices, search.Alternative{Choice: Choice{Actor: -1, Delay: delay}, Count: 1})
 	}
 	return choices
 }
@@ -361,7 +363,7 @@ func (r *Scheduler) advance(c Choice) error {
 		// clamps Sleep to the last tick, leaving the deadline pending
 		// and a second Sleep there can crash the runtime.
 		if int64(c.Delay) > 1<<63-1-time.Now().UnixNano() {
-			return Limitation("clock advance exceeds synctest time")
+			return search.Limitation("clock advance exceeds synctest time")
 		}
 		time.Sleep(c.Delay)
 	} else {
@@ -388,13 +390,13 @@ func (r *Scheduler) advance(c Choice) error {
 			return err
 		}
 	}
-	if r.pending && r.progress() {
+	if r.pending && r.Progress() {
 		r.pending = false
 	}
 	return nil
 }
 
-var errLostWakeup = errors.New("lost wakeup: a nudge changed the state")
+var ErrLostWakeup = search.ErrLostWakeup
 
 // nudge wakes waiters and reports a missed wakeup if the observable state
 // changes. Without WakeState the comparison also gives the search its key.
@@ -410,7 +412,7 @@ func (r *Scheduler) nudge() (uint64, error) {
 		return 0, r.failure
 	}
 	if r.hashWith(encode) != h {
-		return 0, errLostWakeup
+		return 0, ErrLostWakeup
 	}
 	return h, nil
 }
@@ -421,11 +423,11 @@ func (r *Scheduler) nudge() (uint64, error) {
 func (r *Scheduler) terminal(initial bool) error {
 	var final error
 	var blocked Deadlock
-	if r.final != nil {
-		final = r.final()
+	if r.Terminal != nil {
+		final = r.Terminal()
 		if final != nil {
 			var ok bool
-			if blocked, ok = Find[Deadlock](final); !ok {
+			if blocked, ok = search.Find[Deadlock](final); !ok {
 				return final
 			}
 		}
@@ -443,7 +445,7 @@ func (r *Scheduler) terminal(initial bool) error {
 				}
 				break
 			}
-			if r.final != nil && final == nil {
+			if r.Terminal != nil && final == nil {
 				break
 			}
 			if final == nil {
@@ -460,7 +462,7 @@ func (r *Scheduler) terminal(initial bool) error {
 		}
 	}
 	if final == nil && r.pending {
-		return ProgressError{-1}
+		return ProgressError{CycleStart: -1}
 	}
 	return final
 }
@@ -470,7 +472,7 @@ func (r *Scheduler) terminal(initial bool) error {
 func (r *Scheduler) stop() {
 	r.stopping = true
 	if r.Stop != nil {
-		func() { defer CatchPanic(&r.failure); r.Stop() }()
+		func() { defer search.CatchPanic(&r.failure); r.Stop() }()
 	}
 	// A deferred unlock can span a cancelled reacquisition. Give each
 	// such actor the mutex for its defers only, before releasing the
@@ -486,7 +488,7 @@ func (r *Scheduler) stop() {
 		close(a.gate)
 		synctest.Wait()
 		if m.owner != nil && a.published.Load() != actorReturned && r.failure == nil {
-			r.failure = Limitation(fmt.Sprintf("actor %d blocked while unwinding a cancelled lock", a.id))
+			r.failure = search.Limitation(fmt.Sprintf("actor %d blocked while unwinding a cancelled lock", a.id))
 		}
 		m.owner = owner
 		a.gate = nil
@@ -514,49 +516,6 @@ func (r *Scheduler) stop() {
 	}
 }
 
-// catchPanic captures the stack in the panicking goroutine before synctest
-// tears down the run.
-func CatchPanic(err *error) {
-	if v := recover(); v != nil {
-		*err = panicError(v)
-	}
-}
-
-func panicError(v any) error {
-	fair, fromAction := v.(fairPanic)
-	if fromAction {
-		v = fair.value
-	}
-	if p, ok := v.(ModelPanic); ok {
-		return p
-	}
-	if msg, ok := v.(ContractViolation); ok {
-		return Violation(msg)
-	}
-	if msg, ok := v.(limitation); ok {
-		return Limitation("model: " + string(msg))
-	}
-	_, misused := v.(Misuse)
-	value, _ := v.(error)
-	text, complete := formatText("%v", v)
-	return &PanicFailure{
-		Raw:        v,
-		incomplete: !complete,
-		Payload:    nativePayload(v, text),
-		Message:    "panic: " + text,
-		stack:      string(debug.Stack()),
-		Value:      Sound(value),
-		misuse:     misused,
-		fairAction: fromAction,
-	}
-}
-
-// misuse is the panic value for a call that breaks a schedtest API
-// contract, such as Go after setup. The failure it causes is reported
-// but never matched or minimized, because it says nothing about the code
-// under test.
-type Misuse string
-
 // finished reports whether the actor returned or its timer was canceled.
 func (a *Actor) finished() bool {
 	return a.done || a.timer != nil && a.timer.stopped.Load()
@@ -567,7 +526,7 @@ func (a *Actor) finished() bool {
 // variants are ready. Dependencies through Ready must be acyclic.
 func (a *Actor) Await(label string, count func() int) int {
 	if count == nil {
-		panic(Misuse("schedtest: nil Await callback"))
+		panic(search.Misuse("schedtest: nil Await callback"))
 	}
 	return a.park(offer{label: label, poll: count, site: callerSite(1)})
 }
@@ -576,13 +535,13 @@ func (a *Actor) Await(label string, count func() int) int {
 // when the variant count changes.
 func (a *Actor) refresh() {
 	if a.polling {
-		panic(Misuse("schedtest: cycle in Await readiness callbacks"))
+		panic(search.Misuse("schedtest: cycle in Await readiness callbacks"))
 	}
 	a.polling = true
 	n := a.poll()
 	a.polling, a.needsPoll = false, false
 	if n < 0 {
-		panic(Misuse("schedtest: negative ready count"))
+		panic(search.Misuse("schedtest: negative ready count"))
 	}
 	if n != a.variants {
 		a.variants = n

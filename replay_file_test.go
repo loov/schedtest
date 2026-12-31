@@ -3,6 +3,8 @@ package schedtest
 import (
 	"testing"
 
+	"github.com/loov/schedtest/native"
+
 	"github.com/loov/schedtest/internal/command"
 	"github.com/loov/schedtest/internal/search"
 )
@@ -35,7 +37,7 @@ func TestReplayScheduling(t *testing.T) {
 	if _, err := script.Execute(m, true); err == nil {
 		t.Error("wrong scheduling accepted by script")
 	}
-	if _, err := search.Explore(t, func(s *Scenario) { t.Error("ran native setup") }, Options{}); err == nil {
+	if _, err := native.Explore(t, func(s *Scenario) { t.Error("ran native setup") }, Options{}); err == nil {
 		t.Error("wrong scheduling accepted by native search")
 	}
 	if steps != 0 {

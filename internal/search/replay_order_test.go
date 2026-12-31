@@ -141,32 +141,6 @@ func TestTracePanicBeforeProgressChecks(t *testing.T) {
 		})
 	}
 }
-func TestTraceAtMergedLimit(t *testing.T) {
-	m := Machine[int]{Actors: 1, Offer: func(int, int) (string, int) { return "loop", 1 }, Resume: func(s int, _ Choice) int { return s }}
-	for _, native := range []bool{false, true} {
-		run := m.Explore
-		if native {
-			run = func(o Options) (Stats, error) {
-				return Explore(t, func(s *Scenario) {
-					s.State = func(*State) {}
-					s.Go("loop", func(a *Actor) {
-						for {
-							a.Step("loop")
-						}
-					})
-				}, o)
-			}
-		}
-		for _, limit := range []int{2, 3} {
-			for _, schedule := range []string{"", "0,0"} {
-				_, err := run(Options{MaxSteps: limit, Schedule: schedule, Trace: func([]Choice) { panic("trace") }})
-				if limit == 2 && !Has[PathLimit](err) || limit == 3 && !Has[*PanicFailure](err) {
-					t.Errorf("native %v, limit %d, schedule %q: %v", native, limit, schedule, err)
-				}
-			}
-		}
-	}
-}
 
 // A merge can end a path before the search polls the other offers.
 func TestTraceAtMerge(t *testing.T) {
@@ -186,4 +160,12 @@ func TestTraceAtMerge(t *testing.T) {
 			failsLike(t, callback, m, o, err, "panic: "+callback)
 		}
 	}
+}
+
+// when returns err if bad holds.
+func when(bad bool, err error) error {
+	if bad {
+		return err
+	}
+	return nil
 }

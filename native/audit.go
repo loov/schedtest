@@ -1,22 +1,13 @@
-package search
+package native
 
 import (
 	"fmt"
 	"hash/maphash"
 	"slices"
 	"sync"
-)
 
-// Profile counts work during native searches, including probes after
-// Nudge. Bytes counts snapshot bytes before hashing, excluding the contents
-// of nested frames and fragments. Use a new Profile for each search.
-type Profile struct {
-	Setups    int // runs started, each restarting the test from the beginning
-	Replayed  int // steps re-executed to reach the start of a new branch
-	Checks    int // calls to the Scheduler.Check invariant
-	Snapshots int // states encoded for the visited table or audit
-	Bytes     int // total encoded snapshot bytes
-}
+	"github.com/loov/schedtest/internal/search"
+)
 
 // encoding holds the digest policy and exact snapshot IDs shared across one
 // search.
@@ -37,16 +28,16 @@ type exactIDs struct {
 // IDs in exact mode.
 func (s *State) digest() uint64 {
 	if s.ids == nil {
-		return maphash.Bytes(Seed, s.buf)
+		return maphash.Bytes(search.Seed, s.key.Bytes)
 	}
 	t := s.ids
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if id := t.ids[string(s.buf)]; id != 0 {
+	if id := t.ids[string(s.key.Bytes)]; id != 0 {
 		return id
 	}
 	id := uint64(len(t.ids)) + 1
-	t.ids[string(s.buf)] = id
+	t.ids[string(s.key.Bytes)] = id
 	return id
 }
 
@@ -65,19 +56,19 @@ type observation[T any] struct {
 
 func (old observation[T]) mismatch(run int, err error) error {
 	if run != old.run {
-		return crossRunError{err}
+		return search.CrossRunError{Cause: err}
 	}
 	return err
 }
 
 type observations struct {
-	offers map[uint64]observation[[]alternative]
+	offers map[uint64]observation[[]search.Alternative]
 	edges  map[edgeKey]observation[uint64]
 }
 
 // observe checks that each visit to id offers the same choices in the same
 // order.
-func (o *observations) observe(run int, id uint64, a []alternative) error {
+func (o *observations) observe(run int, id uint64, a []search.Alternative) error {
 	old, ok := o.offers[id]
 	if !ok {
 		old.value = slices.Clone(a)

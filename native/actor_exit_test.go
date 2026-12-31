@@ -1,11 +1,14 @@
-package search
+package native
 
 import (
+	"fmt"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/loov/schedtest/internal/search"
 )
 
 // TestActorTestExit checks that an actor that ends through the testing package
@@ -53,13 +56,13 @@ func TestActorTestExit(t *testing.T) {
 			"Scheduler": func(r *Scheduler) { first = 0; r.Go(body); r.Go(body) },
 			"Scenario":  func(r *Scheduler) { first = 0; r.scenario = true; (&Scenario{r}).Group("g", 2, body) },
 		} {
-			st, err := SearchPaths(t, setup, Options{})
-			f, ok := Find[*Failure](err)
+			st, err := searchPaths(t, setup, Options{})
+			f, ok := search.Find[*Failure](err)
 			if !ok || st.Complete || !strings.Contains(err.Error(), "use Actor.Fatal") {
 				t.Errorf("%s, %s: %+v, %v", name, api, st, err)
 				continue
 			}
-			if _, again := SearchPaths(t, setup, Options{Schedule: Schedule(f.Path)}); again == nil || !strings.Contains(again.Error(), "use Actor.Fatal") {
+			if _, again := searchPaths(t, setup, Options{Schedule: Schedule(f.Path)}); again == nil || !strings.Contains(again.Error(), "use Actor.Fatal") {
 				t.Errorf("%s, %s: the replay of %v returned %v", name, api, f.Path, again)
 			}
 		}
@@ -68,7 +71,7 @@ func TestActorTestExit(t *testing.T) {
 
 // TestActorTestExitTimer checks a function that a timer runs.
 func TestActorTestExitTimer(t *testing.T) {
-	_, err := SearchPaths(t, func(r *Scheduler) {
+	_, err := searchPaths(t, func(r *Scheduler) {
 		r.AfterFunc("timer", time.Second, func(*Actor) { new(testing.T).FailNow() })
 	}, Options{})
 	if err == nil || !strings.Contains(err.Error(), "use Actor.Fatal") {
@@ -90,7 +93,7 @@ func TestActorGoexit(t *testing.T) {
 		"stopped Step":     func(a *Actor) { a.Step("again") },
 	} {
 		var ran []int
-		st, err := SearchPaths(t, func(r *Scheduler) {
+		st, err := searchPaths(t, func(r *Scheduler) {
 			r.scenario = true
 			ran = nil
 			(&Scenario{r}).Group("g", 2, func(a *Actor) {
@@ -137,16 +140,17 @@ func TestActorTestExitPrefix(t *testing.T) {
 func TestActorPanicExit(t *testing.T) {
 	for name, exit := range exitKinds {
 		for _, payload := range []any{exitFormat{exit}, exitError{exit}} {
-			st, err := SearchPaths(t, func(r *Scheduler) { r.Go(func(*Actor) { panic(payload) }) }, Options{})
-			p, ok := Find[*PanicFailure](err)
-			if st.Complete || !ok || !p.exited || !p.misuse {
+			st, err := searchPaths(t, func(r *Scheduler) { r.Go(func(*Actor) { panic(payload) }) }, Options{})
+			f, _ := search.Find[*Failure](err)
+			p, ok := search.Find[*PanicFailure](err)
+			if st.Complete || !ok || f == nil || f.Reproducer() != nil || search.ModelFailure(p) {
 				t.Errorf("%s %T: %+v %v", name, payload, st, err)
 			}
 		}
 	}
 }
 func TestActorFailureBeforePoll(t *testing.T) {
-	_, err := SearchPaths(t, func(r *Scheduler) {
+	_, err := searchPaths(t, func(r *Scheduler) {
 		failed := false
 		r.Go(func(a *Actor) {
 			a.Await("wait", func() int {
@@ -158,8 +162,25 @@ func TestActorFailureBeforePoll(t *testing.T) {
 		})
 		r.Go(func(a *Actor) { failed = true; a.Fatal("first") })
 	}, Options{})
-	v, ok := Find[Violation](err)
+	v, ok := search.Find[Violation](err)
 	if !ok || v != "first" {
 		t.Fatal(err)
 	}
+}
+
+// exitError and exitFormat leave the goroutine when something formats them.
+type exitError struct{ exit func() }
+
+func (e exitError) Error() string { e.exit(); return "error" }
+
+type exitFormat struct{ exit func() }
+
+func (e exitFormat) Format(fmt.State, rune) { e.exit() }
+
+// exitKinds are the ways for a callback to leave its goroutine. The test
+// handles are zero, so that they do not end this test.
+var exitKinds = map[string]func(){
+	"Goexit":  runtime.Goexit,
+	"FailNow": func() { new(testing.T).FailNow() },
+	"SkipNow": func() { new(testing.T).SkipNow() },
 }

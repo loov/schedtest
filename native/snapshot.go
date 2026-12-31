@@ -1,4 +1,4 @@
-package search
+package native
 
 // Snapshot returns the current lock state from a scheduler callback.
 func (m *Mutex) Snapshot() LockState { return LockState(m.owner != nil) }

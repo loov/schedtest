@@ -130,7 +130,7 @@ func TestCheckpointWideHits(t *testing.T) {
 	m := Machine[int]{Actors: 1,
 		Offer: func(s, i int) (string, int) {
 			if s < 2 {
-				return "wide", maxSpread + 1
+				return "wide", MaxSpread + 1
 			}
 			return "", 0
 		},
@@ -140,7 +140,7 @@ func TestCheckpointWideHits(t *testing.T) {
 	if st, err := m.Explore(Options{Checkpoint: cp, Coverage: true}); err != nil || !st.Complete {
 		t.Fatal(st, err)
 	}
-	want := map[Choice]int{{Actor: 0, Label: "wide"}: 2 * (maxSpread + 1)}
+	want := map[Choice]int{{Actor: 0, Label: "wide"}: 2 * (MaxSpread + 1)}
 	if !maps.Equal(cp.data.Hits, want) {
 		t.Fatal(cp.data.Hits)
 	}

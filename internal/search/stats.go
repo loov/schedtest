@@ -45,7 +45,7 @@ var ErrStorageLimit = errors.New("schedtest: snapshot storage limit exceeded")
 func readStorage(read func() int64) (used int64, err error) {
 	defer func() {
 		if v := recover(); v != nil {
-			err = fmt.Errorf("schedtest: StorageBytes: %v", panicError(v))
+			err = fmt.Errorf("schedtest: StorageBytes: %v", PanicError(v))
 		}
 	}()
 	return read(), nil

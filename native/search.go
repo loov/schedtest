@@ -1,6 +1,7 @@
-package search
+package native
 
 import (
+	"cmp"
 	"fmt"
 	"hash/maphash"
 	"runtime"
@@ -9,6 +10,7 @@ import (
 	"testing/synctest"
 
 	"github.com/loov/schedtest/internal/command"
+	"github.com/loov/schedtest/internal/search"
 )
 
 // Search gives setup direct access to the goroutine [Scheduler]. It calls
@@ -21,25 +23,19 @@ import (
 // updates for the rest of the process.
 func Search(t *testing.T, setup func(*Scheduler), opts Options) Stats {
 	t.Helper()
-	opts.profileNative()
-	stats, err := RunScenario(t, setup, opts)
-	ReportRun(t, command.Native, opts, stats, err)
+	search.ProfileNative(&opts)
+	stats, err := ExploreScheduler(t, setup, opts)
+	search.ReportRun(t, command.Native, opts, stats, err)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return stats
 }
 
-// alternative groups the variants of one ready actor or clock advance.
-type alternative struct {
-	Choice Choice
-	Count  int
-}
-
 // decision records the choices at one depth. Explicit replay only needs
 // the requested choice, since it never backtracks.
 type decision struct {
-	choices       []alternative
+	choices       []search.Alternative
 	pick, variant int
 	hash          uint64
 }
@@ -51,9 +47,6 @@ func (d decision) selected() Choice {
 	return c
 }
 
-// A crossRunError depends on a previous run that replay would skip.
-type crossRunError struct{ error }
-
 // explorer keeps the replay prefix, visited snapshots and search counters
 // across native runs.
 type explorer struct {
@@ -63,34 +56,28 @@ type explorer struct {
 	cut   bool
 	Stats
 	route       []Choice
-	sites       []sourceSite
+	sites       []search.SourceSite
 	exhaustive  bool
 	seen        map[uint64]bool
 	costs       map[uint64]int
 	path        []decision
 	depth       int
 	openAtLimit bool // a merged path that replay would stop at MaxSteps
-	scratch     []alternative
+	scratch     []search.Alternative
 }
 
 // search starts a fresh synctest bubble for each path and returns the first
 // failure.
-func SearchPaths(t *testing.T, setup func(*Scheduler), opts Options) (Stats, error) {
-	if err := opts.defaults(command.Native); err != nil {
+func searchPaths(t *testing.T, setup func(*Scheduler), opts Options) (Stats, error) {
+	if err := search.PrepareNative(&opts); err != nil {
 		return Stats{}, err
-	}
-	if err := ValidateOptions(opts); err != nil {
-		return Stats{}, err
-	}
-	if name := opts.without(onNative); name != "" {
-		return Stats{}, fmt.Errorf("schedtest: %s requires a value machine", name)
 	}
 	if opts.Iterative {
-		return opts.iterate(func(o Options) (Stats, error) { return SearchPaths(t, setup, o) })
+		return search.Iterate(opts, func(o Options) (Stats, error) { return searchPaths(t, setup, o) })
 	}
-	deadline := opts.deadline()
+	deadline := search.Deadline(opts)
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
-	route, parseErr := parseSchedule(opts.Schedule)
+	route, parseErr := search.ParseSchedule(opts.Schedule)
 	if parseErr != nil {
 		return Stats{}, parseErr
 	}
@@ -108,7 +95,7 @@ func SearchPaths(t *testing.T, setup func(*Scheduler), opts Options) (Stats, err
 	}
 	if opts.Audit {
 		x.exhaustive = true
-		x.audit = &observations{map[uint64]observation[[]alternative]{}, map[edgeKey]observation[uint64]{}}
+		x.audit = &observations{map[uint64]observation[[]search.Alternative]{}, map[edgeKey]observation[uint64]{}}
 	}
 	for {
 		if opts.Profile != nil {
@@ -128,7 +115,7 @@ func SearchPaths(t *testing.T, setup func(*Scheduler), opts Options) (Stats, err
 				}
 			}()
 			synctest.Test(t, func(t *testing.T) {
-				defer CatchPanic(&err)
+				defer search.CatchPanic(&err)
 				r := &Scheduler{scratch: &scratch}
 				// A callback panic still leaves shorter schedules at risk
 				// of stranding an actor in a native operation.
@@ -138,22 +125,20 @@ func SearchPaths(t *testing.T, setup func(*Scheduler), opts Options) (Stats, err
 				err = x.run(r, opts.MaxSteps, setup)
 			})
 		}()
-		err = Sound(err)
+		err = search.Sound(err)
 		x.States = len(x.seen)
 		// Release large buffers between runs.
-		if cap(scratch.buf) > 1<<20 {
-			scratch.buf = nil
+		if cap(scratch.key.Bytes) > 1<<20 {
+			scratch.key.Bytes = nil
 		}
 		if opts.Trace != nil {
 			var failed error
 			func() {
-				defer CatchPanic(&failed)
+				defer search.CatchPanic(&failed)
 				opts.Trace(x.choices())
 			}()
 			if err == nil {
-				if p, ok := Find[*PanicFailure](failed); ok {
-					p.callback = TraceCallback
-				}
+				search.MarkTrace(failed)
 				err = failed
 				if failed != nil && x.openAtLimit {
 					err = PathLimit(opts.MaxSteps)
@@ -162,21 +147,7 @@ func SearchPaths(t *testing.T, setup func(*Scheduler), opts Options) (Stats, err
 		}
 		if err != nil {
 			path := x.choices()
-			f := &Failure{native: true, needsStop: needsStop, Run: x.Runs, Cause: err, Path: path, requested: route, nativeAudit: opts.Audit}
-			if len(route) > opts.MaxSteps {
-				f.requestLimit = opts.MaxSteps
-			}
-			if opts.PreemptionBound != nil {
-				f.nativeBound = new(*opts.PreemptionBound)
-			}
-			for i, c := range path {
-				var site sourceSite
-				if i < len(x.sites) {
-					site = x.sites[i]
-				}
-				f.Events = append(f.Events, Event{Step: i + 1, Choice: c, Site: site.String()})
-			}
-			f.formatDetails()
+			f := search.NewNativeFailure(x.Runs, err, path, route, x.sites, needsStop, opts)
 			return x.Stats, f
 		}
 		if route != nil {
@@ -187,7 +158,7 @@ func SearchPaths(t *testing.T, setup func(*Scheduler), opts Options) (Stats, err
 			x.BoundComplete = opts.PreemptionBound != nil
 			return x.Stats, nil
 		}
-		if Past(deadline) || opts.MaxRuns > 0 && x.Runs >= opts.MaxRuns {
+		if search.Past(deadline) || opts.MaxRuns > 0 && x.Runs >= opts.MaxRuns {
 			return x.Stats, nil
 		}
 	}
@@ -244,7 +215,7 @@ func (x *explorer) run(r *Scheduler, limit int, setup func(*Scheduler)) (err err
 	if r.failure != nil {
 		return r.failure
 	}
-	r.pending = r.progress != nil && !r.progress()
+	r.pending = r.Progress != nil && !r.Progress()
 	type pendingState struct {
 		hash       uint64
 		last, used int
@@ -260,9 +231,9 @@ func (x *explorer) run(r *Scheduler, limit int, setup func(*Scheduler)) (err err
 		}
 		prior = r.hash()
 	}
-	var replay []alternative
+	var replay []search.Alternative
 	if x.route != nil {
-		replay = make([]alternative, min(len(x.route), limit))
+		replay = make([]search.Alternative, min(len(x.route), limit))
 		x.path = make([]decision, 0, len(replay))
 	}
 	used := 0
@@ -276,7 +247,7 @@ func (x *explorer) run(r *Scheduler, limit int, setup func(*Scheduler)) (err err
 				return err
 			}
 		}
-		if x.route == nil && x.opts.budgeted() {
+		if x.route == nil && search.Budgeted(x.opts) {
 			choices = x.bounded(choices, used, key)
 		}
 		if x.route != nil {
@@ -293,17 +264,17 @@ func (x *explorer) run(r *Scheduler, limit int, setup func(*Scheduler)) (err err
 				return PathLimit(limit)
 			}
 			want := x.route[x.depth]
-			pick := slices.IndexFunc(choices, func(a alternative) bool {
+			pick := slices.IndexFunc(choices, func(a search.Alternative) bool {
 				return a.Choice.Actor == want.Actor && a.Choice.Delay == want.Delay && a.Count > want.Variant
 			})
 			if pick < 0 {
-				return unavailable(x.depth, want)
+				return search.Unavailable(x.depth, want)
 			}
 			replay[x.depth] = choices[pick]
 			x.path = append(x.path, decision{choices: replay[x.depth : x.depth+1], variant: want.Variant})
 		} else if x.depth < len(x.path) {
 			if prev := x.path[x.depth].choices; !slices.Equal(prev, choices) {
-				return crossRunError{fmt.Errorf("replay diverged at step %d: offered %v, previously %v", x.depth+1, choices, prev)}
+				return search.CrossRunError{Cause: fmt.Errorf("replay diverged at step %d: offered %v, previously %v", x.depth+1, choices, prev)}
 			}
 		} else if len(choices) == 0 {
 			return r.terminal(x.depth == 0)
@@ -322,11 +293,11 @@ func (x *explorer) run(r *Scheduler, limit int, setup func(*Scheduler)) (err err
 		d := &x.path[x.depth]
 		c := d.selected()
 		if x.opts.Seed != 0 {
-			key = mixChoice(key, c)
+			key = search.MixChoice(key, c)
 		}
 		if x.opts.PreemptionBound != nil && x.depth != 0 {
 			last := x.path[x.depth-1].selected().Actor
-			if c.Actor != last && preemptible(choices, last) {
+			if c.Actor != last && search.Preemptible(choices, last) {
 				used++
 			}
 		}
@@ -336,10 +307,10 @@ func (x *explorer) run(r *Scheduler, limit int, setup func(*Scheduler)) (err err
 		}
 		if c.Actor >= 0 && r.actors[c.Actor].name != "" {
 			for len(x.sites) <= x.depth {
-				x.sites = append(x.sites, sourceSite{})
+				x.sites = append(x.sites, search.SourceSite{})
 			}
 			a := r.actors[c.Actor]
-			x.sites[x.depth] = sourceSite{a.name, a.site}
+			x.sites[x.depth] = search.SourceSite{Name: a.name, PC: a.site}
 		}
 		// Include the state that started a time-only cycle. Otherwise
 		// pruning could hide a timer returning directly to that state.
@@ -387,7 +358,7 @@ func (x *explorer) run(r *Scheduler, limit int, setup func(*Scheduler)) (err err
 				state.last, state.used = c.Actor, used
 			}
 			if start, ok := pending[state]; ok {
-				return ProgressError{start}
+				return ProgressError{CycleStart: start}
 			}
 			pending[state] = x.depth
 		}
@@ -403,7 +374,7 @@ func (x *explorer) run(r *Scheduler, limit int, setup func(*Scheduler)) (err err
 		// earlier steps must match the previous run.
 		if x.depth < len(x.path) {
 			if d.hash != h {
-				return crossRunError{fmt.Errorf("replay diverged after step %d: state changed", x.depth)}
+				return search.CrossRunError{Cause: fmt.Errorf("replay diverged after step %d: state changed", x.depth)}
 			}
 			continue
 		}
@@ -418,14 +389,14 @@ func (x *explorer) run(r *Scheduler, limit int, setup func(*Scheduler)) (err err
 		if x.opts.PreemptionBound != nil {
 			if r.scratch.ids != nil {
 				s := r.scratch
-				s.reset()
+				s.key.Reset()
 				s.Uint64(h)
 				s.Int(c.Actor)
 				h = s.digest()
 			} else {
-				h = maphash.Comparable(Seed, [2]uint64{h, uint64(c.Actor)})
+				h = maphash.Comparable(search.Seed, [2]uint64{h, uint64(c.Actor)})
 			}
-			if dominated(x.costs, h, used) && !x.exhaustive {
+			if search.Dominated(x.costs, h, used) && !x.exhaustive {
 				break
 			}
 			continue
@@ -438,4 +409,84 @@ func (x *explorer) run(r *Scheduler, limit int, setup func(*Scheduler)) (err err
 	// panics, report the path limit first as a replay would.
 	x.openAtLimit = x.opts.Trace != nil && x.depth == limit && len(r.choices(x.scratch[:0])) > 0
 	return nil
+}
+
+// bounded removes switches beyond the bound and preserves the earlier choice
+// order during replay.
+func (x *explorer) bounded(choices []search.Alternative, used int, key uint64) []search.Alternative {
+	if x.depth != 0 && x.opts.PreemptionBound != nil && used == *x.opts.PreemptionBound {
+		last := x.path[x.depth-1].selected().Actor
+		if search.Preemptible(choices, last) && len(choices) > 1 {
+			x.cut = true
+			choices = slices.DeleteFunc(choices, func(a search.Alternative) bool { return a.Choice.Actor != last })
+		}
+	}
+	// The original order depends on coverage counts, which may have
+	// changed since the first visit. Check the offers before expanding
+	// variants so replay can use the saved slice directly.
+	if x.opts.Coverage && x.depth < len(x.path) {
+		prior := x.path[x.depth].choices
+		if sameOffers(choices, prior) {
+			return prior
+		}
+	}
+	choices = search.Variants(x.opts, choices)
+	search.Order(x.opts, choices, key, x.hits)
+	return choices
+}
+
+// sameOffers compares Scheduler.choices with a permutation of its expanded
+// variants. Each actor occurs once in raw, in increasing order with
+// the clock (-1) last. Each expanded choice in prior is unique.
+func sameOffers(raw, prior []search.Alternative) bool {
+	n := 0
+	for _, a := range raw {
+		if a.Count > search.MaxSpread {
+			n++
+		} else {
+			n += a.Count
+		}
+	}
+	if n != len(prior) {
+		return false
+	}
+	for _, a := range prior {
+		i, ok := slices.BinarySearchFunc(raw, a.Choice.Actor, func(b search.Alternative, id int) int { return cmp.Compare(uint(b.Choice.Actor), uint(id)) })
+		if !ok {
+			return false
+		}
+		b := raw[i]
+		if b.Count <= search.MaxSpread {
+			if a.Choice.Variant >= b.Count {
+				return false
+			}
+			b.Choice.Variant = a.Choice.Variant
+			b.Count = 1
+		}
+		if a != b {
+			return false
+		}
+	}
+	return true
+}
+
+// ExploreScheduler runs native paths and retries shorter schedules when a failure
+// can be reproduced safely.
+func ExploreScheduler(t *testing.T, setup func(*Scheduler), o Options) (Stats, error) {
+	stats, err := searchPaths(t, setup, o)
+	if f, ok := search.Find[*Failure](err); ok {
+		search.MinimizeNative(f, func(path []Choice) *Failure {
+			if len(path) == 0 {
+				return nil
+			}
+			// Keep options that change what a replay reports. Callbacks,
+			// budgets and search strategy do not apply to one schedule.
+			retry := search.ReplayNativeOptions(o)
+			retry.Schedule = Schedule(path)
+			_, err := searchPaths(t, setup, retry)
+			failed, _ := search.Find[*Failure](err)
+			return failed
+		})
+	}
+	return stats, err
 }

@@ -112,36 +112,6 @@ func TestReplayOptions(t *testing.T) {
 	}
 }
 
-// A bound changes which pending states form a cycle even on a fixed path.
-func TestReplayBound(t *testing.T) {
-	setup := func(s *Scenario) {
-		s.State = func(*State) {}
-		s.Eventually(func() bool { return false })
-		s.Scheduler.Go(func(a *Actor) {
-			for a.Step("tick") {
-			}
-		})
-	}
-	for _, bound := range []int{0, 2} {
-		opts := Options{MaxSteps: 1, PreemptionBound: new(bound)}
-		_, err := Explore(t, setup, opts)
-		f, ok := errors.AsType[*Failure](err)
-		if !ok || !Has[PathLimit](err) {
-			t.Fatal(err)
-		}
-		retry := opts.only(onShrink)
-		retry.Schedule = Schedule(f.Reproducer())
-		if _, err := Explore(t, setup, retry); !Has[PathLimit](err) {
-			t.Errorf("shortening changed the failure: %v", err)
-		}
-		*opts.PreemptionBound = 99
-		rerun(t, f, func(o Options) (Stats, error) { return Explore(t, setup, o) })
-		src, err := f.ReplayOptions()
-		if err != nil || src != fmt.Sprintf(`func()schedtest.Options{bound:=%d;return schedtest.Options{Schedule:"0",MaxSteps:1,PreemptionBound:&bound}}()`, bound) {
-			t.Errorf("bound %d: %s, %v", bound, src, err)
-		}
-	}
-}
 func TestInitialRegression(t *testing.T) {
 	var f Failure
 	var buf bytes.Buffer
@@ -380,42 +350,12 @@ func TestSourceLinkOrigin(t *testing.T) {
 		}
 	}
 }
-func TestReplayAudit(t *testing.T) {
-	setup := func(s *Scenario) {
-		var f Fragment
-		n := 0
-		s.State = func(st *State) { f.Append(st, func(st *State) { st.Int(n) }) }
-		s.Go("write", func(*Actor) { n++ })
-	}
-	opts := Options{Audit: true}
-	_, err := Explore(t, setup, opts)
-	f, ok := errors.AsType[*Failure](err)
-	if !ok || !Has[*PanicFailure](err) {
-		t.Fatal(err)
-	}
-	src, err := f.ReplayOptions()
-	if err != nil || src != `schedtest.Options{Schedule:"0",MaxSteps:1000,Audit:0==0}` {
-		t.Errorf("missing native audit: %s, %v", src, err)
-	}
-	var source bytes.Buffer
-	if err := f.WriteRegression(&source, "demo", "TestFound", "newPlan"); err != nil {
-		t.Fatal(err)
-	}
-	if st, err := Explore(t, setup, regressionOptions(t, source.String())); !st.Replayed || !Has[*PanicFailure](err) {
-		t.Errorf("regression lost the stale fragment: %v", err)
-	}
-	retry := opts.only(onShrink)
-	retry.Schedule = Schedule(f.Reproducer())
-	if _, err := Explore(t, setup, retry); !Has[*PanicFailure](err) {
-		t.Errorf("shortening lost the stale fragment: %v", err)
-	}
-}
 
 // Both the label and a field may look like a position and a frame.
 func TestAmbiguousSourceLink(t *testing.T) {
 	var pc [1]uintptr
 	runtime.Callers(1, pc[:])
-	native := sourceSite{"actor ./old.go:7 {PC:2}", pc[0]}
+	native := SourceSite{"actor ./old.go:7 {PC:2}", pc[0]}
 	const label = "actor ./old.go:7 {label}"
 	site := Location(label+" ./right.go:23", struct{}{})
 	quoted, ok := strings.CutSuffix(site, " ./right.go:23 {}")
@@ -437,30 +377,6 @@ func TestAmbiguousSourceLink(t *testing.T) {
 		if strings.Contains(page, "./old.go#L") || !strings.Contains(page, "./"+tt.want) {
 			t.Errorf("wrong source link in %q, want %q", tt.site, tt.want)
 		}
-	}
-}
-func TestHTMLUntrackedCauses(t *testing.T) {
-	_, native := Explore(t, func(s *Scenario) {
-		s.Go("actor", func(a *Actor) { a.Step("first"); a.Step("second"); a.Fatal("stop") })
-	}, Options{})
-	plan := chainMachine()
-	plan.Site = func(int, int) string { return "step" }
-	_, generated := plan.Explore(Options{})
-	for _, err := range []error{native, generated} {
-		f, ok := errors.AsType[*Failure](err)
-		if !ok || len(f.Events) < 2 {
-			t.Fatal(err)
-		}
-		page, events := htmlEvents(t, f)
-		if events[1].Causes != nil || !strings.Contains(page, `id="chain" type="checkbox" disabled`) || !strings.Contains(page, "Dependencies were not recorded") {
-			t.Errorf("claimed to know the dependencies of %v", events)
-		}
-	}
-	// An explicitly empty set of dependencies is known.
-	f := Failure{Events: []Event{{Step: 1, Causes: []int{}}, {Step: 2, Causes: []int{1}}}}
-	page, events := htmlEvents(t, &f)
-	if events[0].Causes == nil || strings.Contains(page, `id="chain" type="checkbox" disabled`) || strings.Contains(page, "Dependencies were not recorded") {
-		t.Error("lost the recorded dependency chain")
 	}
 }
 func TestHTMLByteLabels(t *testing.T) {

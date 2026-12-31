@@ -63,7 +63,7 @@ func (x *traversal[S]) worker(sleep, done uint64) {
 	returned := false
 	defer func() {
 		if !returned {
-			err = callbackExit()
+			err = CallbackExit()
 		}
 		x.pool.Finish(x.stats, err, x.path, x.callback)
 		if err != nil {
@@ -104,7 +104,7 @@ func (m *Machine[S]) isolated(f func()) (exit error) {
 				return
 			}
 			if panicked = recover(); panicked == nil {
-				exit = callbackExit()
+				exit = CallbackExit()
 			}
 		}()
 		f()
@@ -117,10 +117,10 @@ func (m *Machine[S]) isolated(f func()) (exit error) {
 	return exit
 }
 
-// callbackExit describes a callback that called runtime.Goexit, or FailNow or
+// CallbackExit describes a callback that called runtime.Goexit, or FailNow or
 // SkipNow of a test, which do. Call it in a deferred function, where the stack
 // still shows the callback.
-func callbackExit() error {
+func CallbackExit() error {
 	const text = "schedtest: a callback exited its goroutine, as FailNow, SkipNow and runtime.Goexit do; return an error or panic instead"
 	return &PanicFailure{Raw: Misuse(text), Message: text, stack: string(debug.Stack()), misuse: true, exited: true}
 }

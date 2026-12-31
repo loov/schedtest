@@ -1,4 +1,6 @@
-package search
+package native
+
+import "github.com/loov/schedtest/internal/search"
 
 // Encoder appends the values that identify a state. Write them in the same
 // order on every call.
@@ -9,13 +11,19 @@ type Encoder interface {
 }
 
 // Int appends an integer to the state.
-func (s *State) Int(x int) { s.number(uint64(x)) }
+func (s *State) Int(x int) { s.key.Number(uint64(x)) }
 
 // Bool appends a boolean to the state.
-func (s *State) Bool(x bool) { s.buf = append(s.buf, byteBool(x)) }
+func (s *State) Bool(x bool) {
+	var b byte
+	if x {
+		b = 1
+	}
+	s.key.Bytes = append(s.key.Bytes, b)
+}
 
 // String appends a length-prefixed string to the state.
-func (s *State) String(x string) { s.str(x) }
+func (s *State) String(x string) { s.key.String(x) }
 
 // Track adds private locals to the state key. Call it once before the first
 // step. Only the actor may change these values, and only between steps.
@@ -23,10 +31,10 @@ func (s *State) String(x string) { s.str(x) }
 // The entry step of a scenario actor or timer callback does not count.
 func (a *Actor) Track(f Encoder) {
 	if f == nil || a.frame != nil {
-		panic(Misuse("schedtest: expected one actor frame"))
+		panic(search.Misuse("schedtest: expected one actor frame"))
 	}
 	if a.stepped {
-		panic(Misuse("schedtest: call Track before the first step"))
+		panic(search.Misuse("schedtest: call Track before the first step"))
 	}
 	a.frame = &trackedFrame{encoder: f}
 }
@@ -43,13 +51,13 @@ type trackedFrame struct {
 // until the actor runs again.
 func (f *trackedFrame) snapshot(s *State) uint64 {
 	f.scratch.encoding = s.encoding
-	f.scratch.reset()
+	f.scratch.key.Reset()
 	f.encoder.EncodeState(&f.scratch)
 	return f.scratch.digest()
 }
 
 // Uint64 appends all 64 bits, including on 32-bit hosts.
-func (s *State) Uint64(x uint64) { s.number(x) }
+func (s *State) Uint64(x uint64) { s.key.Number(x) }
 
 // Fragment caches a digest of part of the state. Create it in setup
 // and call Invalidate on every write to that part.
@@ -67,16 +75,16 @@ func (f *Fragment) Invalidate() { f.valid = false }
 func (f *Fragment) Append(s *State, encode func(*State)) {
 	if !f.valid || s.audit {
 		f.scratch.encoding = s.encoding
-		f.scratch.reset()
+		f.scratch.key.Reset()
 		encode(&f.scratch)
 		next := f.scratch.digest()
 		if f.valid && next != f.digest {
-			panic(Misuse("schedtest: stale fragment, missing Invalidate"))
+			panic(search.Misuse("schedtest: stale fragment, missing Invalidate"))
 		}
 		f.digest = next
 		f.valid = true
 	}
-	s.number(f.digest)
+	s.key.Number(f.digest)
 }
 
 // Enter schedules a native call and keeps its arguments in the snapshot
@@ -97,7 +105,7 @@ func (a *Actor) Enter(label string, encode func(*State)) func() {
 		if encode != nil {
 			encode(&args)
 		}
-		a.call.Store(&nativeCall{site: site, parent: parent, label: label, args: args.buf})
+		a.call.Store(&nativeCall{site: site, parent: parent, label: label, args: args.key.Bytes})
 	}
 	if a.choose(label, 1, site) < 0 {
 		a.call.Store(parent)

@@ -144,7 +144,7 @@ func TestLongPanicText(t *testing.T) {
 		func(s string) any { return errors.New(s) },
 	} {
 		a, b := panicValue(prefix+"a"), panicValue(prefix+"b")
-		if samePanic(panicError(a), panicError(b)) {
+		if SamePanic(PanicError(a), PanicError(b)) {
 			t.Errorf("different %T messages matched", a)
 		}
 		if valueText(a) != fmt.Sprint(a) {
@@ -171,12 +171,12 @@ func TestIncompletePanicMatch(t *testing.T) {
 		{cycle("a"), cycle("b")},
 		{unprintableInt(1), unprintableInt(2)},
 	} {
-		a := &Failure{Cause: panicError(values[0])}
-		b := &Failure{Cause: panicError(values[1])}
+		a := &Failure{Cause: PanicError(values[0])}
+		b := &Failure{Cause: PanicError(values[1])}
 		if _, ok := a.Cause.(*PanicFailure).key(); ok {
 			t.Errorf("incomplete %T has a replay key", values[0])
 		}
-		if a.Matches(b) || samePanic(a.Cause, b.Cause) {
+		if a.Matches(b) || SamePanic(a.Cause, b.Cause) {
 			t.Errorf("matched incomplete %T panic", values[0])
 		}
 	}

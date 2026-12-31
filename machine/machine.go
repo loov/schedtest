@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/loov/schedtest/internal/search"
-	"github.com/loov/schedtest/native"
 )
 
 // Machine explores schedules by copying Snapshot, which holds the shared state and
@@ -156,27 +155,6 @@ func (m *Machine[S]) BindObservers(o Observers[S]) {
 	m.settings = search.SettingsOf(&e)
 }
 
-// Plan pairs a machine with a goroutine implementation. Setup must
-// recreate the initial state, checks and actors for each path.
-type Plan[S comparable] struct {
-	Machine[S]
-	Setup func(*native.Scheduler, S, func(S) error)
-}
-
-// Test searches the plan's value machine.
-func (p Plan[S]) Test(t *testing.T, opts Options) Stats {
-	t.Helper()
-	return p.Search(t, opts)
-}
-
-// Replay runs Setup on real goroutines. It checks Check, CheckTransition,
-// Terminal and Eventually on the snapshots passed to the check callback.
-// A plan with Responses cannot be replayed this way.
-func (p Plan[S]) Replay(t *testing.T, opts Options) Stats {
-	t.Helper()
-	return search.Plan[S]{Machine: p.engine(), Setup: p.Setup}.Replay(t, opts)
-}
-
 // Response requires Then to hold at or after each state where When holds.
 type Response[S comparable] = search.Response[S]
 
@@ -284,6 +262,16 @@ type PathLimit = search.PathLimit
 
 // PanicFailure records a panic and the stack of the goroutine that panicked.
 type PanicFailure = search.PanicFailure
+
+// PanicOrigin identifies the callback or actor that raised a panic.
+type PanicOrigin = search.PanicOrigin
+
+const (
+	CallbackPanic  = search.CallbackPanic
+	ActorPanic     = search.ActorPanic
+	ActorAssertion = search.ActorAssertion
+	CleanupPanic   = search.CleanupPanic
+)
 
 // Profile counts work done by a native replay.
 type Profile = search.Profile

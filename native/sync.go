@@ -1,4 +1,6 @@
-package search
+package native
+
+import "github.com/loov/schedtest/internal/search"
 
 // Mutex models a mutex whose acquisitions are scheduler choices. Use
 // only in registered actors, one operation at a time. Do not copy it.
@@ -32,7 +34,7 @@ func (m *Mutex) Lock(a *Actor) {
 // including after a condition wait.
 func (m *Mutex) acquire(a *Actor, c *Cond, label string, site uintptr) {
 	if a == nil || a.runOwner != m.run {
-		panic(Misuse("schedtest: lock belongs to another run"))
+		panic(search.Misuse("schedtest: lock belongs to another run"))
 	}
 	if a.park(offer{label: label, variants: 1, lock: m, cond: c, site: site}) < 0 {
 		a.exit()
@@ -83,7 +85,7 @@ func (m *Mutex) NewCond(name string) *Cond {
 // the lock held. If the path ends first, the actor exits and runs its defers.
 func (c *Cond) Wait(a *Actor) {
 	if a == nil || a.runOwner != c.mu.run {
-		panic(Misuse("schedtest: condition belongs to another run"))
+		panic(search.Misuse("schedtest: condition belongs to another run"))
 	}
 	if c.mu.owner != a {
 		panic("schedtest: Wait requires its mutex")
@@ -104,7 +106,7 @@ func (c *Cond) Signal(a *Actor) {
 		defer c.mu.run.teardown.Unlock()
 	}
 	if a == nil || c.mu.owner != a {
-		panic(Misuse("schedtest: Signal requires its mutex"))
+		panic(search.Misuse("schedtest: Signal requires its mutex"))
 	}
 	if c.mu.run.stopping {
 		return // no waiter can resume
@@ -142,7 +144,7 @@ func (c *Cond) Broadcast() {
 		defer c.mu.run.teardown.Unlock()
 	}
 	if c.mu.owner == nil {
-		panic(Misuse("schedtest: Broadcast requires its mutex"))
+		panic(search.Misuse("schedtest: Broadcast requires its mutex"))
 	}
 	clear(c.waiting)
 }

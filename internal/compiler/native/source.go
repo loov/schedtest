@@ -44,7 +44,7 @@ func schedtestPointer(t types.Type, name string) bool {
 		return false
 	}
 	pkg := elem.Obj().Pkg()
-	return pkg != nil && pkg.Path() == gosource.SearchPath && pkg.Scope().Lookup(name) == elem.Obj()
+	return pkg != nil && pkg.Path() == gosource.NativePath && pkg.Scope().Lookup(name) == elem.Obj()
 }
 
 // typeOf returns the type of x without aliases, since generated code names

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loov/schedtest/native"
+
 	"github.com/loov/schedtest/internal/search"
 )
 
@@ -221,7 +223,7 @@ func TestHistoryMisuse(t *testing.T) {
 			}
 		},
 	} {
-		_, err := search.Explore(t, func(s *Scenario) {
+		_, err := native.Explore(t, func(s *Scenario) {
 			var h History[int, int]
 			s.Go("caller", func(*Actor) { bad(&h) })
 		}, Options{})
