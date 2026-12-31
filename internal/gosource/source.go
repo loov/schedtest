@@ -605,6 +605,14 @@ func (b Build) goList(dir string, args ...string) ([]byte, error) {
 	return b.goCommand(dir, slices.Concat([]string{"list"}, b.flags(env), args)...)
 }
 
+// toolchainName drops the experiment suffix from runtime.Version.
+// envFrom passes the experiments to the toolchain separately.
+func toolchainName(v string) string {
+	name, _, _ := strings.Cut(v, " ")
+	name, _, _ = strings.Cut(name, "-X:")
+	return name
+}
+
 // goCommand returns the output of a go command, or an error with what it
 // wrote to standard error. It stops with the context of b.
 func (b Build) goCommand(dir string, args ...string) ([]byte, error) {
@@ -621,7 +629,7 @@ func (b Build) goCommand(dir string, args ...string) ([]byte, error) {
 	if !Installed {
 		// Release tags and export data depend on the Go version. The
 		// launcher on PATH may select a different one for this module.
-		toolchain, _, _ := strings.Cut(runtime.Version(), " ")
+		toolchain := toolchainName(runtime.Version())
 		if version.IsValid(toolchain) {
 			cmd.Env = append(cmd.Env, "GOTOOLCHAIN="+toolchain)
 		}
