@@ -3,8 +3,6 @@
 package fixturetest
 
 import (
-	"github.com/loov/schedtest/machine"
-
 	st "github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/fixturetest/fixtureargs"
 )
@@ -12,7 +10,7 @@ import (
 // Machine binds all checks for one typed snapshot to the same pair of
 // factories. Each check starts with fresh machine and package state.
 type Machine[S comparable] struct {
-	Snapshot func() machine.Machine[S]
+	Snapshot func() st.Machine[S]
 	Managed  func(st.ModelConfig) (st.Compiled, error)
 }
 

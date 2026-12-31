@@ -7,13 +7,11 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/loov/schedtest/machine"
-
 	st "github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/fixturetest"
 )
 
-func aliasFault[S comparable](t *testing.T, m machine.Machine[S]) st.ModelPanic {
+func aliasFault[S comparable](t *testing.T, m st.Machine[S]) st.ModelPanic {
 	t.Helper()
 	_, err := m.Explore(st.Options{Schedule: "0"})
 	fault, ok := errors.AsType[st.ModelPanic](err)
@@ -43,7 +41,7 @@ func probeAliasPanic[S comparable](pair fixturetest.Machine[S]) probeChecks {
 	return probeChecks{check, compare}
 }
 
-func escapedPanic[S comparable](t *testing.T, m machine.Machine[S], schedule string) *st.Failure {
+func escapedPanic[S comparable](t *testing.T, m st.Machine[S], schedule string) *st.Failure {
 	t.Helper()
 	_, err := m.Explore(st.Options{Schedule: schedule})
 	var f *st.Failure
@@ -54,7 +52,7 @@ func escapedPanic[S comparable](t *testing.T, m machine.Machine[S], schedule str
 	return f
 }
 
-func probePanicCases[C any, S comparable](fixed func(C) (machine.Machine[S], error), file string, offset int, inputs []C) probeChecks {
+func probePanicCases[C any, S comparable](fixed func(C) (st.Machine[S], error), file string, offset int, inputs []C) probeChecks {
 	check := func(t *testing.T) {
 		for _, n := range inputs {
 			m, err := fixed(n)

@@ -11,13 +11,11 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/loov/schedtest/machine"
-
 	st "github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/gosource"
 )
 
-func writers[S comparable](t *testing.T, m machine.Machine[S], first int) S {
+func writers(t *testing.T, m st.Compiled, first int) st.ModelState {
 	t.Helper()
 	s := m.Initial
 	for _, id := range []int{first, 1 - first} {
@@ -130,19 +128,19 @@ func transferPaths(t *testing.T, m st.Compiled) uint64 {
 	return visit(m.Initial)
 }
 
-func replayTransfer[S comparable](t *testing.T, m machine.Machine[S], schedule string, complete bool) {
+func replayTransfer(t *testing.T, m st.Compiled, schedule string, complete bool) {
 	t.Helper()
 	var delivered bool
 	if m.Eventually != nil {
 		check := m.Check
-		m.Check = func(s S) error {
+		m.Check = func(s st.ModelState) error {
 			delivered = m.Eventually(s)
 			return check(s)
 		}
 	}
 	terminal := m.Terminal
 	done := false
-	m.Terminal = func(s S) error {
+	m.Terminal = func(s st.ModelState) error {
 		done = true
 		return terminal(s)
 	}

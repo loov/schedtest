@@ -7,8 +7,6 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/loov/schedtest/machine"
-
 	st "github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/fixturetest/fixtureargs"
 )
@@ -24,11 +22,11 @@ func Rejected(setup any, shared bool, reason, file, trimmed string, line int) {
 	register(identify(setup, shared), fixture{rejection: reason, trimmed: trimmed, pos: token.Position{Filename: file, Line: line}})
 }
 
-func Register[S comparable](setup Setup, shared bool, snapshot func() machine.Machine[S]) {
+func Register[S comparable](setup Setup, shared bool, snapshot func() st.Machine[S]) {
 	register(identify(setup, shared), graphFixture(setup, shared, snapshot))
 }
 
-func graphFixture[S comparable](setup Setup, shared bool, snapshot func() machine.Machine[S]) fixture {
+func graphFixture[S comparable](setup Setup, shared bool, snapshot func() st.Machine[S]) fixture {
 	return fixture{check: func(t *testing.T, want Expected, measure bool) {
 		machine := Machine[S]{Snapshot: snapshot, Managed: func(cfg st.ModelConfig) (st.Compiled, error) {
 			cfg.SharedMemory = shared
@@ -51,7 +49,7 @@ func CompileSwap(setup Setup, left int) (st.Compiled, error) {
 	return st.CompileSwapFixture(setup, left)
 }
 
-func RegisterLanes[S comparable](setup Setup, snapshot func() machine.Machine[S]) {
+func RegisterLanes[S comparable](setup Setup, snapshot func() st.Machine[S]) {
 	f := graphFixture(setup, false, snapshot)
 	machine := func(swap int) Machine[S] {
 		return Machine[S]{Snapshot: snapshot, Managed: func(cfg st.ModelConfig) (st.Compiled, error) {
@@ -79,11 +77,11 @@ func RegisterLanes[S comparable](setup Setup, snapshot func() machine.Machine[S]
 
 // SharedCaseGraph compares a specialized case with managed frames.
 // Make fresh input for each machine, including pointer cases.
-func SharedCaseGraph[C any, S comparable](t *testing.T, setup func(*st.Scenario, C), input func() C, snapshot func(C) (machine.Machine[S], error), want Expected) {
+func SharedCaseGraph[C any, S comparable](t *testing.T, setup func(*st.Scenario, C), input func() C, snapshot func(C) (st.Machine[S], error), want Expected) {
 	t.Helper()
 	makeGraph := func(t *testing.T) GraphCheck[S] {
 		machine := Machine[S]{
-			Snapshot: func() machine.Machine[S] {
+			Snapshot: func() st.Machine[S] {
 				m, err := snapshot(input())
 				if err != nil {
 					t.Fatal(err)

@@ -336,7 +336,7 @@ func TestSnapshotRandom(t *testing.T) {
 	}
 }
 
-func checkSnapshotSearch(m schedtest.Compiled, stats schedtest.Stats, err, want error, workers int) error {
+func checkSnapshotSearch(m explorable, stats schedtest.Stats, err, want error, workers int) error {
 	// Two workers can stop at different assertion sites. Require both
 	// schedules to reproduce their own failure on the same machine.
 	if workers > 1 && snapshotOutcome(err) == "assert" && snapshotOutcome(want) == "assert" {

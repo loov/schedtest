@@ -6,12 +6,10 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/loov/schedtest/machine"
-
 	st "github.com/loov/schedtest"
 )
 
-func Transitions[S comparable](t *testing.T, initial func() (machine.Machine[S], error), want int) {
+func Transitions[S comparable](t *testing.T, initial func() (st.Machine[S], error), want int) {
 	m, err := initial()
 	if err != nil {
 		t.Fatal(err)
@@ -19,7 +17,7 @@ func Transitions[S comparable](t *testing.T, initial func() (machine.Machine[S],
 	checkTransitions(t, m, want)
 }
 
-func checkTransitions[S comparable](t *testing.T, m machine.Machine[S], want int) {
+func checkTransitions[S comparable](t *testing.T, m st.Machine[S], want int) {
 	// Discover each source state once. Keep the table and queue out
 	// of the measured pass, even on a merge or a terminal transition.
 	states := []S{m.Initial}

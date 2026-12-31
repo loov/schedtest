@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/loov/schedtest/machine"
-
 	st "github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/fixturetest"
 )
@@ -76,7 +74,7 @@ func probeProjection[S comparable](pair fixturetest.Machine[S]) probeChecks {
 func probeSharedMemory[S comparable](pair fixturetest.Machine[S]) probeChecks {
 	// The production binder gets shared-memory history from the managed
 	// replay. This probe calls the factory without the package binding.
-	machine := func(t *testing.T) machine.Machine[S] {
+	machine := func(t *testing.T) st.Machine[S] {
 		t.Helper()
 		f := pair.Snapshot()
 		model, err := pair.Managed(st.ModelConfig{SharedMemory: true})

@@ -7,9 +7,13 @@ import (
 	"github.com/loov/schedtest"
 )
 
+type explorable interface {
+	Explore(schedtest.Options) (schedtest.Stats, error)
+}
+
 // checkSearch accepts a complete pass or a matching failure that replays
 // without reductions. Pass err as want to validate the reference search.
-func checkSearch(m schedtest.Compiled, stats schedtest.Stats, err, want error) error {
+func checkSearch(m explorable, stats schedtest.Stats, err, want error) error {
 	if err == nil {
 		if !stats.Complete {
 			return fmt.Errorf("incomplete search: %+v", stats)

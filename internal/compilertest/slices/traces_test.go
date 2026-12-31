@@ -3,7 +3,6 @@ package slices
 import (
 	"testing"
 
-	"github.com/loov/schedtest/machine"
 	"github.com/loov/schedtest/native"
 
 	st "github.com/loov/schedtest"
@@ -11,7 +10,9 @@ import (
 
 // Compare complete choices rather than just path counts. A trie lets
 // the goroutines and the value search enumerate paths in any order.
-func checkNativeTraces[S comparable](t *testing.T, setup func(*st.Scenario), m machine.Machine[S]) {
+func checkNativeTraces(t *testing.T, setup func(*st.Scenario), m interface {
+	Explore(st.Options) (st.Stats, error)
+}) {
 	t.Helper()
 	type prefix struct {
 		children map[st.Choice]*prefix

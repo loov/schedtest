@@ -71,6 +71,21 @@ type Machine[Snapshot comparable] struct {
 // A value copy must not share subsequent changes to its bindings.
 func Bind[S comparable](m *Machine[S]) *Bindings[S] { return &m.bind }
 
+// Settings preserves observer and exchange declarations across value
+// copies of a handwritten machine. Compiler state stays in the engine.
+type Settings[Snapshot comparable] struct {
+	// symmetryReason describes the symmetry found when Canonical is set,
+	// or why symmetry is unavailable when Canonical is nil.
+	SymmetryReason    string
+	describesExchange bool // Interchangeable supplied the reason
+	Exchange          []ActorRange
+	firstEntry        func(Snapshot, int) bool // only the declared registration order
+	bound             *boundObservers[Snapshot]
+}
+
+func SettingsOf[S comparable](m *Machine[S]) Settings[S]       { return m.bind.Settings }
+func ApplySettings[S comparable](m *Machine[S], s Settings[S]) { m.bind.Settings = s }
+
 type Bindings[Snapshot comparable] struct {
 	// untested searches skip the symmetry test because the caller
 	// compares them with the full search.
@@ -81,22 +96,16 @@ type Bindings[Snapshot comparable] struct {
 	Managed   Managed
 	Goals     []Goal[Snapshot]
 	// reached holds the witnesses of an earlier search with a reduction.
-	reached []Witness
-	Native  ReplayFunc
-	// symmetryReason describes the symmetry found when Canonical is set,
-	// or why symmetry is unavailable when Canonical is nil.
-	SymmetryReason    string
-	describesExchange bool // Interchangeable supplied the reason
-	Exchange          []ActorRange
-	firstEntry        func(Snapshot, int) bool // only the declared registration order
-	compiledLanes     *laneVerification[Snapshot]
+	reached       []Witness
+	Native        ReplayFunc
+	compiledLanes *laneVerification[Snapshot]
 	// built is the compiled machine before the caller could change it.
 	Built *Machine[Snapshot]
 	// testSymmetry returns a test of the assumption behind Symmetry for the
 	// states of one search. It returns nil if the machine runs the test in
 	// Resume or merges nothing.
 	TestSymmetry func(deadline time.Time) func(Snapshot) error
-	bound        *boundObservers[Snapshot]
+	Settings[Snapshot]
 	SeenOnResume func(Snapshot) bool
 	StateID      func(Snapshot) uint32
 	instance     uint64 // distinguishes machines whose state IDs are local

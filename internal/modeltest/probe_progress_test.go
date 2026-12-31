@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/loov/schedtest/machine"
-
 	st "github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/fixturetest"
 )
@@ -29,7 +27,7 @@ func progressOptions(stutter bool) st.Options {
 	return st.Options{Stutter: true, FairActions: []st.Action{fair}}
 }
 
-func unmet[S comparable](t *testing.T, m machine.Machine[S], opts st.Options) []st.Choice {
+func unmet[S comparable](t *testing.T, m st.Machine[S], opts st.Options) []st.Choice {
 	t.Helper()
 	_, err := m.Explore(opts)
 	f, ok := errors.AsType[*st.Failure](err)
@@ -75,7 +73,7 @@ func probeProgress[S comparable](pair fixturetest.Machine[S], stutter bool) prob
 	return probeChecks{check, compare}
 }
 
-func probeReadOnly[S comparable](fixed func() machine.Machine[S], misuse string) func(*testing.T) {
+func probeReadOnly[S comparable](fixed func() st.Machine[S], misuse string) func(*testing.T) {
 	return func(t *testing.T) {
 		m := fixed()
 		if _, err := m.Explore(st.Options{}); err == nil || !strings.Contains(err.Error(), misuse) {
@@ -84,7 +82,7 @@ func probeReadOnly[S comparable](fixed func() machine.Machine[S], misuse string)
 	}
 }
 
-func probeEventually[S comparable](fixed func(int) (machine.Machine[S], error)) func(*testing.T) {
+func probeEventually[S comparable](fixed func(int) (st.Machine[S], error)) func(*testing.T) {
 	return func(t *testing.T) {
 		for target := 0; target <= 3; target++ {
 			m, err := fixed(target)

@@ -102,3 +102,59 @@ func Locked(mu sync.Locker, encode func(*State)) func(*State) {
 func WriteScenario(w io.Writer, pkg, test, setup string, f *Failure) error {
 	return search.WriteNativeScenario(w, pkg, test, setup, f)
 }
+
+// StorageStats estimates retained snapshot, symmetry and transition data in bytes.
+type StorageStats = search.StorageStats
+
+// Witness describes the first path to a coverage goal and a shorter replay.
+type Witness = search.Witness
+
+// Change records a field's values before and after a step.
+type Change = search.Change
+
+// Event describes one step in the diagnostic replay of a failure.
+type Event = search.Event
+
+// WaitEdge links a blocked actor to a synchronization object.
+type WaitEdge = search.WaitEdge
+
+// Deadlock identifies an unfinished actor with no possible next step.
+type Deadlock = search.Deadlock
+
+// Violation describes a failed invariant, assertion or contract.
+type Violation = search.Violation
+
+// Fault records a runtime failure with its location and message.
+type Fault = search.Fault
+
+// ProgressError reports a path or cycle that violates a progress condition.
+type ProgressError = search.ProgressError
+
+// PathLimit reports a path that needs more than MaxSteps operations.
+type PathLimit = search.PathLimit
+
+// PanicFailure records a panic and the stack of the goroutine that panicked.
+type PanicFailure = search.PanicFailure
+
+// Action matches scheduled steps, including individual Choose outcomes.
+type Action = search.Action
+
+// StateGraph records a bounded view of a serial search for WriteSVG.
+type StateGraph = search.StateGraph
+
+// Reduction selects which equivalent orderings a search can skip.
+type Reduction = search.Reduction
+
+// Checkpoint saves an unfinished serial search. Reuse it with the same
+// machine and a fresh time or path budget until Done returns true.
+type Checkpoint = search.Checkpoint
+
+// LockState records whether a controlled mutex is locked.
+type LockState = search.LockState
+
+// Waiters records actors waiting for notification on a condition.
+type Waiters = search.Waiters
+
+// Schedule encodes a path for Options.Schedule. An empty non-nil path
+// replays zero steps. A nil path leaves the schedule unspecified.
+func Schedule(path []Choice) string { return search.Schedule(path) }
