@@ -6,11 +6,13 @@ import (
 	"embed"
 	"fmt"
 	"go/ast"
+	gobuild "go/build"
 	"go/constant"
 	"go/parser"
 	"go/token"
 	"go/types"
 	"io"
+	"io/fs"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -136,25 +138,45 @@ var libModelSource embed.FS
 // universe, so that their types from sync and other packages match the
 // scenario's.
 func (l *loader) loadSyncModel() error {
-	entries, err := libModelSource.ReadDir("internal/libmodel")
+	paths, err := libModelFiles(libModelSource)
 	if err != nil {
 		return err
 	}
 	if l.overlay == nil {
 		l.overlay = map[string][]byte{}
 	}
-	var paths []string
-	for _, e := range entries {
-		name := "internal/libmodel/" + e.Name()
+	for _, name := range paths {
 		data, err := libModelSource.ReadFile(name)
 		if err != nil {
 			return err
 		}
 		l.overlay[name] = data
-		paths = append(paths, name)
 	}
 	_, err = l.check(libModelPath, paths, nil)
 	return err
+}
+
+// The embed pattern includes tests and files for other platforms.
+func libModelFiles(source fs.FS) ([]string, error) {
+	const dir = "internal/libmodel"
+	entries, err := fs.ReadDir(source, dir)
+	if err != nil {
+		return nil, err
+	}
+	ctx := gobuild.Default
+	ctx.OpenFile = func(name string) (io.ReadCloser, error) { return source.Open(filepath.ToSlash(name)) }
+	var paths []string
+	for _, e := range entries {
+		if e.IsDir() || strings.HasSuffix(e.Name(), "_test.go") {
+			continue
+		}
+		if match, err := ctx.MatchFile(dir, e.Name()); err != nil {
+			return nil, err
+		} else if match {
+			paths = append(paths, dir+"/"+e.Name())
+		}
+	}
+	return paths, nil
 }
 
 // libModel returns the function from libmodel that runs in place of a

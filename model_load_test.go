@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/gcexportdata"
@@ -175,5 +176,16 @@ func TestSourceDependencyIdentity(t *testing.T) {
 		if _, err := loadOverlay(meta, []string{file}, map[string][]byte{file: []byte(source)}); err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+func TestLibModelFiles(t *testing.T) {
+	files, err := libModelFiles(fstest.MapFS{
+		"internal/libmodel/run.go":      {Data: []byte("package libmodel")},
+		"internal/libmodel/run_test.go": {Data: []byte("package libmodel_test")},
+		"internal/libmodel/ignore.go":   {Data: []byte("//go:build ignore\n\npackage main")},
+	})
+	if err != nil || len(files) != 1 || files[0] != "internal/libmodel/run.go" {
+		t.Fatal(files, err)
 	}
 }
