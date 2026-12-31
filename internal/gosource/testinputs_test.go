@@ -159,17 +159,18 @@ func TestChildOutsideRoot(t *testing.T) {
 	})
 	dir := writeModule(t, map[string]string{
 		"go.mod":    "module m\n\ngo 1.26\nrequire other v0.0.0\nreplace other => " + filepath.ToSlash(sibling) + "\n",
-		"x.go":      "package m\nimport _ \"other\"\n",
+		"x.go":      "package m\n",
+		"use.go":    "//go:build !plain\n\npackage m\nimport _ \"other\"\n",
 		"x_test.go": "//go:build !child\n\npackage m\nimport \"testing\"\nfunc TestX(*testing.T){}\n",
 		"y_test.go": "//go:build child\n\npackage m\nimport \"testing\"\nfunc TestY(*testing.T){}\n",
 	})
-	for _, tag := range []string{"plain", "child"} {
+	for _, tag := range []string{"plain", "child", "shared"} {
 		log := &TestLog{Observe: func(string) {}}
 		key, err := (Build{}).TestInputs(dir, tag, log)
 		if err != nil || key == [32]byte{} {
 			t.Fatalf("%s: missing binary key: %v", tag, err)
 		}
-		if log.Incomplete != (tag == "child") {
+		if log.Incomplete != (tag != "plain") {
 			t.Errorf("%s: incomplete %v", tag, log.Incomplete)
 		}
 	}
@@ -198,5 +199,15 @@ func TestChildEmbedDirectories(t *testing.T) {
 		if !seen[filepath.Join(dir, name)] {
 			t.Errorf("missing %s", name)
 		}
+	}
+}
+
+func TestInputModuleVersion(t *testing.T) {
+	version := &inputModule{Version: "v1.0.0"}
+	if !version.versioned() || !(&inputModule{Replace: version}).versioned() {
+		t.Error("versioned module disabled result caching")
+	}
+	if (&inputModule{Version: "v1.0.0", Replace: &inputModule{}}).versioned() {
+		t.Error("treated a local replacement as immutable")
 	}
 }

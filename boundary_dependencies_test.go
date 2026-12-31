@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -14,7 +15,7 @@ import (
 // Run real go test commands to exercise the outer result cache. The
 // compiled binary cache has its own key and cannot catch a stale pass.
 func TestChildBuildDependencies(t *testing.T) {
-	for _, mode := range []string{"off", "invalid", "package", "variant", "run-variant", "sibling", "package-sibling", "empty-embed", "embed", "assembly"} {
+	for _, mode := range []string{"off", "invalid", "package", "variant", "run-variant", "sibling", "package-sibling", "sibling-add", "empty-embed", "embed", "assembly"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := docModule(t)
 			cache := t.TempDir()
@@ -38,6 +39,22 @@ func TestValue(t *testing.T){ st.Run(t,func(t *testing.T){
  if n!=1 { t.Fatalf("got %d",n) }
 })}
 `)
+			// Keep the checkout within the module root seen by go test.
+			// An unrelated outside replacement would make every test
+			// uncacheable, masking missing logs for overlays and embeds.
+			root, err := filepath.Abs(".")
+			if err != nil {
+				t.Fatal(err)
+			}
+			link := filepath.Join(dir, "schedtest")
+			linked := os.Symlink(root, link) == nil
+			if linked {
+				mod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				write("go.mod", strings.Replace(string(mod), strconv.Quote(root), "./schedtest", 1))
+			}
 			const tagged = "//go:build schedtest_ssa\n\npackage example\n"
 			write("child_test.go", tagged+"func init(){n=1}\n")
 			file, change := "child_test.go", tagged+"func init(){n=2}\n"
@@ -57,7 +74,7 @@ func TestInput(t *testing.T) {
 }
 `)
 				file, change = "other/deep/new.go", "package deep\nvar _=broken\n"
-			case "sibling", "package-sibling":
+			case "sibling", "package-sibling", "sibling-add":
 				if mode == "package-sibling" {
 					write("host_test.go", packageHost)
 				}
@@ -76,6 +93,11 @@ func TestInput(t *testing.T) {
 				write(file, "package sibling\nfunc N()int{return 1}\n")
 				change = "package sibling\nfunc N()int{return 2}\n"
 				write("child_test.go", tagged+"import \"sibling\"\nfunc init(){n=sibling.N()}\n")
+				if mode == "sibling-add" {
+					write("host_test.go", "package example\nimport _ \"sibling\"\n")
+					write(file, "package sibling\nvar n = 1\nfunc N()int{return n}\n")
+					file, change = filepath.Join(rel, "extra.go"), "//go:build schedtest_ssa\n\npackage sibling\nfunc init(){ n=2 }\n"
+				}
 			case "empty-embed":
 				write("child_test.go", tagged+"import \"doccheck/lib\"\nfunc init(){n=lib.N()}\n")
 				write("lib/lib.go", `package lib
@@ -145,6 +167,9 @@ TEXT ·N(SB),NOSPLIT,$0-8
 				if err != nil {
 					return err
 				}
+				if d.Type()&os.ModeSymlink != 0 {
+					return nil
+				}
 				return os.Chtimes(path, then, then)
 			}); err != nil {
 				t.Fatal(err)
@@ -164,6 +189,11 @@ TEXT ·N(SB),NOSPLIT,$0-8
 			}
 			if out, err := run(); err != nil {
 				t.Fatal(err, out)
+			}
+			if linked && mode == "package" {
+				if out, err := run(); err != nil || !strings.Contains(out, "(cached)") {
+					t.Fatal("complete graph was not cached", err, out)
+				}
 			}
 			if mode == "variant" {
 				// A partial graph can miss dependencies used only by

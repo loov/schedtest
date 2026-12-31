@@ -95,6 +95,17 @@ func (b Build) TestInputs(dir, tag string, log *TestLog, variants ...map[string]
 	seenPatterns := map[[2]string]bool{}
 	var hostRoot string
 	child := false
+	// Go ignores test log entries outside the host root. A local
+	// replacement can gain its first tagged source even when both
+	// builds originally selected exactly the same files.
+	checkRoot := func(path string) {
+		if log != nil && child && path != "" {
+			rel, err := filepath.Rel(hostRoot, path)
+			if hostRoot == "" || err != nil || !filepath.IsLocal(rel) {
+				log.Incomplete = true
+			}
+		}
+	}
 	// Let Go's separate result cache observe files and directory
 	// entries that may be visible only in the tagged build.
 	record := func(path string) {
@@ -102,19 +113,11 @@ func (b Build) TestInputs(dir, tag string, log *TestLog, variants ...map[string]
 			return
 		}
 		if repl, ok := overlay[path]; ok {
+			checkRoot(repl)
 			path = repl
 		}
 		if path != "" && !seen[path] {
 			seen[path] = true
-			// Go ignores test log entries outside the host root.
-			// Its own build covers ordinary dependencies, but not
-			// files added by a tag or an overlay.
-			if child {
-				rel, err := filepath.Rel(hostRoot, path)
-				if hostRoot == "" || err != nil || !filepath.IsLocal(rel) {
-					log.Incomplete = true
-				}
-			}
 			log.Observe(path)
 		}
 	}
@@ -132,6 +135,9 @@ func (b Build) TestInputs(dir, tag string, log *TestLog, variants ...map[string]
 			}
 			if p.Standard {
 				continue
+			}
+			if !p.Module.versioned() {
+				checkRoot(p.Dir)
 			}
 			record(p.Dir)
 			if log != nil && !log.Incomplete {
@@ -152,11 +158,6 @@ func (b Build) TestInputs(dir, tag string, log *TestLog, variants ...map[string]
 			// in the GoFiles and EmbedFiles of their respective packages.
 			for i, group := range [][]string{p.GoFiles, p.CgoFiles, p.CFiles, p.CXXFiles, p.MFiles, p.HFiles, p.FFiles, p.SFiles, p.SwigFiles, p.SwigCXXFiles, p.SysoFiles, p.EmbedFiles} {
 				for _, path := range group {
-					// The generated test main lives in the Go build
-					// cache. Its inputs are already in this graph.
-					if i == 0 && filepath.IsAbs(path) && strings.HasSuffix(p.ImportPath, ".test") {
-						continue
-					}
 					if !filepath.IsAbs(path) {
 						path = filepath.Join(p.Dir, path)
 					}
@@ -192,6 +193,11 @@ func (b Build) TestInputs(dir, tag string, log *TestLog, variants ...map[string]
 			hostRoot = p.Root
 			break
 		}
+	}
+	if hostRoot != "" {
+		// Versioned sources are immutable, but the selected module
+		// version can change without altering the host's imports.
+		record(filepath.Join(hostRoot, "go.mod"))
 	}
 	if _, err := add(lists[1], nil); err != nil {
 		return zero, err
@@ -241,7 +247,20 @@ func recordEmbedDirs(dir, pattern string, record func(string)) error {
 	})
 }
 
+type inputModule struct {
+	Version string
+	Replace *inputModule
+}
+
+func (m *inputModule) versioned() bool {
+	if m != nil && m.Replace != nil {
+		m = m.Replace
+	}
+	return m != nil && m.Version != ""
+}
+
 type inputPackage struct {
+	Module                                               *inputModule
 	EmbedPatterns, TestEmbedPatterns, XTestEmbedPatterns []string
 	ImportPath, BuildID, Dir, Root                       string
 	Standard                                             bool
