@@ -214,7 +214,7 @@ func scenarioOffsets(pkg *ssa.Package) map[scenarioOffset]*ssa.Function {
 
 func scenarioPointer(t types.Type) bool {
 	ptr, ok := types.Unalias(t).(*types.Pointer)
-	return ok && isSpecial(ptr.Elem(), "github.com/loov/schedtest/internal/search", "Scenario")
+	return ok && isSpecial(ptr.Elem(), searchPackage, "Scenario")
 }
 
 // visitScenarios visits functions and methods that take a Scenario first,

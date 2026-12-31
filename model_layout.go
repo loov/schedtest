@@ -4,11 +4,14 @@ import (
 	"go/types"
 )
 
+// Both schedtest and native export aliases for handles defined here.
+const searchPackage = "github.com/loov/schedtest/internal/search"
+
 // special returns the qualified name only for the packages selected below.
 func special(t types.Type) string {
 	if n, ok := types.Unalias(t).(*types.Named); ok && n.Obj().Pkg() != nil {
 		switch path := n.Obj().Pkg().Path(); path {
-		case "runtime/trace", "syscall", "sync", "sync/atomic", "testing", "time", "context", "github.com/loov/schedtest", "github.com/loov/schedtest/internal/search":
+		case "runtime/trace", "syscall", "sync", "sync/atomic", "testing", "time", "context", "github.com/loov/schedtest", searchPackage:
 			return path + "." + n.Obj().Name()
 		}
 	}
@@ -66,10 +69,10 @@ var specialKinds = map[string]traceKind{
 	"sync.RWMutex":        traceScalar,
 	"time.Time":           traceScalar,
 
-	"github.com/loov/schedtest.History":                  traceScalar,
-	"github.com/loov/schedtest.Scheduler":                traceScalar,
-	"github.com/loov/schedtest/internal/search.Actor":    traceHandle,
-	"github.com/loov/schedtest/internal/search.Scenario": traceHandle,
+	"github.com/loov/schedtest.History": traceScalar,
+	searchPackage + ".Scheduler":        traceScalar,
+	searchPackage + ".Actor":            traceHandle,
+	searchPackage + ".Scenario":         traceHandle,
 }
 
 // opaqueLayout reports whether a value has a private representation.

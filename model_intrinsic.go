@@ -675,18 +675,20 @@ func intrinsicName(fn *ssa.Function) string {
 	base := cmp.Or(fn.Origin(), fn)
 	// Methods on aliases such as Scenario may come from an indirect
 	// import with no SSA package. The object still names the receiver.
-	if obj := base.Object(); obj != nil && obj.Pkg() != nil {
-		switch obj.Pkg().Path() {
-		case "github.com/loov/schedtest/internal/search":
-			if recv := base.Signature.Recv(); recv != nil {
-				if ptr, ok := recv.Type().(*types.Pointer); ok {
-					for _, name := range []string{"Actor", "Scenario"} {
-						if isSpecial(ptr.Elem(), obj.Pkg().Path(), name) {
-							return "schedtest." + name + "." + obj.Name()
-						}
-					}
+	if obj := base.Object(); obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == searchPackage {
+		if recv := base.Signature.Recv(); recv != nil {
+			if ptr, ok := recv.Type().(*types.Pointer); ok {
+				switch special(ptr.Elem()) {
+				case searchPackage + ".Actor":
+					return "schedtest.Actor." + obj.Name()
+				case searchPackage + ".Scenario":
+					return "schedtest.Scenario." + obj.Name()
 				}
 			}
+		}
+	}
+	if base.Pkg != nil {
+		switch base.Pkg.Pkg.Path() {
 		case "github.com/loov/schedtest":
 			if recv := base.Signature.Recv(); recv != nil {
 				if ptr, ok := recv.Type().(*types.Pointer); ok && isSpecial(ptr.Elem(), "github.com/loov/schedtest", "History") {

@@ -174,3 +174,23 @@ func TestLivenessBudget(t *testing.T) {
 	}()
 	f.liveness()
 }
+
+// Both public packages name the same scheduler handles. Keep these cases
+// tied to the actual Go declarations when their implementation moves.
+func TestScenarioHandleLayout(t *testing.T) {
+	pkg := globalsPackage(t, `package modeltest
+import (
+	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest/native"
+)
+type Worker = st.Actor
+func handles(st.Scenario, native.Scenario, Worker, native.Actor, native.Scheduler) {}
+`)
+	params := pkg.Func("handles").Signature.Params()
+	for i, want := range []traceKind{traceHandle, traceHandle, traceHandle, traceHandle, traceScalar} {
+		typ := params.At(i).Type()
+		if got, ok := specialKind(typ); !ok || got != want {
+			t.Errorf("%s has trace kind %v, recognized %v, want %v", typ, got, ok, want)
+		}
+	}
+}
