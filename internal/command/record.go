@@ -68,10 +68,13 @@ func (r Record) wire() wireRecord {
 // packages can run at once.
 func (r Record) Report(dir string) error {
 	file, err := os.CreateTemp(dir, "failure-*.json")
-	if err != nil {
-		return err
+	if err == nil {
+		err = errors.Join(json.NewEncoder(file).Encode(r.wire()), file.Close())
 	}
-	return errors.Join(json.NewEncoder(file).Encode(r.wire()), file.Close())
+	if err != nil {
+		return r.Lost(err)
+	}
+	return nil
 }
 
 // Reported reads the records that test binaries wrote to dir. If it cannot

@@ -66,3 +66,11 @@ func TestInvalidRecord(t *testing.T) {
 		}
 	}
 }
+
+func TestMissingReportDirectory(t *testing.T) {
+	r := Record{Scheduling: Model, Package: "lost", Test: "Test", Schedule: "[]", Cause: "boom"}
+	err := r.Report(filepath.Join(t.TempDir(), "missing"))
+	if err == nil || !strings.Contains(err.Error(), `"Cause": "boom"`) {
+		t.Errorf("missing failure record on report error: %v", err)
+	}
+}
