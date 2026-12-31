@@ -33,8 +33,12 @@ func (spec Spec[Config, Reference, Input, Output]) Minimize(c Case[Config, Input
 	if opts.Schedule != "" || opts.Checkpoint != nil || opts.Graph != nil {
 		return c, fmt.Errorf("linear: minimization requires a fresh search without a graph or replay")
 	}
-	run := func(x Case[Config, Input]) error {
-		m, err := spec.Compile(x)
+	initial, err := spec.plan(c)
+	if err != nil {
+		return c, err
+	}
+	run := func(p *Plan[Config, Input]) error {
+		m, err := spec.compile(p)
 		if err != nil {
 			return err
 		}
@@ -46,7 +50,7 @@ func (spec Spec[Config, Reference, Input, Output]) Minimize(c Case[Config, Input
 			return err
 		})
 	}
-	err := run(c)
+	err = run(initial)
 	// A cause that cannot match, such as a step limit or a model
 	// limitation, would spend the whole budget on candidates.
 	failure, ok := errors.AsType[*schedtest.Failure](err)
@@ -65,16 +69,17 @@ func (spec Spec[Config, Reference, Input, Output]) Minimize(c Case[Config, Input
 	// Identical actors and repeated shrink results yield the same case
 	// more than once. Searches are deterministic, so skip repeats instead
 	// of spending budget. The budget keeps this list short.
-	seen := []Case[Config, Input]{c}
+	seen := []*Plan[Config, Input]{initial}
 	for budget := 256; budget > 0; {
 		changed := false
 		for candidate := range shrink.smaller(c) {
-			if slices.ContainsFunc(seen, candidate.equal) {
+			p, issue := spec.plan(candidate)
+			if issue != nil || slices.ContainsFunc(seen, p.equal) {
 				continue
 			}
-			seen = append(seen, candidate)
+			seen = append(seen, p)
 			budget--
-			trial := run(candidate)
+			trial := run(p)
 			if failure.Matches(trial) {
 				c, err = candidate, trial
 				changed = true
@@ -174,12 +179,11 @@ func configElem(v reflect.Value) reflect.Value {
 	return dst
 }
 
-// equal compares values directly. Printed values are no substitute, since a
-// String or GoString method can hide a difference.
-func (c Case[Config, Input]) equal(other Case[Config, Input]) bool {
-	return sameConfig(c.Config, other.Config) && slices.EqualFunc(c.Actors, other.Actors, func(a, b Script[Input]) bool {
-		return slices.EqualFunc(a, b, slices.Equal[[]Input])
-	})
+// Compare the plan that Setup sees. Earlier calls can make two
+// differently ordered lists of choices produce the same mask.
+func (p *Plan[Config, Input]) equal(other *Plan[Config, Input]) bool {
+	return p.actors == other.actors && p.ends == other.ends && p.choices == other.choices &&
+		sameConfig(p.inputs, other.inputs) && sameConfig(p.Config, other.Config)
 }
 
 // without copies xs and removes element i without modifying the original

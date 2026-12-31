@@ -441,6 +441,38 @@ func testMinimizeRepeatedChoices(t *testing.T) {
 	if !reflect.DeepEqual(c.Actors, linear.Repeat(1, 1, 2, 1, 2)) {
 		t.Fatal("modified original choices", c)
 	}
+
+	// Earlier calls already assigned IDs 0 and 1. Removing 3 leaves
+	// {2,1}, while shrinking 3 to 1 leaves {1,2}. Both are mask 3.
+	spec.Setup = func(s *schedtest.Scenario, h *schedtest.History[int, int], p *linear.Plan[int, int]) {
+		calls, value := 0, 0
+		linear.Run(s, h, p, func(x int) int {
+			calls++
+			old := value
+			value = x
+			if calls == 3 && x == 3 {
+				return -1
+			}
+			return old
+		})
+	}
+	c.Actors = []linear.Script[int]{{{1}, {2}, {3, 2, 1}}}
+	compiles = 0
+	want, err := spec.Minimize(c, schedtest.Options{}, linear.Shrink[int, int]{})
+	if err == nil {
+		t.Fatal("missing failure")
+	}
+	trials := compiles
+	compiles = 0
+	small, err = spec.Minimize(c, schedtest.Options{}, linear.Shrink[int, int]{Input: func(x int) []int {
+		if x == 3 {
+			return []int{1}
+		}
+		return nil
+	}})
+	if err == nil || !reflect.DeepEqual(small, want) || compiles != trials {
+		t.Errorf("repeated mask: got %d searches and %+v, want %d and %+v: %v", compiles, small, trials, want, err)
+	}
 }
 
 // TestMinimizeReplayFlag runs a test that minimizes a case and then searches

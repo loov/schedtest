@@ -67,37 +67,50 @@ type Plan[Config, Input comparable] struct {
 
 // Compile prepares all input sequences and interleavings in c.
 func (spec Spec[Config, Reference, Input, Output]) Compile(c Case[Config, Input]) (schedtest.Machine[schedtest.ModelState], error) {
-	var zero schedtest.Machine[schedtest.ModelState]
-	if spec.Initial == nil || spec.Setup == nil || spec.Step == nil {
-		return zero, fmt.Errorf("linear: missing Initial, Step or Setup")
+	p, err := spec.plan(c)
+	if err != nil {
+		return schedtest.Machine[schedtest.ModelState]{}, err
 	}
-	p := Plan[Config, Input]{Config: c.Config, actors: len(c.Actors)}
+	return spec.compile(p)
+}
+
+func (spec Spec[Config, Reference, Input, Output]) compile(p *Plan[Config, Input]) (schedtest.Machine[schedtest.ModelState], error) {
+	return schedtest.CompileLinearCase(spec.Model, spec.Initial(p.Config), spec.Step, *p, spec.Setup)
+}
+
+// Number inputs in first-appearance order across all actors. Each call
+// sees a set of those numbers, independent of the order it listed them.
+func (spec Spec[Config, Reference, Input, Output]) plan(c Case[Config, Input]) (*Plan[Config, Input], error) {
+	if spec.Initial == nil || spec.Setup == nil || spec.Step == nil {
+		return nil, fmt.Errorf("linear: missing Initial, Step or Setup")
+	}
+	p := &Plan[Config, Input]{Config: c.Config, actors: len(c.Actors)}
 	if p.actors == 0 {
-		return zero, fmt.Errorf("linear: no actors")
+		return nil, fmt.Errorf("linear: no actors")
 	}
 	check := statekey.NeedsCheck(reflect.TypeFor[Input]())
 	ids := map[Input]int{}
 	n := 0
 	for i, script := range c.Actors {
 		if len(script) == 0 {
-			return zero, fmt.Errorf("linear: actor %d has no calls", i)
+			return nil, fmt.Errorf("linear: actor %d has no calls", i)
 		}
 		for j, inputs := range script {
 			if n == 64 {
-				return zero, fmt.Errorf("linear: more than 64 calls")
+				return nil, fmt.Errorf("linear: more than 64 calls")
 			}
 			if len(inputs) == 0 {
-				return zero, fmt.Errorf("linear: actor %d call %d has no inputs", i, j)
+				return nil, fmt.Errorf("linear: actor %d call %d has no inputs", i, j)
 			}
 			for _, input := range inputs {
 				if check && !statekey.Comparable(input) {
-					return zero, fmt.Errorf("linear: actor %d call %d input must be comparable", i, j)
+					return nil, fmt.Errorf("linear: actor %d call %d input must be comparable", i, j)
 				}
 				id, ok := ids[input]
 				if !ok {
 					id = len(ids)
 					if id == 64 {
-						return zero, fmt.Errorf("linear: more than 64 distinct inputs")
+						return nil, fmt.Errorf("linear: more than 64 distinct inputs")
 					}
 					p.inputs[id] = input
 					ids[input] = id
@@ -108,7 +121,7 @@ func (spec Spec[Config, Reference, Input, Output]) Compile(c Case[Config, Input]
 		}
 		p.ends[i] = n
 	}
-	return schedtest.CompileLinearCase(spec.Model, spec.Initial(c.Config), spec.Step, p, spec.Setup)
+	return p, nil
 }
 
 // Check runs the compiled case as a Go test.
