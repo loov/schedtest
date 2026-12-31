@@ -148,7 +148,7 @@ the same steps checks only the machine's assertions.
 To replay a compiled scenario, keep the original `Check` call inside
 [Run](compiled.md) and pass the replay flag to that
 test. For an independent search over real goroutines, use
-`schedtest.Test(t, setup, opts)`. Its explicit steps can differ from
+`native.Check(t, setup, opts)`. Its explicit steps can differ from
 the model's scheduling points.
 
 See [native comparison](#native-comparison) for the limits of
@@ -289,7 +289,7 @@ of calls can differ. See
 - `failure.WriteScenario(w, "race", "TestRestoreSavedScenario", "Restore", cfg)`
   writes a test for a package-level scenario such as
   [Restore](../examples/race/race_sched_test.go). It embeds the reduced schedule.
-  For a native failure it calls `schedtest.Test` and ignores `cfg`.
+  For a native failure it calls `native.Check` and ignores `cfg`.
   Otherwise it declares the model settings with `RunWithVariants`. For a script
   failure it writes the
   named commands, including `Expect` and `Until`. Use this method for
@@ -310,7 +310,7 @@ of calls can differ. See
   error. Searches called synchronously by `run` ignore `-schedtest.replay`,
   which holds a schedule for one input. The minimizer keeps a candidate
   when `failure.Matches(err)` returns true.
-  [Matches](../report.go) accepts another deadlock or the same violation,
+  [Matches](../internal/search/report.go) accepts another deadlock or the same violation,
   fault, lost wakeup or progress failure. It ignores details such as a
   linearizability history. A panic must match in type, origin and full
   text. A placeholder never matches. If formatting a zero-sized value
@@ -370,7 +370,7 @@ run can produce a valid profile with no samples.
 
 Profile one package at a time. The runner prints search counts and a CPU
 summary. For a native test, pass `Options{Profile: &profile}` with a
-fresh `schedtest.Profile` to count setups, replayed steps, checks,
+fresh `native.Profile` to count setups, replayed steps, checks,
 snapshots and bytes in the outer snapshot.
 
 ## Native comparison

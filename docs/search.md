@@ -24,6 +24,46 @@ scratch. It repeats earlier steps to reach the next choice, so its
 step count can be higher. See [how the runners fit together](architecture.md)
 for a comparison.
 
+## Write a state machine
+
+Use `machine.Machine` when you can describe the entire state as a
+comparable Go value. In this example two actors each take one turn.
+The search tries both orders and merges the identical final states.
+
+```go
+package turns
+
+import (
+	"testing"
+
+	"github.com/loov/schedtest/machine"
+)
+
+func TestTurns(t *testing.T) {
+	type State [2]bool
+	m := machine.Machine[State]{
+		Actors: 2,
+		Offer: func(done State, actor int) (string, int) {
+			if done[actor] {
+				return "", 0
+			}
+			return "take turn", 1
+		},
+		Resume: func(done State, choice machine.Choice) State {
+			done[choice.Actor] = true
+			return done
+		},
+	}
+	m.Search(t, machine.Options{})
+}
+```
+
+`Offer` returns the step label and number of choices. Zero disables
+the actor. `Resume` receives the chosen actor and variant and returns
+the next state. Both functions must depend only on their arguments.
+Use `Check` to validate each transition's result or `Terminal` to
+inspect a state where no actor can run.
+
 ## Check scenario coverage
 
 Use `Product` to enumerate inputs, then discard invalid combinations.

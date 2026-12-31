@@ -1,7 +1,8 @@
 # Test real goroutines on the native runner
 
-Use `schedtest.Test` to run each actor in a real goroutine. You mark
-where control can pass to another actor. This also works for calls
+Use `native.Check` to run each actor in a real goroutine. You mark
+where control can pass to another actor with `Step` or `Choose`.
+This also works for calls
 outside the [compiled model](model.md#scope).
 
 ## Mark the steps
@@ -19,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/native"
 )
 
 type Flight struct {
@@ -42,7 +44,7 @@ func (f *Flight) Book() {
 }
 
 func TestLastSeat(t *testing.T) {
-	schedtest.Test(t, func(s *schedtest.Scenario) {
+	native.Check(t, func(s *schedtest.Scenario) {
 		f := &Flight{seats: 1}
 		s.Group("customer", 2, func(a *schedtest.Actor) {
 			if !f.Available() {
@@ -60,7 +62,7 @@ The test fails when both customers see a free seat before either books
 it. The failure shows the two checks followed by the two bookings.
 
 ```text
-invariant failed at flight_test.go:40
+invariant failed at flight_test.go:41
 steps: 0:customer[0]/0, 1:customer[1]/0, 1:book/0, 0:book/0
 ```
 
@@ -102,8 +104,8 @@ disables automatic `GOMAXPROCS` updates for the rest of the process.
 
 ## Blocking calls
 
-Use [`schedtest.Search(t, setup, opts)`](../example_test.go) for direct control over each run.
-Register actors and set callbacks in `func(r *schedtest.Scheduler)`. A Scenario
+Use [`native.Search(t, setup, opts)`](../example_test.go) for direct control over each run.
+Register actors and set callbacks in `func(r *native.Scheduler)`. A Scenario
 exits cancelled actors at their scheduling points and runs their defers.
 With `r.Go`, return when `Step` returns false or `Choose` returns `-1`.
 
@@ -124,7 +126,7 @@ wakeups, supply `r.State` and use `r.Nudge` to broadcast to native waiters.
 If the broadcast changes the state or makes an actor ready, a waiter
 could have made progress earlier.
 
-Use `r.State = schedtest.Locked(&q.mu, encode)` when the snapshot reads
+Use `r.State = native.Locked(&q.mu, encode)` when the snapshot reads
 fields protected by `q.mu`. If waiters rewrite scratch space while
 checking a predicate, set `r.WakeState` to an encoder that skips it.
 Only the wakeup check uses this encoder. Pruning still uses `r.State` and
@@ -139,7 +141,7 @@ and any history your checks read. The scheduler already tracks offered
 steps, completion, registered frames and controlled synchronization.
 
 ```go
-r.State = func(s *schedtest.State) {
+r.State = func(s *native.State) {
 	s.Add("queue", q, "mu", "opts.Notify")
 	s.Add("received", received)
 }
@@ -157,9 +159,9 @@ On a small terminating example, use `Options{Audit: true}` to disable
 pruning and compare choices and successors whenever two encodings match.
 Audit also recomputes cached fragments to catch missed invalidations.
 
-To cache a rarely changed part, declare `var part schedtest.Fragment` in
+To cache a rarely changed part, declare `var part native.Fragment` in
 setup. In the state callback, call
-`part.Append(s, func(s *schedtest.State) { s.Add("queue", q, "mu") })` for
+`part.Append(s, func(s *native.State) { s.Add("queue", q, "mu") })` for
 `q *Queue`. Call `part.Invalidate()` on every write.
 
 ## Include pending arguments in the snapshot
@@ -177,6 +179,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/native"
 )
 
 type Queue struct {
@@ -191,15 +194,15 @@ func (q *Queue) Add(n int) {
 }
 
 func add(a *schedtest.Actor, q *Queue, n int) {
-	defer a.Enter("Queue.Add", func(s *schedtest.State) { s.Int(n) })()
+	defer a.Enter("Queue.Add", func(s *native.State) { s.Int(n) })()
 	q.Add(n)
 }
 
 func TestAdd(t *testing.T) {
 	var seen [2]bool
-	schedtest.Search(t, func(r *schedtest.Scheduler) {
+	native.Search(t, func(r *native.Scheduler) {
 		var q Queue
-		r.State = schedtest.Locked(&q.mu, func(s *schedtest.State) {
+		r.State = native.Locked(&q.mu, func(s *native.State) {
 			s.Add("queue", &q, "mu")
 		})
 		r.Go(func(a *schedtest.Actor) {

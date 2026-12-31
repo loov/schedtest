@@ -189,7 +189,7 @@ On failure, the replay shows call sites, named live scalar locals,
 blocked calls and changes to setup fields. Objects allocated later can move in
 memory, so the report omits them from the field list.
 Use [replay](replay.md) to reproduce a failure. For programmatic
-searches, `schedtest.Compile(setup)` returns a `schedtest.Machine[schedtest.ModelState]`.
+searches, `schedtest.Compile(setup)` returns a `schedtest.Compiled` value.
 Its state IDs are local to that machine.
 
 ## Try an operation without changing the state

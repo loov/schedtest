@@ -173,6 +173,7 @@ Ordinary loads and stores between them run together. Also run
 | Test a method with several inputs | [CheckCase](docs/first-test.md#vary-the-input) |
 | Reuse a compiled scenario | [Compile and RunBenchmark](docs/compiled.md) |
 | Change the source for one scenario | [RunWithVariants](docs/compiled.md#declaring-source-variants) |
-| Schedule real goroutines | [Native tests](docs/goroutines.md) |
+| Schedule real goroutines | [`native.Check`](docs/goroutines.md) |
+| Write the state transitions directly | [`machine.Machine`](docs/search.md#write-a-state-machine) |
 | Check results of overlapping calls | [Linearizability](docs/linear.md) |
 | Reduce search time | [Search options](docs/search.md) |

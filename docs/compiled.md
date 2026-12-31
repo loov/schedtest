@@ -51,7 +51,7 @@ func TestCounter(t *testing.T) {
 For a single search, use `st.Check(t, setup, st.Options{})` inside
 the callback. For an unsupported setup, `Check` fails the test and
 `Compile` returns an error. Both require a compiled test binary.
-Native tests using [Test](goroutines.md) run directly in Go.
+Native tests using [native.Check](goroutines.md) run directly in Go.
 
 ## Which code runs twice?
 

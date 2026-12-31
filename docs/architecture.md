@@ -3,9 +3,15 @@
 ## Choosing an entry point
 
 [Run](compiled.md) and `RunBenchmark` build a child binary for
-compiled scenarios. [Test](goroutines.md) schedules real goroutines at
+compiled scenarios. [native.Check](goroutines.md) schedules real goroutines at
 explicit steps. To compare the two, call `Both` inside `Run`. It runs
 separate `native` and `model` subtests.
+
+For [handwritten machines](search.md#write-a-state-machine), import
+[`machine`](../machine/) and supply the transitions directly. All three
+entry points use [internal/search](../internal/search/) for budgets,
+replay and failure reports. Native and handwritten tests run with
+ordinary `go test` and need no compiled child.
 
 ## Execution
 
@@ -37,10 +43,10 @@ to the package's `TestMain`.
 | Native Go | A fresh run that replays the prefix |
 
 Both compiled layouts feed the same search.
-[Machine.Explore](../machine.go) checks the [options](../options.go)
-and starts a [traversal](../traversal.go). If a reduction skips a
+[Machine.Explore](../internal/search/machine.go) checks the [options](../internal/search/options.go)
+and starts a [traversal](../internal/search/traversal.go). If a reduction skips a
 coverage goal or merges states that differ, the search can retry
-before [replaying a failure](../machine_failure.go).
+before [replaying a failure](../internal/search/machine_failure.go).
 
 The [compiler](../internal/compiler/compile.go) emits Go for each step. An
 actor saves its program counter and the values it needs after the
@@ -55,7 +61,7 @@ or exits. [Frame unwinding](../model_unwind.go) runs deferred
 calls and handles recovery. A typed machine can also use managed frames
 for detailed replay and reduction checks.
 
-The [native search](../search.go) explores schedules over real Go
+The [native search](../internal/search/search.go) explores schedules over real Go
 code. Native and compiled steps can differ. Compare outcomes when
 the two runners have different scheduling points. Compare state and
 step counts only when both explore the same choices.
@@ -120,7 +126,7 @@ own budget and shared accesses. The [frame tests](../internal/compilertest/bound
 cover recursive calls, parked closures and shared slices.
 
 [Manual stepping](../boundary_child.go) and edited callbacks need
-stable IDs for typed snapshots. The machine keeps its [ID table](../boundary_ids.go)
+stable IDs for typed snapshots. The machine keeps its [ID table](../internal/search/boundary_ids.go)
 as long as callers can reuse those IDs. A normal typed search has a
 separate [visited set](../internal/search/visited/) that it can release
 when the search ends. Declare interchangeable groups before editing
@@ -280,7 +286,7 @@ changes only the nodes from the element to the root.
 
 The [access analysis](../internal/compiler/access.go) assigns a bit to
 each shared part that a step can change. When each worker owns one
-element of a column, the [journal](../compact.go) can save that element
+element of a column, the [journal](../internal/search/compact.go) can save that element
 and its owner's frame under one ID. If a peer can access the element,
 the journal tracks it separately.
 
@@ -392,7 +398,7 @@ Set `ModelConfig.Mode` to `ModelReference` to keep a full copy at
 each schedule prefix. `ModelCompare` checks an optimized step against
 that copy at every prefix. What it checks depends on the layout.
 
-* [Typed snapshots](../boundary_compare.go) compare the whole value
+* [Typed snapshots](../internal/search/boundary_compare.go) compare the whole value
   returned by `Resume` with the result of a tracked mutation. The test
   audits the journal, rolls the mutation back and checks that the
   original state returns. It also compares actor offers, clock delays,

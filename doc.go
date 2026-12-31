@@ -27,7 +27,7 @@
 // [Compile] inside the callback to explore one machine several times.
 // For benchmarks, put setup and the measured loop inside [RunBenchmark].
 //
-// Use [CheckCases] to try a table of inputs. Use [Test] to run real goroutines
+// Use [CheckCases] to try a table of inputs. Use native.Check to run real goroutines
 // and mark scheduling points with [Actor.Step] and [Actor.Choose].
 // Go decides the order of goroutines that wake together inside a step.
 //

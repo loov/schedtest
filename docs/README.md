@@ -16,7 +16,8 @@
 | Change modeled source or initialization | [RunWithVariants](compiled.md#declaring-source-variants) |
 | Try a table of inputs | [CheckCase](first-test.md#vary-the-input) |
 | Check whether a Go operation is supported | [Supported Go subset](model.md#scope) |
-| Use real goroutines and place the steps myself | [Native runner](goroutines.md) |
+| Use real goroutines and place the steps myself | [`native.Check`](goroutines.md) |
+| Write the state transitions directly | [`machine.Machine`](search.md#write-a-state-machine) |
 | Check results against a sequential specification | [Linearizability](linear.md) |
 | State preconditions and postconditions next to the code | [Contracts](contracts.md) |
 | Save, shorten or inspect a failure | [Replay and diagnostics](replay.md#save-a-failing-run) |
