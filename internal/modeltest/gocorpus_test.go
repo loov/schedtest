@@ -268,6 +268,41 @@ func corpusSkip(t *testing.T, dir string, test corpusTest) (string, string) {
 	return outcome, strings.ReplaceAll(diagnostic, dir, "gocorpus")
 }
 
+func recordCorpusResult(results map[corpusTest]string, key corpusTest, action string) error {
+	if key.name == "" || action != "pass" && action != "skip" {
+		return nil
+	}
+	if strings.Contains(key.name, "/") {
+		// A parent can pass even if all its subtests skipped. Only
+		// top-level compiled tests can carry a model skip record.
+		if action == "skip" {
+			return fmt.Errorf("skipped corpus subtest %s/%s", key.pkg, key.name)
+		}
+		return nil
+	}
+	if _, dup := results[key]; dup {
+		return fmt.Errorf("duplicate corpus result for %s/%s", key.pkg, key.name)
+	}
+	results[key] = action
+	return nil
+}
+
+func TestCorpusSubtestResults(t *testing.T) {
+	for _, name := range []string{"TestParent/child", "TestParent/group/child"} {
+		results := map[corpusTest]string{}
+		child := corpusTest{"p", name}
+		if err := recordCorpusResult(results, child, "pass"); err != nil || len(results) != 0 {
+			t.Fatal(results, err)
+		}
+		if err := recordCorpusResult(results, child, "skip"); err == nil {
+			t.Errorf("accepted skipped %s", name)
+		}
+		if err := recordCorpusResult(results, corpusTest{"p", "TestParent"}, "pass"); err != nil || len(results) != 1 {
+			t.Fatal(results, err)
+		}
+	}
+}
+
 func runGoCorpus(t *testing.T, dir, pattern string, total int, allowSkip bool, guard string) map[corpusTest]string {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-run", pattern, "-mod=mod", "-vet=off", "-count=1", "-timeout=5m", "./...")
@@ -294,20 +329,15 @@ func runGoCorpus(t *testing.T, dir, pattern string, total int, allowSkip bool, g
 		if event.Output != "" {
 			t.Logf("%s: %s", event.Package, strings.TrimSpace(event.Output))
 		}
-		if event.Test != "" && !strings.Contains(event.Test, "/") {
-			key := corpusTest{event.Package, event.Test}
-			if event.Action == "pass" || event.Action == "skip" {
-				if _, dup := results[key]; dup {
-					t.Fatalf("duplicate corpus result for %s/%s", key.pkg, key.name)
-				}
-				results[key] = event.Action
-			}
-			switch event.Action {
-			case "pass":
-				passed++
-			case "skip":
-				skipped++
-			}
+		if err := recordCorpusResult(results, corpusTest{event.Package, event.Test}, event.Action); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, action := range results {
+		if action == "pass" {
+			passed++
+		} else {
+			skipped++
 		}
 	}
 	t.Logf("%s: %d programs, %d passed, %d skipped, %d failed or inconclusive", label, total, passed, skipped, total-passed-skipped)
