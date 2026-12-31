@@ -207,8 +207,16 @@ func TestMutexOwnerKey(t *testing.T) {
 	r := Scheduler{State: func(*State) {}}
 	mu := r.NewMutex("lock")
 	a, b := r.Go(func(*Actor) {}), r.Go(func(*Actor) {})
-	mu.locked, mu.owner = true, a
+	b.offer = offer{lock: mu, variants: 1}
+	if mu.Snapshot().Ready() != 1 || !b.Ready() {
+		t.Fatal("fresh lock blocks contender")
+	}
+	unlocked := r.hash()
+	mu.owner = a
 	first := r.hash()
+	if mu.Snapshot().Ready() != 0 || b.Ready() || first == unlocked {
+		t.Fatal("owner missing from lock state")
+	}
 	mu.owner = b
 	if r.hash() == first {
 		t.Fatal("merged different mutex owners")

@@ -117,7 +117,7 @@ func (w *Waiters) Swap(i, j int) {
 }
 
 // Snapshot returns the current lock state from a scheduler callback.
-func (m *Mutex) Snapshot() LockState { return LockState(m.locked) }
+func (m *Mutex) Snapshot() LockState { return LockState(m.owner != nil) }
 
 // Snapshot returns the current waiters in a run of at most 64 actors.
 func (c *Cond) Snapshot() Waiters {

@@ -5,11 +5,10 @@ package schedtest
 // A blocked acquisition uses the actor's gate, so synctest can settle
 // even when another actor parks while holding this lock.
 type Mutex struct {
-	run    *Scheduler
-	id     int
-	label  string
-	locked bool
-	owner  *Actor
+	run   *Scheduler
+	id    int
+	label string
+	owner *Actor
 	// A deferred unlock can span Cond.Wait or an explicit Unlock and
 	// Lock. Only an actor that has held this mutex can owe such a call.
 	acquired []bool
@@ -42,7 +41,6 @@ func (m *Mutex) acquire(a *Actor, c *Cond, label string, site uintptr) {
 		m.acquired = make([]bool, len(m.run.actors))
 	}
 	m.acquired[a.id] = true
-	m.locked = true
 	m.owner = a
 }
 
@@ -53,10 +51,9 @@ func (m *Mutex) Unlock() {
 		m.run.teardown.Lock()
 		defer m.run.teardown.Unlock()
 	}
-	if !m.locked {
+	if m.owner == nil {
 		panic("sync: unlock of unlocked mutex")
 	}
-	m.locked = false
 	m.owner = nil
 }
 
@@ -144,7 +141,7 @@ func (c *Cond) Broadcast() {
 		c.mu.run.teardown.Lock()
 		defer c.mu.run.teardown.Unlock()
 	}
-	if !c.mu.locked {
+	if c.mu.owner == nil {
 		panic(misuse("schedtest: Broadcast requires its mutex"))
 	}
 	clear(c.waiting)

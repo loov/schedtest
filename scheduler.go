@@ -128,7 +128,7 @@ func (a *Actor) Ready() bool {
 	if a.timer != nil {
 		return !a.timer.stopped.Load() && a.timer.remaining() == 0
 	}
-	return a.variants > 0 && (a.lock == nil || !a.lock.locked) && (a.cond == nil || !a.cond.waiting[a.id])
+	return a.variants > 0 && (a.lock == nil || a.lock.owner == nil) && (a.cond == nil || !a.cond.waiting[a.id])
 }
 
 // Step waits for permission to perform one operation. Return from the actor
@@ -471,14 +471,14 @@ func (r *Scheduler) stop() {
 			continue
 		}
 		synctest.Wait()
-		owner, locked := m.owner, m.locked
-		m.owner, m.locked = a, true
+		owner := m.owner
+		m.owner = a
 		close(a.gate)
 		synctest.Wait()
-		if m.locked && a.published.Load() != 2 && r.failure == nil {
+		if m.owner != nil && a.published.Load() != 2 && r.failure == nil {
 			r.failure = Limitation(fmt.Sprintf("actor %d blocked while unwinding a cancelled lock", a.id))
 		}
-		m.owner, m.locked = owner, locked
+		m.owner = owner
 		a.gate = nil
 	}
 	for _, a := range r.actors {
