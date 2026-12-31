@@ -129,6 +129,10 @@ func TestPlanReplayBlocked(t *testing.T) {
 func TestPlanReplayRefuses(t *testing.T) {
 	yes := func([2]int) bool { return true }
 	p := writersPlan()
+	p.Responses = []Response[[2]int]{}
+	if _, err := p.replay(t, Options{}); err != nil {
+		t.Errorf("empty Responses: %v", err)
+	}
 	p.Responses = []Response[[2]int]{{Name: "r", When: yes, Then: yes}}
 	if _, err := p.replay(t, Options{}); err == nil {
 		t.Error("skipped Responses")

@@ -8,7 +8,14 @@ import (
 func CheckPlan[S comparable](machine *Machine[S]) error {
 	m := reflect.ValueOf(machine).Elem()
 	for _, row := range MachineHooks {
-		if row.Use&notInPlan != 0 && !m.FieldByName(row.Name).IsZero() {
+		if row.Use&notInPlan == 0 {
+			continue
+		}
+		hook := m.FieldByName(row.Name)
+		if hook.Kind() == reflect.Slice && hook.Len() == 0 {
+			continue // an empty list adds no checks
+		}
+		if !hook.IsZero() {
 			return fmt.Errorf("schedtest: replay with goroutines cannot check %s", row.Name)
 		}
 	}
