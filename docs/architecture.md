@@ -292,10 +292,15 @@ the journal tracks it separately.
 
 ## Checks for changes
 
-Run `go test -timeout 1h ./...` for the differential seeds and small
-exhaustive comparisons. [Compiler tests](../internal/compilertest/)
-compare typed snapshots with managed frames. After changing shared
-state, also run `CGO_ENABLED=1 go test -race -timeout 2h . ./internal/search ./internal/modeltest`.
+Run `make ci` for the build, vet, a small set of tests and a consumer
+test of the module zip. The zip check uses committed files from `HEAD`.
+The GitHub workflow runs only these checks and only on manual dispatch.
+
+Run `make test` for the full suite, including differential seeds and
+small exhaustive comparisons. [Compiler tests](../internal/compilertest/)
+compare typed snapshots with managed frames. After changing shared state,
+also run `make race` and `make crosscheck`. Run `make full` locally for
+all four checks.
 
 ### Fuzz targets
 
