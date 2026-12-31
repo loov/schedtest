@@ -359,6 +359,14 @@ func (o *orderer) instructions() {
 // AfterPredecessors lists the blocks of fn so that, apart from back edges,
 // each one comes after the blocks that lead to it.
 func AfterPredecessors(fn *ssa.Function) []*ssa.BasicBlock {
+	order := Postorder(fn, true)
+	slices.Reverse(order)
+	return order
+}
+
+// Postorder visits the entry graph after the optional recovery graph.
+// Recovery blocks can read operands but do not register defers.
+func Postorder(fn *ssa.Function, includeRecovery bool) []*ssa.BasicBlock {
 	seen := make([]bool, len(fn.Blocks))
 	order := make([]*ssa.BasicBlock, 0, len(fn.Blocks))
 	var visit func(*ssa.BasicBlock)
@@ -372,11 +380,10 @@ func AfterPredecessors(fn *ssa.Function) []*ssa.BasicBlock {
 		}
 		order = append(order, b)
 	}
-	if fn.Recover != nil {
+	if includeRecovery && fn.Recover != nil {
 		visit(fn.Recover)
 	}
 	visit(fn.Blocks[0])
-	slices.Reverse(order)
 	return order
 }
 

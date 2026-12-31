@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/loov/schedtest/internal/compiler/flow"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -22,7 +23,7 @@ func (c *compiler) planDefers(fn *ssa.Function) error {
 	if fn.Recover == nil {
 		return nil
 	}
-	for _, b := range postorder(fn) {
+	for _, b := range flow.Postorder(fn, false) {
 		for _, ins := range slices.Backward(c.code(b)) {
 			d, ok := ins.(*ssa.Defer)
 			if !ok {
@@ -55,24 +56,6 @@ func (c *compiler) planDefers(fn *ssa.Function) error {
 		}
 	}
 	return nil
-}
-
-func postorder(fn *ssa.Function) []*ssa.BasicBlock {
-	seen := make([]bool, len(fn.Blocks))
-	order := make([]*ssa.BasicBlock, 0, len(fn.Blocks))
-	var visit func(*ssa.BasicBlock)
-	visit = func(b *ssa.BasicBlock) {
-		if seen[b.Index] {
-			return
-		}
-		seen[b.Index] = true
-		for _, next := range b.Succs {
-			visit(next)
-		}
-		order = append(order, b)
-	}
-	visit(fn.Blocks[0])
-	return order
 }
 
 func (c *compiler) deferOffer(d *ssa.Defer, label string) {
