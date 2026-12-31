@@ -2,6 +2,7 @@ package modeltest
 
 import (
 	"bytes"
+	"cmp"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -206,6 +207,9 @@ func (r *corpusReports) save(path, suite string, rows []corpusRow) error {
 	if r.suites == nil {
 		r.suites = make(map[string][]corpusRow)
 	}
+	slices.SortFunc(rows, func(a, b corpusRow) int {
+		return cmp.Or(strings.Compare(a.Package, b.Package), strings.Compare(a.Declaration, b.Declaration))
+	})
 	r.suites[suite] = rows
 	var all []corpusRow
 	for _, name := range slices.Sorted(maps.Keys(r.suites)) {
@@ -221,17 +225,31 @@ func (r *corpusReports) save(path, suite string, rows []corpusRow) error {
 func TestCorpusReports(t *testing.T) {
 	var r corpusReports
 	path := filepath.Join(t.TempDir(), "results.json")
-	for _, suite := range []string{"stdlib", "go", "stdlib"} {
-		if err := r.save(path, suite, []corpusRow{{Package: suite}}); err != nil {
-			t.Fatal(err)
-		}
+	if err := r.save(path, "stdlib", []corpusRow{{Package: "old"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.save(path, "go", []corpusRow{{Package: "types"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.save(path, "stdlib", []corpusRow{
+		{Package: "sort", Declaration: "TestA"},
+		{Package: "cmp", Declaration: "TestZ"},
+		{Package: "cmp", Declaration: "TestA"},
+	}); err != nil {
+		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	want := []corpusRow{
+		{Package: "types"},
+		{Package: "cmp", Declaration: "TestA"},
+		{Package: "cmp", Declaration: "TestZ"},
+		{Package: "sort", Declaration: "TestA"},
+	}
 	var rows []corpusRow
-	if err := json.Unmarshal(data, &rows); err != nil || len(rows) != 2 || rows[0].Package != "go" || rows[1].Package != "stdlib" {
+	if err := json.Unmarshal(data, &rows); err != nil || !slices.Equal(rows, want) {
 		t.Fatalf("combined report %s: %v", data, err)
 	}
 }
