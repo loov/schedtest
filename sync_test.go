@@ -138,14 +138,15 @@ func TestSignalSite(t *testing.T) {
 }
 
 // TestSyncMisuse checks that misuse of controlled primitives fails the path
-// with a clear message. Only an unlock of an unlocked mutex, which sync
-// also rejects, matches as a failure of the code under test.
+// with a clear message. Unlock and Wait without the lock also fail in
+// package sync, so they count as failures of the program under test.
 func TestSyncMisuse(t *testing.T) {
 	for _, tc := range []struct {
-		want  string
-		setup func(r *schedtest.Scheduler)
+		want    string
+		matches bool
+		setup   func(r *schedtest.Scheduler)
 	}{
-		{"Signal requires its mutex", func(r *schedtest.Scheduler) {
+		{"Signal requires its mutex", false, func(r *schedtest.Scheduler) {
 			// The waiter holds the lock. The other actor signals without it.
 			mu := r.NewMutex("m")
 			c := mu.NewCond("c")
@@ -163,7 +164,11 @@ func TestSyncMisuse(t *testing.T) {
 				}
 			})
 		}},
-		{"sync: unlock of unlocked mutex", func(r *schedtest.Scheduler) {
+		{"Wait requires its mutex", true, func(r *schedtest.Scheduler) {
+			c := r.NewMutex("m").NewCond("c")
+			r.Go(func(a *schedtest.Actor) { c.Wait(a) })
+		}},
+		{"sync: unlock of unlocked mutex", true, func(r *schedtest.Scheduler) {
 			// A pruned path ends with the first actor holding the lock.
 			// Its teardown unlocks twice.
 			mu := r.NewMutex("m")
@@ -183,14 +188,14 @@ func TestSyncMisuse(t *testing.T) {
 			r.Go(func(a *schedtest.Actor) { a.Step("other") })
 			r.State = func(*schedtest.State) {}
 		}},
-		{"during setup", func(r *schedtest.Scheduler) {
+		{"during setup", false, func(r *schedtest.Scheduler) {
 			r.Go(func(a *schedtest.Actor) {
 				if a.Step("spawn") {
 					r.Go(func(a *schedtest.Actor) {})
 				}
 			})
 		}},
-		{"during setup", func(r *schedtest.Scheduler) {
+		{"during setup", false, func(r *schedtest.Scheduler) {
 			r.Go(func(a *schedtest.Actor) {
 				if a.Step("mutex") {
 					r.NewMutex("late")
@@ -204,8 +209,8 @@ func TestSyncMisuse(t *testing.T) {
 				t.Fatalf("got %v, want %q", err, tc.want)
 			}
 			f, ok := errors.AsType[*schedtest.Failure](err)
-			if want := tc.want == "sync: unlock of unlocked mutex"; !ok || f.Matches(err) != want {
-				t.Errorf("Matches = %v, want %v", !want, want)
+			if !ok || f.Matches(err) != tc.matches {
+				t.Errorf("want Matches = %v for %v", tc.matches, err)
 			}
 		})
 	}
