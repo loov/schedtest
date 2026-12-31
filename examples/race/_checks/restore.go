@@ -6,13 +6,14 @@ import (
 	"testing"
 
 	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest/native"
 )
 
 func checkCompiled(t *testing.T) {
 	m := machineSSA()
-	_, nativeErr := st.Explore(t, Restore, st.Options{Exhaustive: true})
-	var native *st.Failure
-	if !errors.As(nativeErr, &native) || st.Schedule(native.Path) != "1,0" {
+	_, nativeErr := native.Explore(t, Restore, st.Options{Exhaustive: true})
+	var original *st.Failure
+	if !errors.As(nativeErr, &original) || st.Schedule(original.Path) != "1,0" {
 		t.Fatal(nativeErr)
 	}
 	for i, want := range []string{"restore", "handler"} {
