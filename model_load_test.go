@@ -6,7 +6,9 @@ import (
 	"go/token"
 	"go/types"
 	"io"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -131,6 +133,47 @@ func TestExportReader(t *testing.T) {
 	for data, want := range map[string]string{"": "empty", "!<arch>\nbroken": "", "future format": "unexpected"} {
 		if _, err := read([]byte(data)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v", data, err)
+		}
+	}
+}
+
+// Export data and source must share one type for a driver and a local
+// package even when the import through another module comes first.
+func TestSourceDependencyIdentity(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "-mod=mod")
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"go.mod":         "module app\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nrequire dep v0.0.0\nreplace github.com/loov/schedtest => " + strconv.Quote(root) + "\nreplace dep => ./dep\n",
+		"dep/go.mod":     "module dep\n\ngo 1.26.0\n",
+		"dep/dep.go":     "package dep\nimport \"app/local\"\nimport \"github.com/loov/schedtest/transport\"\nfunc Accept(*transport.Conn, local.Value) {}",
+		"local/value.go": "package local\ntype Value int",
+		"app.go":         "package app",
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	meta, err := gosource.List(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "app.go")
+	for _, imports := range []string{
+		`"dep"; "app/local"; "github.com/loov/schedtest/transport"`,
+		`"github.com/loov/schedtest/transport"; "app/local"; "dep"`,
+	} {
+		source := "package app\nimport (" + imports + ")\nfunc use(c *transport.Conn, x local.Value) { dep.Accept(c, x) }"
+		if _, err := loadOverlay(meta, []string{file}, map[string][]byte{file: []byte(source)}); err != nil {
+			t.Error(err)
 		}
 	}
 }

@@ -284,41 +284,19 @@ func (l *loader) Import(path string) (*types.Package, error) {
 	if pkg := l.local[path]; pkg != nil {
 		return pkg.Pkg, nil
 	}
-	if sourceLibrary[path] {
-		l.sourceFirst(path)
-		// The importer's go list call covered this dependency, so this does
-		// not start another one.
-		meta, err := l.build.Resolve(l.dir, path)
-		if err != nil {
-			return nil, err
-		}
-		var paths []string
-		for _, file := range meta.GoFiles {
-			paths = append(paths, filepath.Join(meta.Dir, file))
-		}
-		pkg, err := l.check(path, paths, meta.Module)
-		if err != nil {
-			return nil, err
-		}
-		l.local[path] = pkg
-		l.imports[path] = pkg.Pkg
-		return pkg.Pkg, nil
-	}
 	// Scenario helpers run inside the model even across module boundaries.
 	// Export data has no comments, so a package with contracts needs its
 	// source, whatever its module.
 	directive, checked := l.contracts[path]
-	driver := path == "github.com/loov/schedtest/linear" || path == "github.com/loov/schedtest/transport"
+	source := sourceLibrary[path] || path == "github.com/loov/schedtest/linear" || path == "github.com/loov/schedtest/transport"
 	local := l.module != "" && (path == l.module || strings.HasPrefix(path, l.module+"/"))
-	if driver || checked || local && path != "github.com/loov/schedtest" {
+	if source || checked || local && path != "github.com/loov/schedtest" {
 		meta, err := l.build.Resolve(l.dir, path)
 		if err != nil {
 			return nil, err
 		}
-		if driver || checked || meta.Module != nil && meta.Module.Path == l.module {
-			if checked {
-				l.sourceFirst(path)
-			}
+		if source || checked || meta.Module != nil && meta.Module.Path == l.module {
+			l.sourceFirst(path)
 			if len(meta.CgoFiles) > 0 || len(meta.GoFiles) == 0 {
 				if checked {
 					return nil, fmt.Errorf("%s: model: cannot check the contracts of %s, which uses cgo", directive, path)
@@ -340,9 +318,7 @@ func (l *loader) Import(path string) (*types.Package, error) {
 				return nil, err
 			}
 			l.local[path] = pkg
-			if checked {
-				l.imports[path] = pkg.Pkg
-			}
+			l.imports[path] = pkg.Pkg
 			return pkg.Pkg, nil
 		}
 	}
