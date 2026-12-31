@@ -399,5 +399,8 @@ still be reused if its build inputs match.
   on `go test` measure the parent. Use [schedtest profile](replay.md#profile-a-search)
   to include CPU samples from the child. `CompiledTestMain` forwards
   the test arguments to its single child and builds it with the
-  requested [coverage mode](../boundary_fuzz_test.go). In both cases,
-  attach a debugger to the child to step through the scenario.
+  requested [coverage mode](../boundary_fuzz_test.go). Use `-cover` or
+  `-coverprofile` for the tested package. `CompiledTestMain` does not
+  support `-coverpkg` because Go omits the package selection from the
+  test arguments. In both cases, attach a debugger to the child to step
+  through the scenario.

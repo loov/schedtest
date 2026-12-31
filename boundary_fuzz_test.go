@@ -48,10 +48,14 @@ func FuzzInput(f *testing.F){ f.Add("x");f.Fuzz(func(t *testing.T,s string){ if 
 
 func TestChildCoverage(t *testing.T) {
 	dir := docModule(t)
+	if err := os.Mkdir(filepath.Join(dir, "dep"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("SCHEDTEST_SSA_CACHE", t.TempDir())
 	for name, src := range map[string]string{
 		"host_test.go": packageHost,
-		"value.go":     "package example\nfunc Value() int {return 1}\n",
+		"dep/count.go": "package dep\nfunc Count() int { return 1 }\n",
+		"value.go":     "package example\nimport \"doccheck/dep\"\nfunc Value() int {return dep.Count()}\n",
 		"value_test.go": `package example
 import "testing"
 func TestValue(t *testing.T){ if Value()!=1 { t.Fatal("wrong value") } }
@@ -80,6 +84,15 @@ func TestValue(t *testing.T){ if Value()!=1 { t.Fatal("wrong value") } }
 			if err != nil || !strings.HasPrefix(string(data), "mode: "+mode+"\n") || !strings.Contains(string(data), "value.go:") {
 				t.Fatalf("%v\n%s", err, data)
 			}
+		}
+	}
+	// Go passes the same mode for -cover and -coverpkg. A cached binary
+	// covering the current package must never stand in for the dependency.
+	for _, pattern := range []string{"./dep", "./..."} {
+		profile := filepath.Join(t.TempDir(), "cover.out")
+		out, err := goTest(dir, "-coverprofile="+profile, "-coverpkg="+pattern, ".")
+		if err == nil || !strings.Contains(out, "CompiledTestMain does not support -coverpkg") {
+			t.Fatalf("pattern %q: %v\n%s", pattern, err, out)
 		}
 	}
 }

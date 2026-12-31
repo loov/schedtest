@@ -35,8 +35,10 @@ type TestVariant struct {
 // Call it from TestMain in a file with the !schedtest_ssa build
 // constraint. The child omits that file and runs the Go testing driver.
 // The child receives the original test arguments, including coverage
-// and profiling flags. Use this boundary for a package of model tests
-// or a fuzz target that needs one compilation for all its inputs.
+// and profiling flags. Go does not pass the -coverpkg selection to the
+// test binary, so use ordinary package coverage here. Use this boundary
+// for a package of model tests or a fuzz target that needs one compilation
+// for all its inputs.
 func CompiledTestMain(variants []TestVariant) {
 	if err := runCompiledTests(variants); err != nil {
 		if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() > 0 {
@@ -49,6 +51,17 @@ func CompiledTestMain(variants []TestVariant) {
 }
 
 func runCompiledTests(variants []TestVariant) error {
+	// Go writes a manifest for -coverpkg matches. It can omit packages
+	// linked into this binary, and the original patterns (including any
+	// overrides of GOFLAGS) are unavailable. A child built with -cover
+	// alone would silently measure a different package.
+	if dir := command.PackageFlag(os.Args[1:], "test.gocoverdir"); dir != "" && testing.CoverMode() != "" {
+		if _, err := os.Stat(filepath.Join(dir, "metafiles.txt")); err == nil {
+			return errors.New("schedtest: CompiledTestMain does not support -coverpkg, use -cover for package coverage")
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 	dir, err := os.MkdirTemp("", "schedtest-model-*")
