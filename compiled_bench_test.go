@@ -387,18 +387,19 @@ func TestCompiledTransitionAllocs(t *testing.T) {
 func checkTransitionAllocs(t *testing.T, dir string, code []byte, params, steps int) {
 	t.Helper()
 	pkg := filepath.Base(dir)
-	if params == 1 {
-		code = append(code, "\nfunc initialSSA()(schedtest.Machine[worldSSA],error){return machineSSA(),nil}\n"...)
-	} else {
-		code = append(code, "\nfunc initialSSA()(schedtest.Machine[worldSSA],error){return machineSSA(&input{Count:1,Limit:100})}\n"...)
+	initial := "machineSSA(), nil"
+	if params != 1 {
+		initial = "machineSSA(&input{Count:1,Limit:100})"
 	}
 	src := fmt.Sprintf(`package %s
 import (
  "testing"
+ "github.com/loov/schedtest"
  "github.com/loov/schedtest/internal/fixturetest"
 )
+func initialSSA() (schedtest.Machine[worldSSA], error) { return %s }
 func TestTransitions(t *testing.T){fixturetest.Transitions(t,initialSSA,%d)}
-`, pkg, steps)
+`, pkg, initial, steps)
 	over := map[string]string{}
 	addFixtureSource(t, dir, over, "transitions", []byte(src))
 	bin := buildMachineTest(t, dir, code, over)

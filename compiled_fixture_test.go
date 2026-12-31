@@ -220,17 +220,18 @@ func (d *fixtureDriver) build(t *testing.T, dir, pkg string, files map[string]st
 	if d.usesArgs {
 		imports = `"github.com/loov/schedtest/internal/fixturetest/fixtureargs"`
 	}
+	// The dispatch fixture declares both testing and fixturetest.
 	driver := fmt.Sprintf(`package %s
 
 import (
- "testing"
- "github.com/loov/schedtest/internal/fixturetest"
+ testingSSA "testing"
+ fixturetestSSA "github.com/loov/schedtest/internal/fixturetest"
  %s
 )
 
-func TestSchedtestFixture(t *testing.T) {
+func TestSchedtestFixture(t *testingSSA.T) {
  %s
- fixturetest.Run(t,map[string]func(*testing.T){%s})
+ fixturetestSSA.Run(t,map[string]func(*testingSSA.T){%s})
 }
 `, pkg, imports, strings.Join(d.machines, "\n"), strings.Join(d.entries, "\n"))
 	return buildMachineTest(t, dir, []byte(driver), files)
@@ -269,11 +270,11 @@ func TestFixtureDispatch(t *testing.T) {
 	setTestOverlay(t, base)
 
 	d := fixtureDriver{}
-	d.add("inline.1", `func(t *testing.T){_ = fromCaller}`)
-	d.add("removed", `func(t *testing.T){t.Run("compiled",func(t *testing.T){})}`)
-	d.add("inlineX1", `func(t *testing.T){t.Fatal("wrong sibling")}`)
-	d.add("frame", `func(t *testing.T){t.Skip("probe")}`)
-	d.add("partial", `func(t *testing.T){t.Run("child",func(t *testing.T){t.Skip("probe")})}`)
+	d.add("inline.1", `func(t *testingSSA.T){_ = fromCaller}`)
+	d.add("removed", `func(t *testingSSA.T){t.Run("compiled",func(t *testingSSA.T){})}`)
+	d.add("inlineX1", `func(t *testingSSA.T){t.Fatal("wrong sibling")}`)
+	d.add("frame", `func(t *testingSSA.T){t.Skip("probe")}`)
+	d.add("partial", `func(t *testingSSA.T){t.Run("child",func(t *testingSSA.T){t.Skip("probe")})}`)
 	bin := d.build(t, dir, "dispatch", map[string]string{})
 	info, err := buildinfo.ReadFile(bin)
 	if err != nil {
@@ -331,7 +332,7 @@ func (d *fixtureDriver) bind(prefix string, fn *ssa.Function, checks machineChec
 	var setup compiler.Source
 	compare := false
 	if checks.needsFactory(fn) {
-		setup.Line("@m := fixturetest.Machine[@worldSSA]{Snapshot:@machineSSA, Managed:@modelSSA}")
+		setup.Line("@m := fixturetestSSA.Machine[@worldSSA]{Snapshot:@machineSSA, Managed:@modelSSA}")
 	}
 	if p := checks.probe; p != nil {
 		setup.Line("@probe := %s", p.call(fn))

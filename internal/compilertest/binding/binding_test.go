@@ -19,7 +19,11 @@ func TestBinding(t *testing.T) {
 	// Change the position, the literal at the same position, the set of
 	// imports, and finally the operations in the actor.
 	original := string(src)
-	code := strings.Replace(original, "\n\nimport st", "\nimport \"time\"\nimport st", 1)
+	before, after, ok := strings.Cut(original, "\nimport ")
+	if !ok {
+		t.Fatal("setup_test.go has no import declaration")
+	}
+	code := before + "\nimport \"time\"\nimport " + after
 	cases := []struct {
 		cfg schedtest.ModelConfig
 		n   int
