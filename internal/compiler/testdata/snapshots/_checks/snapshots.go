@@ -459,7 +459,7 @@ func TestAssertions(t *testing.T) {
 	for range 3 {
 		named.Resume(0, 0)
 	}
-	if msg, _, assertion := named.Actors[0].Fault(); !assertion || !strings.HasSuffix(msg, "int8 -1 -1 true") {
+	if msg, _, assertion := named.Actors[0].Fault(); !assertion || !strings.HasSuffix(msg, "scalars.code -1 -1 true") {
 		t.Fatal(msg)
 	}
 

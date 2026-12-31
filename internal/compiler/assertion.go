@@ -12,8 +12,9 @@ import (
 
 type assertion struct {
 	text   string
-	format *ssa.Const
+	format []byte
 	args   []ssa.Value
+	names  map[int]string
 }
 
 // Remove the private variadic slice, retaining the scalar operands
@@ -21,12 +22,13 @@ type assertion struct {
 func (c *compiler) assertion(x *ssa.Call) error {
 	args := x.Call.Args
 	a := assertion{text: AssertionPrefix(x.Parent(), x.Pos())}
+	var verbs []int
 	if x.Call.StaticCallee().Object() == c.fatalf {
 		format, ok := literal(args[1])
-		if !ok || !simpleFormat(format) {
+		if !ok || !simpleFormat(format, &verbs) {
 			return at(x.Parent(), x.Pos(), "need a bounded assertion format")
 		}
-		a.format = args[1].(*ssa.Const)
+		a.format = []byte(format)
 	}
 	last := args[len(args)-1]
 	if k, ok := last.(*ssa.Const); !ok || !k.IsNil() {
@@ -36,7 +38,7 @@ func (c *compiler) assertion(x *ssa.Call) error {
 		}
 		omitLiteral(view, stores, c.omit)
 		size := 0
-		for _, store := range stores {
+		for i, store := range stores {
 			v := assertionOperand(store)
 			if v == nil || !scalar(v.Type()) {
 				return at(x.Parent(), x.Pos(), "need scalar assertion operands")
@@ -52,6 +54,24 @@ func (c *compiler) assertion(x *ssa.Call) error {
 				}
 			}
 			c.omit[store.Val.(*ssa.MakeInterface)] = true
+			// Snapshot source can run outside the declaring package.
+			// Supply the known type name for %T without referring to a
+			// private name or importing its package in generated code.
+			if n, ok := types.Unalias(v.Type()).(*types.Named); ok && i < len(verbs) && a.format[verbs[i]] == 'T' {
+				if n.TypeArgs().Len() != 0 {
+					return at(x.Parent(), x.Pos(), "need a non-generic assertion operand type")
+				}
+				name := types.TypeString(n, (*types.Package).Name)
+				size += len(name)
+				if size > 1<<20 {
+					return at(x.Parent(), x.Pos(), "need bounded assertion text")
+				}
+				if a.names == nil {
+					a.names = make(map[int]string)
+				}
+				a.names[i] = name
+				a.format[verbs[i]] = 's'
+			}
 			a.args = append(a.args, v)
 			if view.X.(*ssa.Alloc).Heap {
 				c.access(store, "write")
@@ -80,14 +100,20 @@ func (c *compiler) emitAssertion(a assertion) {
 	c.textPayload = true
 	f.printed = true
 	var args []string
-	for _, v := range a.args {
-		args = append(args, fmt.Sprintf("%s(%s)", v.Type().Underlying(), c.expr(v)))
+	for i, v := range a.args {
+		value := fmt.Sprintf("%s(%s)", v.Type().Underlying(), c.expr(v))
+		if name, ok := a.names[i]; ok {
+			// Keep the original value live across any intervening steps.
+			c.line("_=%s", value)
+			value = fmt.Sprintf("%q", name)
+		}
+		args = append(args, value)
 	}
 	values := strings.Join(args, ",")
 	pkg := Fragment("@fmt")
 	c.saveFault(f, func() {
 		if a.format != nil {
-			c.line("s.text=%s.Sprintf(%s,[]any{%s}...)", pkg, c.expr(a.format), values)
+			c.line("s.text=%s.Sprintf(%q,[]any{%s}...)", pkg, a.format, values)
 		} else {
 			c.line("s.text=%s.Sprintln(%s);s.text=s.text[:len(s.text)-1]", pkg, values)
 		}
@@ -96,7 +122,9 @@ func (c *compiler) emitAssertion(a assertion) {
 
 // simpleFormat excludes dynamic widths, repeated indices and large fields.
 // The model caps the output of fmt separately from ordinary strings.
-func simpleFormat(format string) bool {
+// When requested, verbs records the byte offsets of consuming verbs.
+func simpleFormat(format string, verbs *[]int) bool {
+	size := len(format)
 	if len(format) > 1<<16 {
 		return false
 	}
@@ -107,6 +135,9 @@ func simpleFormat(format string) bool {
 		}
 		if len(tail) == 0 || !strings.ContainsRune("%vTtbcdoOqxXUs", rune(tail[0])) {
 			return false
+		}
+		if verbs != nil && tail[0] != '%' {
+			*verbs = append(*verbs, size-len(tail))
 		}
 		format = tail[1:]
 	}

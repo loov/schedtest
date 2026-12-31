@@ -127,11 +127,11 @@ func TestHelperArg(t *testing.T) {
 }
 
 func TestNamedAssertion(t *testing.T) {
-	checkHelperAssertion(t, NamedAssertion, snapshot_NamedAssertion_machineSSA, "int8 -1 -1 true")
+	checkHelperAssertion(t, NamedAssertion, snapshot_NamedAssertion_machineSSA, "scalars.code -1 -1 true")
 }
 
 func TestDurationAssertion(t *testing.T) {
-	checkHelperAssertion(t, DurationAssertion, snapshot_DurationAssertion_machineSSA, "int64 3 3")
+	checkHelperAssertion(t, DurationAssertion, snapshot_DurationAssertion_machineSSA, "time.Duration 3 3")
 }
 
 func TestHelperValues(t *testing.T) {

@@ -82,7 +82,7 @@ func (e *formats) planFormat(pkg *types.Package, omit map[ssa.Instruction]bool, 
 	switch {
 	case fn.Pkg.Pkg.Path() == "fmt" && fn.Pkg.Pkg.Scope().Lookup("Sprintf") == fn.Object():
 		c := literalFormat(omit, call, args[0])
-		if c == nil || !simpleFormat(constant.StringVal(c.Value)) {
+		if c == nil || !simpleFormat(constant.StringVal(c.Value), nil) {
 			fail(call.Parent(), call, "need a bounded constant format")
 		}
 		op.format = c

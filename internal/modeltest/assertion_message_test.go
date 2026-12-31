@@ -150,3 +150,35 @@ func TestAssertionMessageRunes(t *testing.T) {
 		}
 	}
 }
+
+type messageSize int
+type messageAlias = messageSize
+
+func (messageSize) String() string { panic("String in assertion") }
+
+func TestAssertionTypeName(t *testing.T) {
+	simple := func(s *schedtest.Scenario) {
+		s.Go("a", func(a *schedtest.Actor) {
+			a.Fatalf("%%T %T %d %T", messageSize(3), messageSize(4), messageAlias(5))
+		})
+	}
+	indexed := func(s *schedtest.Scenario) {
+		s.Go("a", func(a *schedtest.Actor) {
+			a.Fatalf("%[1]*[2]T %[2]d %[2]T %T", 32, messageAlias(3), 7)
+		})
+	}
+	for _, cfg := range []schedtest.ModelConfig{{}, {MaxInstructions: 10000}} {
+		for _, tc := range []struct {
+			setup func(*schedtest.Scenario)
+			want  string
+		}{
+			{simple, fmt.Sprintf("%%T %T %d %T", messageSize(3), messageSize(4), messageAlias(5))},
+			{indexed, fmt.Sprintf("%[1]*[2]T %[2]d %[2]T %T", 32, messageAlias(3), 7)},
+		} {
+			m, err := cfg.Compile(tc.setup)
+			if got := violation(t, failCase{}, m, err); !strings.Contains(got, tc.want) {
+				t.Errorf("want %q in %q", tc.want, got)
+			}
+		}
+	}
+}

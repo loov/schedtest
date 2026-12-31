@@ -247,11 +247,82 @@ func (v *Executor) assertionMessage(name string, args []ssa.Value) string {
 	}
 	var text string
 	if strings.HasSuffix(name, "f") {
-		text = assertionText(v.text[v.eval(args[1])], values)
+		format := v.text[v.eval(args[1])]
+		if strings.Contains(format, "T") {
+			withinLimits(func() {
+				format, values = v.assertionTypes(format, values, base)
+			})
+		}
+		text = assertionText(format, values)
 	} else {
 		text = strings.TrimSuffix(fmt.Sprintln(values...), "\n")
 	}
 	return cutText(text, maxMessage)
+}
+
+// Host values carry only the underlying scalar. Substitute the model's
+// dynamic type name for %T. Expand indexes in use order since another
+// verb or a width can refer to the same value.
+func (v *Executor) assertionTypes(format string, values []any, base int64) (string, []any) {
+	var out strings.Builder
+	var args []any
+	arg, start := 0, 0
+	var size int64
+	indexed, invalid := false, false
+	take := func() {
+		if arg < len(values) {
+			checkText("assertion arguments", 16*int64(len(args)+1))
+			args = append(args, values[arg])
+			arg++
+		} else {
+			invalid = true
+		}
+	}
+	for i := 0; i < len(format); i++ {
+		if format[i] != '%' {
+			continue
+		}
+		i++
+		formatFields(format, &i, func(at int, n int64) {
+			if n < 1 || n > int64(len(values)) {
+				invalid = true
+				return
+			}
+			indexed = true
+			arg = int(n) - 1
+			out.WriteString(format[start:at])
+			start = i
+		}, func(bool) int64 { take(); return 0 })
+		if invalid {
+			return format, values
+		}
+		if i == len(format) {
+			break
+		}
+		if format[i] == '%' {
+			continue
+		}
+		if arg >= len(values) {
+			return format, values
+		}
+		take()
+		if format[i] != 'T' {
+			continue
+		}
+		if x := v.Load(base + int64(arg-1)); x != 0 {
+			name := v.dynamicTypeName(x)
+			size = checkOperand(size, name)
+			args[len(args)-1] = name
+			out.WriteString(format[start:i])
+			out.WriteByte('s')
+			start = i + 1
+		}
+	}
+	out.WriteString(format[start:])
+	if !indexed {
+		args = append(args, values[arg:]...)
+	}
+	return out.String(), args
 }
 
 // cutText returns at most limit bytes of text without splitting a character.

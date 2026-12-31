@@ -347,7 +347,7 @@ func checkPadding(format string, values []any) bool {
 		}
 		i++
 		start := i
-		width, prec := formatFields(format, &i, func(n int64) {
+		width, prec := formatFields(format, &i, func(_ int, n int64) {
 			if n < 1 || n > int64(len(values)) {
 				valid = false
 				return
@@ -483,7 +483,7 @@ func formatPrefix(text string, verb byte, prec int64) string {
 // formatFields leaves i at the verb. Both operand selection and the
 // allocation check must consume exactly one width and one optional
 // precision. In %**v the second star is the verb and v is plain text.
-func formatFields(format string, i *int, index func(int64), star func(precision bool) int64) (width, precision int64) {
+func formatFields(format string, i *int, index func(int, int64), star func(precision bool) int64) (width, precision int64) {
 	take := func(c byte) bool {
 		if *i < len(format) && format[*i] == c {
 			*i++
@@ -495,6 +495,7 @@ func formatFields(format string, i *int, index func(int64), star func(precision 
 		*i++
 	}
 	position := func() bool {
+		start := *i
 		if !take('[') {
 			return false
 		}
@@ -503,10 +504,10 @@ func formatFields(format string, i *int, index func(int64), star func(precision 
 		}
 		n := formatNumber(format, i)
 		if !take(']') {
-			index(0)
+			index(start, 0)
 			return true
 		}
-		index(n)
+		index(start, n)
 		return true
 	}
 	indexed := position()
@@ -519,13 +520,13 @@ func formatFields(format string, i *int, index func(int64), star func(precision 
 		start := *i
 		width = formatNumber(format, i)
 		if indexed && *i != start {
-			index(0)
+			index(*i, 0)
 		}
 	}
 	precision = -1
 	if *i+1 < len(format) && take('.') {
 		if indexed {
-			index(0)
+			index(*i, 0)
 		}
 		indexed = position()
 		if take('*') {

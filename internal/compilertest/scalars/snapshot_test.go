@@ -39,7 +39,7 @@ func TestAssertionReplay(t *testing.T) {
 		{FormatPause, "0,0,0,0", `0 true "á🦦\x00"`},
 		{FormatPause, "0,0.1,0,0", `got 1 true "á🦦\x00" 3`},
 		{HelperValues, "0,0", "n=3 prior=7 ready=true"},
-		{NamedAssertion, "0,0,0", "int8 -1 -1 true"},
+		{NamedAssertion, "0,0,0", "scalars.code -1 -1 true"},
 	} {
 		m, err := (st.ModelConfig{Mode: st.ModelCompare}).Compile(test.setup)
 		if err != nil {
