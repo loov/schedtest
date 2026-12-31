@@ -19,10 +19,6 @@ type Operation[Input any, Output comparable] struct {
 
 var errReferenceState = fmt.Errorf("schedtest: reference state must be comparable and contain no NaN")
 
-// Failed orders use reference states as map keys. A NaN never matches
-// itself, so the search would visit every permutation of the same calls.
-func validReference[S comparable](s S) bool { return statekey.Comparable(s) && s == s }
-
 // Linearize finds a sequential order of up to 64 completed operations
 // consistent with both real time and the observed results. It returns
 // indices into history. If no order works, the error wraps a Violation
@@ -88,7 +84,7 @@ func Linearize[Reference comparable, Input any, Output comparable](initial Refer
 				continue
 			}
 			next, out := step(s, history[i].Input)
-			if check && !validReference(next) {
+			if check && !statekey.Valid(next) {
 				return false, errReferenceState
 			}
 			if checkOutput && !statekey.Comparable(out) {
@@ -110,7 +106,7 @@ func Linearize[Reference comparable, Input any, Output comparable](initial Refer
 		failed[k] = true
 		return false, nil
 	}
-	if check && !validReference(initial) {
+	if check && !statekey.Valid(initial) {
 		return nil, errReferenceState
 	}
 	if ok, err := visit(initial, uint64(1)<<len(history)-1); err != nil {

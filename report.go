@@ -678,7 +678,7 @@ func MinimizeInputs[Case comparable](input Case, smaller func(Case) []Case, run 
 	keyOf := func(x Case, what string) (key, error) {
 		k := key{value: x}
 		if check {
-			if !statekey.Comparable(x) || x != x {
+			if !statekey.Valid(x) {
 				return key{}, fmt.Errorf("schedtest: %s must be comparable and contain no NaN", what)
 			}
 			k.signs = statekey.Signs(x)

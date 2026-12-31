@@ -121,7 +121,7 @@ func (p *linearPrefix[S, I, O]) check(common int, initial S, step func(S, I) (S,
 	}
 	check := statekey.NeedsCheck(reflect.TypeFor[S]())
 	checkOutput := statekey.NeedsCheck(reflect.TypeFor[O]())
-	if check && !validReference(state) {
+	if check && !statekey.Valid(state) {
 		return errReferenceState
 	}
 	for i := len(p.states); i < len(p.calls); i++ {
@@ -131,7 +131,7 @@ func (p *linearPrefix[S, I, O]) check(common int, initial S, step func(S, I) (S,
 			return err
 		}
 		next, out := step(state, op.Input)
-		if check && !validReference(next) {
+		if check && !statekey.Valid(next) {
 			return errReferenceState
 		}
 		if checkOutput && (!statekey.Comparable(out) || !statekey.Comparable(op.Output)) {

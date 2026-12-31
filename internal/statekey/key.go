@@ -34,6 +34,10 @@ func Comparable(x any) bool {
 	return x == nil || reflect.ValueOf(x).Comparable()
 }
 
+// Valid reports whether x is safe to use as a state key. A NaN
+// never matches itself, so a search could repeatedly visit that state.
+func Valid[T comparable](x T) bool { return Comparable(x) && x == x }
+
 // Signs distinguishes otherwise equal keys by the signs of their zeroes.
 func Signs(x any) string { return SignsValue(reflect.ValueOf(x)) }
 

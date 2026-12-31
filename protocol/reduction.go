@@ -24,7 +24,7 @@ func (m Model[S]) CheckReduction(s S, reduced func(S, *Steps[S]), join func(a, b
 		return 0, fmt.Errorf("protocol: missing transition function")
 	}
 	check := statekey.NeedsCheck(reflect.TypeFor[S]())
-	if check && !validKey(s) {
+	if check && !statekey.Valid(s) {
 		return 0, fmt.Errorf("protocol: state must be comparable and contain no NaN")
 	}
 	var full, kept Steps[S]
@@ -98,7 +98,7 @@ func (m Model[S]) CheckReduction(s S, reduced func(S, *Steps[S]), join func(a, b
 				if !ok {
 					return pairs, conflict()
 				}
-				if check && !validKey(want) {
+				if check && !statekey.Valid(want) {
 					return pairs, fmt.Errorf("protocol: join state must be comparable and contain no NaN")
 				}
 			}
@@ -147,7 +147,7 @@ func unique[S comparable](steps *Steps[S], seen map[string]bool) error {
 func (s *Steps[S]) validateStates(check bool) error {
 	if check {
 		for i, e := range s.edges {
-			if !validKey(e.state) {
+			if !statekey.Valid(e.state) {
 				return fmt.Errorf("protocol: state after %v must be comparable and contain no NaN", Step{e.action, i})
 			}
 		}

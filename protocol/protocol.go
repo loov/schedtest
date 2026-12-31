@@ -196,11 +196,6 @@ type storage[K comparable, B uint8 | uint64] interface {
 	set(K, B)
 }
 
-// validKey rejects NaN and dynamic values that would panic on comparison.
-func validKey[K comparable](k K) bool {
-	return reflect.ValueOf(&k).Elem().Comparable() && k == k
-}
-
 func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) K, memo storage[K, B], every int, report func(Stats) error, completed Stats, covered map[string][]Step) (Result, error) {
 	if len(m.Cover) > 0 && covered == nil {
 		covered = make(map[string][]Step)
@@ -219,7 +214,7 @@ func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) 
 	check := statekey.NeedsCheck(reflect.TypeFor[K]())
 	var visit func(*S, K) (B, error)
 	visit = func(s *S, k K) (B, error) {
-		if check && !validKey(k) {
+		if check && !statekey.Valid(k) {
 			return 0, fail(invalidKeyName)
 		}
 		var bits B
