@@ -117,17 +117,7 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 	if _, ok := find[pathLimit](baseline); ok && m.cyclic(o.MaxSteps) {
 		return Stats{}, fmt.Errorf("schedtest: verification requires an acyclic state space")
 	}
-	var failure error
-	check := func(name string, opts Options) error {
-		// Skip reductions the machine cannot run, such as any
-		// reduction with transition checks.
-		if name != "selected" && m.validate(opts) != nil {
-			return nil
-		}
-		got, st, err := run(opts)
-		if name == "selected" {
-			result, failure = st, err
-		}
+	check := func(name string, opts Options, got outcomes, err error) error {
 		// A configuration error is not a disagreement with the reference.
 		if planIssue(err) {
 			return err
@@ -210,22 +200,31 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 		}
 		return nil
 	}
-	if err := check("selected", o); err != nil {
+	// Only the selected search receives the caller's callbacks and
+	// supplies the result. Probe other reductions for a plain search.
+	got, result, failure := run(o)
+	if err := check("selected", o, got, failure); err != nil {
 		return result, err
 	}
-	// Only the selected search reports to the callbacks of the caller.
-	if o.Reduction == ReductionNone && !o.Symmetry && !o.Compact {
-		if err := check("compact", Options{Compact: true, MaxSteps: o.MaxSteps}); err != nil {
-			return result, err
+	if o.Reduction != ReductionNone || o.Symmetry || o.Compact {
+		return result, failure
+	}
+	for _, probe := range []struct {
+		name string
+		opts Options
+	}{
+		{"compact", Options{Compact: true}},
+		{"partial order", Options{Reduction: ReductionPartialOrder}},
+		{"dynamic order", Options{Reduction: ReductionDynamicOrder}},
+		{"symmetry", Options{Symmetry: true}},
+	} {
+		probe.opts.MaxSteps = o.MaxSteps
+		if m.validate(probe.opts) != nil {
+			continue
 		}
-		if err := check("partial order", Options{Reduction: ReductionPartialOrder, MaxSteps: o.MaxSteps}); err != nil {
-			return result, err
-		}
-		if err := check("dynamic order", Options{Reduction: ReductionDynamicOrder, MaxSteps: o.MaxSteps}); err != nil {
-			return result, err
-		}
-		if err := check("symmetry", Options{Symmetry: true, MaxSteps: o.MaxSteps}); err != nil {
-			return result, err
+		got, _, err := run(probe.opts)
+		if issue := check(probe.name, probe.opts, got, err); issue != nil {
+			return result, issue
 		}
 	}
 	return result, failure

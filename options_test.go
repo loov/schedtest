@@ -89,9 +89,14 @@ func TestVerifyStorageOnce(t *testing.T) {
 	m := twoWriters()
 	m.Access = func(s [2]int, i int) Access { return Access{Write: 1 << i} }
 	m.StorageBytes = func() int64 { return 0 }
+	want, err := m.Explore(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	calls := 0
-	if _, err := m.Explore(Options{Verify: true, Storage: func(StorageStats) { calls++ }}); err != nil || calls != 1 {
-		t.Fatal(calls, err)
+	got, err := m.Explore(Options{Verify: true, Storage: func(StorageStats) { calls++ }})
+	if err != nil || calls != 1 || got != want {
+		t.Fatal(calls, got, want, err)
 	}
 }
 
