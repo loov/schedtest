@@ -149,6 +149,7 @@ func modes(actor, setup, invariant, probe, contract behavior) [numModes]behavior
 }
 
 var anywhere = modes(runs, runs, runs, runs, runs)
+var setupOnly = modes(refuses, runs, refuses, refuses, refuses)
 
 // intrinsic describes an operation implemented by the model runtime.
 // Calls to it need no compiled Go function body.
@@ -233,9 +234,9 @@ func init() {
 	// embedded Scheduler. A nil or unrelated Scheduler cannot register on this one.
 	register := func(run handler) *intrinsic {
 		return &intrinsic{
-			use: comparesNone, gap: noGap, in: modes(fails, runs, refuses, fails, refuses), refusal: "registration in %s",
+			use: comparesNone, gap: noGap, in: setupOnly, refusal: "registration in %s",
 			run: func(v *Executor, how behavior, c *ssa.CallCommon, a words) (int64, outcome) {
-				if v.mode == inSetup && notNil(v.Load(a[0])) != v.runAddr {
+				if notNil(v.Load(a[0])) != v.runAddr {
 					panic(limitation("registration on another Scheduler"))
 				}
 				return run(v, how, c, a)
@@ -464,13 +465,13 @@ func init() {
 			v.goals = append(v.goals, v.registerPredicate(a))
 		})),
 		"schedtest.Scenario.Eventually": register(effect(func(v *Executor, a words) {
-			if v.mode != inSetup || v.eventually != 0 || a[1] == 0 {
+			if v.eventually != 0 || a[1] == 0 {
 				panic(misuse("register one eventual condition during setup"))
 			}
 			v.eventually = a[1]
 		})),
 		"schedtest.Scenario.LeadsTo": register(effect(func(v *Executor, a words) {
-			if v.mode != inSetup || a[2] == 0 || a[3] == 0 {
+			if a[2] == 0 || a[3] == 0 {
 				panic(misuse("register response conditions during setup"))
 			}
 			v.responses = append(v.responses, responseCheck{v.text[a[1]], a[2], a[3]})

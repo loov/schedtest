@@ -13,8 +13,9 @@ func lateInvariant(s *schedtest.Scenario) {
 }
 
 func TestModelMisuse(t *testing.T) {
-	for i := range 8 {
+	for i := range 12 {
 		m, err := schedtest.CompileCaseWithConfig(schedtest.ModelConfig{Mode: schedtest.ModelCompare}, i, func(s *schedtest.Scenario, i int) {
+			data := []int{1, 2}
 			if i == 6 {
 				s.Invariant(func() bool { lateInvariant(s); return true })
 			}
@@ -34,6 +35,14 @@ func TestModelMisuse(t *testing.T) {
 					s.Go("late", func(*schedtest.Actor) {})
 				case 4:
 					panic("invalid choice count")
+				case 8:
+					schedtest.Scratch(s, data)
+				case 9:
+					schedtest.Lanes(s, 0, data)
+				case 10:
+					schedtest.InferLanes(s, 0, 2)
+				case 11:
+					s.Can(func() bool { schedtest.Scratch(s, data); return true })
 				case 5:
 					s.Can(func() bool { lateInvariant(s); return true })
 				}

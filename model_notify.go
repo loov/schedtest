@@ -20,7 +20,7 @@ var timerSelf = reflect.TypeFor[time.Timer]().Field(timerInit).Type.Kind() == re
 // newTimer registers tm under a fresh handle and returns the handle.
 func (v *Executor) newTimer(tm timer) int64 {
 	if v.mode == inInvariant || v.mode == inContract {
-		panic(misuse("timer in " + v.readOnly()))
+		panic(misuse("timer in " + v.mode.String()))
 	}
 	if tm.callback != 0 && tm.due == 0 {
 		// context.AfterFunc exposes only a stop function.

@@ -54,12 +54,8 @@ type Executor struct {
 	contractTemps map[int64]bool // allocations private to contracts during setup
 }
 
-// readOnly names the read-only mode the executor is in, for failures.
-func (v *Executor) readOnly() string {
-	if v.mode == inContract {
-		return "contract"
-	}
-	return "invariant"
+func (m mode) String() string {
+	return [...]string{inActor: "actor", inSetup: "setup", inInvariant: "invariant", inProbe: "Can probe", inContract: "contract"}[m]
 }
 
 // runsIn reports whether the executor is in mode m or in a contract there.

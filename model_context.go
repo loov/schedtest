@@ -151,7 +151,7 @@ func (v *Executor) newContext(parent, kind, due, timeoutCause int64) int64 {
 	// Contracts cannot register a cancellation source, including one
 	// whose deadline has already passed and would skip the list.
 	if v.mode == inContract {
-		panic(misuse(v.readOnly() + " changed shared state"))
+		panic(misuse(v.mode.String() + " changed shared state"))
 	}
 	a := v.backingStore(ctxWords, contextStorage, nil)
 	v.Store(a+ctxParent, parent)
@@ -233,7 +233,7 @@ func (v *Executor) finishCancellation(parent int64) {
 		if v.runsIn(inProbe) {
 			panic(blockedProbe{})
 		}
-		panic(limitation("waiting for context cancellation in " + v.readOnly()))
+		panic(limitation("waiting for context cancellation in " + v.mode.String()))
 	}
 }
 

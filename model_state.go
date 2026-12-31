@@ -450,7 +450,7 @@ func (v *Executor) Store(addr, x int64) {
 		}
 	}
 	if v.mode == inInvariant || v.mode == inContract && addr < v.contract {
-		panic(misuse(v.readOnly() + " changed shared state"))
+		panic(misuse(v.mode.String() + " changed shared state"))
 	}
 	if addr < 0 || addr >= v.size {
 		panic(limitation("internal error: invalid memory write"))

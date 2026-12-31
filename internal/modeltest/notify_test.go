@@ -2,6 +2,7 @@ package modeltest
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -147,7 +148,8 @@ func TestCanRejectsCallback(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), "go in invariant") {
+		_, err = m.Explore(schedtest.Options{})
+		if f, ok := errors.AsType[*schedtest.Failure](err); !ok || f.Matches(f) || !strings.Contains(err.Error(), "go in Can probe") {
 			t.Errorf("late %t: %v", late, err)
 		}
 	}

@@ -720,7 +720,7 @@ func (v *Executor) operate(op *intrinsic, gap gapRule, c *ssa.CallCommon, a word
 		how = op.in[v.outer]
 	}
 	if how == refuses {
-		text := strings.Replace(op.refusal, "%s", v.readOnly(), 1)
+		text := strings.Replace(op.refusal, "%s", v.mode.String(), 1)
 		panic(misuse(text))
 	}
 	x, out := op.run(v, how, c, a)
@@ -1030,9 +1030,6 @@ func (v *Executor) condPark(how behavior, _ words) bool {
 
 // registerActors adds the actors of Go, or of Group, which numbers them.
 func (v *Executor) registerActors(label, count, fn int64, numbered bool) {
-	if v.mode != inSetup {
-		panic(misuse("register actors during setup"))
-	}
 	if count <= 0 || count > 1024 {
 		panic(misuse("invalid group size"))
 	}
@@ -1064,14 +1061,14 @@ func (v *Executor) callSite() string {
 }
 
 func (v *Executor) registerTransition(a words) {
-	if v.mode != inSetup || a[1] == 0 || a[2] == 0 {
+	if a[1] == 0 || a[2] == 0 {
 		panic(misuse("register a transition check during setup"))
 	}
 	v.transitions = append(v.transitions, transitionCheck{a[1], a[2], v.callSite()})
 }
 
 func (v *Executor) registerInvariant(a words) {
-	if v.mode != inSetup || a[1] == 0 {
+	if a[1] == 0 {
 		panic(misuse("register invariants during setup"))
 	}
 	v.checks = append(v.checks, a[1])
@@ -1081,7 +1078,7 @@ func (v *Executor) registerInvariant(a words) {
 // registerPredicate adds a named predicate and returns its name.
 func (v *Executor) registerPredicate(a words) string {
 	label := v.text[a[1]]
-	if v.mode != inSetup || label == "" || a[2] == 0 {
+	if label == "" || a[2] == 0 {
 		panic(misuse("register a named predicate during setup"))
 	}
 	if v.predicates == nil {

@@ -245,7 +245,7 @@ func intrinsicOps(s *Scenario, c [2]string) {
 }
 
 // registers reports whether only setup can call op.
-func (op *intrinsic) registers() bool { return op.in[inActor] == fails }
+func (op *intrinsic) registers() bool { return op.in == setupOnly }
 
 // pureIntrinsic reports whether an intrinsic computes a result, reads for a
 // contract or ends the path.

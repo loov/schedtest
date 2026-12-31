@@ -174,7 +174,7 @@ func TestCanRejectsGo(t *testing.T) {
 	}
 	for i := range 4 {
 		_, err = m.Explore(schedtest.Options{Schedule: fmt.Sprintf("0,0.%d", i)})
-		if err == nil || !strings.Contains(err.Error(), "go in invariant") {
+		if f, ok := errors.AsType[*schedtest.Failure](err); !ok || f.Matches(f) || !strings.Contains(err.Error(), "go in Can probe") {
 			t.Errorf("choice %d: %v", i, err)
 		}
 	}
