@@ -11,11 +11,13 @@ import (
 	"github.com/loov/schedtest/internal/runtime"
 )
 
-// MaxWords bounds the model heap. PageShift converts a word address to
-// its page number.
+// MaxWords is the default heap size and the limit for a single value.
+// A search can configure a larger heap. PageShift maps words to pages.
 const (
 	MaxWords  = 1 << 20
 	PageShift = 4
+	pageWords = 1 << PageShift
+	pageMask  = pageWords - 1
 )
 
 // Store owns all pages for one search. The caller serializes access.
@@ -61,9 +63,9 @@ func Restore(first, root int64) Image {
 // Pending reports whether copying the image would share mutable pages.
 func (s *Image) Pending() bool { return s.writes != nil }
 
-// page holds 16 words in a sparse radix tree. A transition owns its dirty
+// page holds words in a sparse radix tree. A transition owns its dirty
 // pages and shares unchanged subtrees with its parent.
-type page [16]int64
+type page [pageWords]int64
 
 // Allocate page pointers in groups so one distant write needs only a
 // small index, while lookups on every read still avoid hashing.
@@ -195,17 +197,17 @@ func (s *Image) pageAt(p *Store, addr int64) *page {
 	}
 	id := int64(s.root)
 	for shift := s.shift; shift > 0 && id != 0; shift -= PageShift {
-		id = p.blocks.at(id)[addr>>shift&15]
+		id = p.blocks.at(id)[addr>>shift&pageMask]
 	}
 	return p.blocks.at(id)
 }
 
 // Load reads a word, including any uncommitted changes.
 func (s *Image) Load(p *Store, addr int64) int64 {
-	if addr < 16 {
+	if addr < pageWords {
 		return s.firstPage(p)[addr]
 	}
-	return s.pageAt(p, addr)[addr&15]
+	return s.pageAt(p, addr)[addr&pageMask]
 }
 
 // Store writes a word in the transition's private pages.
@@ -213,7 +215,7 @@ func (s *Image) Store(p *Store, addr, x int64) {
 	// Small worlds only touch the first page. Keep it outside the
 	// tree to avoid building a path for every scalar write.
 	w := s.beginWrites(p)
-	if addr < 16 {
+	if addr < pageWords {
 		if !w.hasFirst {
 			if p.blocks.at(int64(s.first))[addr] == x {
 				return
@@ -228,7 +230,7 @@ func (s *Image) Store(p *Store, addr, x int64) {
 	b := w.page(index)
 	if b == nil {
 		prev := s.pageAt(p, addr)
-		if prev[addr&15] == x {
+		if prev[addr&pageMask] == x {
 			return
 		}
 		i := index / dirtyGroup
@@ -247,15 +249,15 @@ func (s *Image) Store(p *Store, addr, x int64) {
 		w.dirty[i][index%dirtyGroup] = b
 		w.touched = append(w.touched, index<<PageShift)
 	}
-	b[addr&15] = x
+	b[addr&pageMask] = x
 }
 
 // span returns the words from addr to the next page boundary.
 func (s *Image) span(p *Store, addr int64) []int64 {
-	if addr < 16 {
+	if addr < pageWords {
 		return s.firstPage(p)[addr:]
 	}
-	return s.pageAt(p, addr)[addr&15:]
+	return s.pageAt(p, addr)[addr&pageMask:]
 }
 
 // Read copies a contiguous range of words into dst.
@@ -296,14 +298,14 @@ func (s *Image) replace(p *Store, id int64, shift int, addresses []int64) int64 
 		// Each address names a distinct leaf under this parent.
 		for _, addr := range addresses {
 			index := addr >> PageShift
-			parent[index&15] = p.intern(*s.writes.page(index))
+			parent[index&pageMask] = p.intern(*s.writes.page(index))
 		}
 		return p.intern(parent)
 	}
 	for len(addresses) > 0 {
-		i := addresses[0] >> shift & 15
+		i := addresses[0] >> shift & pageMask
 		end := 1
-		for end < len(addresses) && addresses[end]>>shift&15 == i {
+		for end < len(addresses) && addresses[end]>>shift&pageMask == i {
 			end++
 		}
 		parent[i] = s.replace(p, parent[i], shift-PageShift, addresses[:end])
