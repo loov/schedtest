@@ -263,14 +263,16 @@ func (v *executor) assertionTypes(format string, values []any, base int64) (stri
 	var args []any
 	arg, start := 0, 0
 	var size int64
-	indexed, invalid := false, false
+	indexed := false
 	take := func() {
+		checkText("assertion arguments", 16*int64(len(args)+1))
 		if arg < len(values) {
-			checkText("assertion arguments", 16*int64(len(args)+1))
 			args = append(args, values[arg])
 			arg++
 		} else {
-			invalid = true
+			// A missing star operand must still produce BADWIDTH or
+			// BADPREC, even if a later index selects an argument.
+			args = append(args, nil)
 		}
 	}
 	for i := 0; i < len(format); i++ {
@@ -278,27 +280,41 @@ func (v *executor) assertionTypes(format string, values []any, base int64) (stri
 			continue
 		}
 		i++
+		invalid := false
 		formatFields(format, &i, func(at int, n int64) {
+			indexed = true
+			out.WriteString(format[start:at])
+			start = i
 			if n < 1 || n > int64(len(values)) {
 				invalid = true
 				return
 			}
-			indexed = true
 			arg = int(n) - 1
-			out.WriteString(format[start:at])
-			start = i
 		}, func(bool) int64 { take(); return 0 })
-		if invalid {
-			return format, values
-		}
 		if i == len(format) {
 			break
 		}
 		if format[i] == '%' {
 			continue
 		}
-		if arg >= len(values) {
-			return format, values
+		if invalid || arg >= len(values) {
+			// Neither error consumes a value. Keep the width and
+			// precision operands, then isolate the diagnostic so a
+			// later indexed argument cannot make this verb valid.
+			checkText("assertion format", int64(out.Len()+i-start+16))
+			out.WriteString(format[start:i])
+			if invalid {
+				out.WriteString("[0]")
+				start = i
+			} else {
+				verb, width := utf8.DecodeRuneInString(format[i:])
+				out.WriteString("%!")
+				out.WriteRune(verb)
+				out.WriteString("(MISSING)")
+				i += width - 1
+				start = i + 1
+			}
+			continue
 		}
 		take()
 		if format[i] != 'T' {

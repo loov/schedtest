@@ -182,3 +182,21 @@ func TestAssertionTypeName(t *testing.T) {
 		}
 	}
 }
+
+func TestAssertionTypeNameWithBadFormat(t *testing.T) {
+	for _, format := range []string{
+		"%T %[2]d", "%T %d", "%T %[0]T %[1]d", "%[7]d %T", "%T %d %[1]T",
+		"%T %[x]d", "%T %[1", "%T %[]d", "%[1].2d %T", "%T %*d %[1]T",
+		"%T %[1]*[3]d", "%T %.*d %[1]T", "%[1]T %λ %[1]T",
+	} {
+		for _, kind := range []int{actorFatalf, testFatalf, testErrorf} {
+			x := failCase{format, kind}
+			m, err := schedtest.CompileCase(x, func(s *schedtest.Scenario, x failCase) {
+				s.Go("a", func(a *schedtest.Actor) { failWith(t, a, x, messageAlias(3)) })
+			})
+			if got, want := violation(t, x, m, err), fmt.Sprintf(format, messageAlias(3)); !strings.Contains(got, want) {
+				t.Errorf("kind %d, format %q: want %q in %q", kind, format, want, got)
+			}
+		}
+	}
+}

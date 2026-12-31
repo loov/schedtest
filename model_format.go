@@ -503,9 +503,17 @@ func formatFields(format string, i *int, index func(int, int64), star func(preci
 			panic(limitation("explicit fmt operand indexes are unsupported"))
 		}
 		n := formatNumber(format, i)
-		if !take(']') {
+		if *i == start+1 || !take(']') {
+			// fmt skips a malformed index through its closing bracket,
+			// or just the opening bracket if there is no complete index.
+			*i = start + 1
+			if len(format)-start >= 3 {
+				if end := strings.IndexByte(format[*i:], ']'); end >= 0 {
+					*i += end + 1
+				}
+			}
 			index(start, 0)
-			return true
+			return false
 		}
 		index(start, n)
 		return true
