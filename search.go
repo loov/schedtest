@@ -124,6 +124,8 @@ func (o *Options) defaults(scheduling command.Scheduling) error {
 type Stats struct {
 	Runs, Steps int
 	// States counts distinct states reached, including under Exhaustive.
+	// ReductionDPOR counts expanded states except the initial state,
+	// even when a cycle returns to it.
 	// Value replay keeps no visited table and reports zero. A preemption
 	// bound adds the last actor to the value search key. Native searches
 	// count snapshots alone, including during replay with Scheduler.State.

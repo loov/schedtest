@@ -82,7 +82,9 @@ func TestDPORCycleAndClock(t *testing.T) {
 		Access:      func([2]int, int) Access { return Access{Write: 1} },
 		ClockAccess: func([2]int) Access { return Access{Read: 1, Write: 2} },
 	}
-	if stats, err := m.Explore(Options{Reduction: ReductionDPOR}); err != nil || !stats.Complete {
+	// Two toggle positions at each of three clock values. Returning to
+	// the initial position does not add a sixth state to DPOR's count.
+	if stats, err := m.Explore(Options{Reduction: ReductionDPOR}); err != nil || !stats.Complete || stats.States != 5 {
 		t.Fatal(stats, err)
 	}
 	// The toggle must be able to run after the last clock advance.
