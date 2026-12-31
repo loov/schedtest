@@ -27,6 +27,16 @@ specializations, set `SCHEDTEST_STUDY_INVENTORY` to an output directory.
 On the next run, use a fresh output directory and set
 `SCHEDTEST_STUDY_BASELINE` to the previous one.
 
+To check the whole `internal/modeltest` package, run both surveys.
+[TestCompiledDeclared](../../compiled_source_variants_test.go) runs
+the declared variant groups together. With `SCHEDTEST_STUDY_PACKAGE=all`,
+[TestSnapshotPackage](../../compiled_package_test.go) also discovers
+and runs the remaining tests and fuzz seeds in the compiled binary.
+
+```sh
+SCHEDTEST_STUDY_PACKAGE=all go test -count=1 -tags schedtest_ssa -timeout 1h -run '^Test(SnapshotPackage|CompiledDeclared)$' .
+```
+
 ## Adding a scenario
 
 Write an ordinary Go test beside the setup to check the public API.

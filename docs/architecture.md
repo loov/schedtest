@@ -276,10 +276,15 @@ the journal tracks it separately.
 
 ## Checks for changes
 
-Run `go test ./...` for the differential seeds and small exhaustive
-comparisons. [Compiler tests](../internal/compilertest/) compare typed snapshots
-with managed frames. For longer runs use `go test ./internal/modeltest -run '^$' -fuzz '^FuzzLaneFull$'`
-or choose another target from the table.
+Run `go test -timeout 1h ./...` for the differential seeds and small
+exhaustive comparisons. [Compiler tests](../internal/compilertest/)
+compare typed snapshots with managed frames. After changing shared
+state, also run `CGO_ENABLED=1 go test -race -timeout 2h . ./internal/modeltest`.
+
+### Fuzz targets
+
+Run `go test ./internal/modeltest -run '^$' -fuzz '^FuzzLaneFull$'`
+or substitute another target from the table.
 
 | Target | Comparison |
 | --- | --- |
@@ -289,6 +294,7 @@ or choose another target from the table.
 | `FuzzLaneWalk` | Two walks sharing a key |
 | `FuzzIntegerSchedules` | Observable traces of generated expressions in Go and the model |
 | `FuzzModelValues` | Arithmetic, overlapping slices, interface comparisons and recovered panics |
+| `FuzzRunnerAgreement` | All 70 interleavings of two actors in native Go and the three model modes, plus a lost update and a blocked receive |
 
 For value machines with changing resource dependencies, run
 `go test . -run '^$' -fuzz '^FuzzReductions$'`.
@@ -308,13 +314,15 @@ When adding an operation, update the corresponding test cases.
 - Add a pattern to `goTexts`. Run `TestGoTexts` after a Go upgrade to
   compare values, panic messages and crashes without scheduling.
 
+### Go regression programs and standard library tests
+
 `TestGoCorpus` runs a small set of Go's regression programs from
 `GOROOT/test` when installed. Each program must pass its own assertions
 in compiled Go and then in a single compiled actor. To scan a trusted
 Go source checkout, set `GOROOT_SRC` to its root and run
 
 ```sh
-SCHEDTEST_GO_TEST="$GOROOT_SRC/test" go test -count=1 -v -run '^TestGoCorpus$' ./internal/modeltest
+SCHEDTEST_GO_TEST="$GOROOT_SRC/test" go test -timeout 1h -count=1 -v -run '^TestGoCorpus$' ./internal/modeltest
 ```
 
 The scan looks for standalone `// run` programs with a nonempty main and
@@ -324,52 +332,46 @@ separate binaries built with the active toolchain. The model uses
 stack and garbage collector tests. The scan reports rejected programs
 and model limits as skips. The regular set requires every program to run.
 
-`TestGoStdlib` runs selected tests from `GOROOT/src`, including compiler
-regressions, runtime behavior and standard library APIs. It copies each
-test and the declarations it uses into a temporary module. The compiler
-fixtures share helpers across files. Tests for `container/heap`,
-`container/list` and `container/ring` run with their implementations so
-they can inspect private fields. The `sort` tests include Go's test-only
-helpers for reversing a range and running heapsort. Both runs use the
-original assertions. Base32 and base64 use the checkout's
-`internal/byteorder` package inside the temporary module. The UTF-16 and
-`math/bits` tests include constants that Go exports only in its test
-build. The CSV writer and the 128-bit arithmetic in `net/netip` run
-with their in-package tests. Reader tests that reach `io.Discard.ReadFrom`
-run with both pool reuse policies.
+[TestGoStdlib](../internal/modeltest/gostdlib_test.go) copies selected
+tests from `GOROOT/src` into a temporary module. The extractor follows
+declarations across files and keeps initializers that can affect the
+test, including calls whose result goes to `_`. It brings along
+private implementations and test-only helpers when needed. For
+example, the container tests inspect private fields and the `sort`
+tests use Go's test helpers for reversing a range and running heapsort.
 
-For selected table tests the model runs each
-`t.Run` callback synchronously with a fresh test handle. Any failed
-assertion fails the comparison. Parallel subtests are unsupported.
-The JSON wire tests run from the source of the experimental package
-even without the experiment enabled. Where Go defines `InvalidTextError`,
-three additional tables check literals, numbers and strings. In those
-tables the model compares error structs by value and sentinels by
-identity in place of `reflect.DeepEqual`. The scanner tests use the same
-comparison for syntax errors. They run with both pool reuse policies
-and omit the stack trace that Go collects for each case label.
-A failure message can show the type of a composite argument in place
-of its contents.
+Both runs use the original assertions. For selected table tests,
+the model runs each `t.Run` callback synchronously with a fresh test
+handle. Parallel subtests are unsupported. The JSON wire tests use
+the experimental package's source even when the experiment is off.
+Selected JSON tests compare error structs by value and sentinels by
+identity in place of `reflect.DeepEqual`. Scanner tests and reader
+tests that reach `io.Discard.ReadFrom` exercise both pool policies.
 
 To include more standard library tests and discover nonempty compiler
 tests under `cmd/compile/internal/test/testdata`, use a trusted checkout
 and a compatible toolchain. With `GOROOT_SRC` set to the checkout root, run
 
 ```sh
-SCHEDTEST_GO_SRC="$GOROOT_SRC/src" go test -count=1 -v -run '^TestGoStdlib$' ./internal/modeltest
+SCHEDTEST_GO_SRC="$GOROOT_SRC/src" go test -timeout 1h -count=1 -v -run '^TestGoStdlib$' ./internal/modeltest
 ```
 
-This selects test sources. Imports come from the active toolchain.
-The regular tests remain mandatory during a scan. Additional library
-tests run in separate packages so their initializers cannot block the
-regular tests. Only the additional tests can skip model compilation errors and resource
-limits. A native skip, a failed assertion or an incomplete search fails the run.
-The selection avoids assertions about allocation counts, random map
-order and wall-clock progress. In particular, a long timeout in a Go
-test can expire between two steps of a runnable actor in the model.
+The active toolchain supplies imports. The regular tests remain
+mandatory. Additional library tests run in separate packages so
+their initializers cannot block the regular tests. Only an additional
+top-level model test can skip a compilation error or resource limit.
+A skipped subtest fails the comparison even if its parent passes.
+A native skip, a failed assertion or an incomplete search also fails
+the run.
 
-`BenchmarkTransfer` in `internal/modeltest` measures repeated searches on
-a compiled machine.
+Avoid tests that depend on allocation counts, random map order or
+wall-clock progress. A timeout can expire between two steps of a
+runnable actor in the model.
+
+### Benchmarks
+
+`BenchmarkTransfer` in `internal/modeltest` measures repeated searches
+on a compiled machine.
 `BenchmarkRetained` estimates live bytes per state after collection
 for a fresh machine with a large, sparsely written slice. It includes
 machine metadata. Use the same toolchain and machine for comparisons.
@@ -397,26 +399,23 @@ inputs or a path budget.
 
 ### Cross-check the search modes
 
-`go test -tags crosscheck -timeout 20m . ./internal/modeltest ./examples/...`
-checks the managed layout of each compiled scenario, including linear
-cases and source overlays, with each applicable reduction, two workers
-and `SharedMemory`. When a scenario also has a typed layout, the test
-still runs that specialization. The additional searches use managed
-frames. The cross-check runs `Verify` when exhaustive search finishes within 200 paths of
-100 steps each. If the plain search stops after 5,000 paths, the check
-runs up to 200 paths per mode that permits a path budget and replays
-any failure. It cannot compare state counts on an unfinished graph.
-A mode that disagrees with the plain search fails the test that owns
-the scenario. `crosscheck.go` lists the scenarios that `SharedMemory`
-is right to treat differently, with the reason. Allow time for the
-initial compilation as well as the searches.
+Run `go test -tags crosscheck -timeout 1h . ./internal/modeltest ./examples/...`
+after changing locks, waits, timers, shared memory or a reduction.
+The test still exercises the typed layout when available. It also
+runs each scenario with managed frames, including linear cases and
+source overlays, and compares the plain search with each applicable
+reduction, two workers and `SharedMemory`.
 
-The [effects tests](../internal/compilertest/effects/) compare specialized traces against managed
-traces for clock and setup operations and against both managed and
-native traces for recoverable runtime faults.
+* When exhaustive search finishes within 200 paths of 100 steps each,
+  the check runs `Verify`.
+* If the plain search stops after 5,000 paths, the check runs up to
+  200 paths per mode that permits a path budget and replays any
+  failure. It cannot compare state counts on an unfinished graph.
 
-Run `go test ./internal/modeltest -fuzz=FuzzRunnerAgreement -fuzztime=1m` to
-compare native Go and compiled SSA on small programs. Each input
-checks all 70 interleavings, including actor entry, in optimized,
-full-copy and comparison modes, plus a lost update and a blocked receive. Go
-minimizes failing inputs.
+A disagreement fails the test that owns the scenario.
+[The cross-check](../crosscheck.go) lists the expected differences
+when `SharedMemory` adds scheduling points.
+
+The [effects tests](../internal/compilertest/effects/) compare typed
+and managed traces for clock and setup operations. For recoverable
+runtime faults they also compare the trace with native Go.

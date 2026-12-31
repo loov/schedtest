@@ -58,31 +58,32 @@ it says nothing about this one. Rewrite or cut it.
 Commit each change as soon as it is implemented and builds, one commit
 per logical change.
 
-Some regression tests catch their bug only under the race detector. Run
-`go test -race . ./internal/modeltest` after touching shared state.
+Run `go test -timeout 1h ./...` for the full suite. After touching shared
+state, also run `CGO_ENABLED=1 go test -race -timeout 2h . ./internal/modeltest`.
+Some regressions show up only under the race detector.
 
-When fixing a bug, search for the other paths that do the same thing
-before committing. The native runner, managed frames, fixed specializations
-and the value search often have twin call sites (Step and Enter,
-errors.Is and errors.Unwrap, Explore and verify), and a fix applied to
-only one of them leaves the bug in the other.
+When fixing a bug, look for the same operation in the native runner,
+typed snapshots, managed frames and the value search. Check paired paths
+such as exploration and verification, or `errors.Is` and `errors.Unwrap`.
+Cover each affected path before committing.
 
 A check that decides whether something is safe lists the shapes it knows
 are safe and refuses every other one with an error that names the line.
 A list of unsafe shapes lets the next new shape through.
 
-Before fixing a bug, write down the other shapes of the same cause: through
-a helper, a closure, a pointer, an alias, a loop, a generic type. Test each
-one, and test correct programs that the fix must still accept.
+Before fixing a bug, list other ways to trigger it through helpers,
+closures, pointers, aliases, loops and generic types. Test each one
+and include correct programs that the fix must still accept.
 
 Do not compare printed expressions, names or messages to decide whether two
 things are the same. Compare the types.Object or the position, or keep a
 flag.
 
-Run a change to locks, waits, timers or shared memory with SharedMemory
-and with each reduction under Verify, not just with the default options.
-`go test -tags crosscheck -timeout 20m . ./internal/modeltest ./examples/...`
-does that for every scenario of the tests in about four minutes. Run it
-before handing back such a change.
+After changes to locks, waits, timers or shared memory, run the
+[cross-checks](docs/architecture.md#cross-check-the-search-modes)
+before handing back the change. They exercise `SharedMemory` and each
+applicable reduction, using `Verify` on small searches.
+
+`go test -tags crosscheck -timeout 1h . ./internal/modeltest ./examples/...`
 
 If you write a random test to check a fix, commit it with the fix.
