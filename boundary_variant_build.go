@@ -251,6 +251,12 @@ func sameCaseInput(host, edited types.Type, prog *ssa.Program) bool {
 					return false
 				}
 			}
+			// Opaque values have a model layout of their own. Once the
+			// declaration and type arguments match, their private Go
+			// representation (including slices in time.Location) is irrelevant.
+			if opaqueType(x) && opaqueType(y) {
+				return true
+			}
 			return same(x.Underlying(), y.Underlying())
 		case *types.Struct:
 			y, ok := b.(*types.Struct)

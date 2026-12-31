@@ -375,3 +375,37 @@ func TestMain(*testing.M){st.CompiledTestMain(nil)}
 		t.Error(err, out)
 	}
 }
+
+func TestCaseOverlayLibraryFields(t *testing.T) {
+	dir := docModule(t)
+	const src = `package example
+import ("testing";"sync"; st "github.com/loov/schedtest")
+type Lock struct { Mu sync.Mutex }
+func lock(s *st.Scenario,x *Lock){s.Go("check",func(*st.Actor){x.Mu.Lock();x.Mu.Unlock()})}
+func stamp(s *st.Scenario,x *Stamp){s.Go("check",func(*st.Actor){})}
+func history(s *st.Scenario,h *st.History[int,int],x *Stamp){s.Go("check",func(*st.Actor){ h.End(h.Begin(1),1) })}
+func step(s,x int)(int,int){return s,x}
+func TestCases(t *testing.T){
+ configs:=[]st.ModelConfig{}
+ for _, fields:=range []string{"At time.Time","At time.Duration"}{
+  configs=append(configs,st.ModelConfig{Overlay:map[string][]byte{"stamp.go":[]byte("package example\nimport \"time\"\ntype Stamp struct{"+fields+"}\n")}})
+ }
+ st.RunWithVariants(t,configs,func(t *testing.T){
+  for i,cfg:=range configs{
+   if _,err:=st.CompileCaseWithConfig(cfg,new(Lock),lock);err!=nil{t.Fatal(err)}
+   _,ordinary:=st.CompileCaseWithConfig(cfg,new(Stamp),stamp)
+   _,linear:=st.CompileLinearCase(cfg,0,step,Stamp{},history)
+   for _,err:=range []error{ordinary,linear}{ if (err==nil)!=(i==0){ t.Fatalf("edit %d: %v",i,err) } }
+  }
+ })
+}
+`
+	for name, code := range map[string]string{"case_test.go": src, "stamp.go": "package example\nimport \"time\"\ntype Stamp struct { At time.Time }\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(code), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, err := goTest(dir, "."); err != nil {
+		t.Fatal(err, out)
+	}
+}
