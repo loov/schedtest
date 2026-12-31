@@ -1531,7 +1531,7 @@ func (b *laneBody) binOp(x *ssa.BinOp) *lane.Fact {
 		b.compareLanes(x)
 		return b.Clean
 	}
-	if l.Values != nil && r.Values != nil && (!index || len(b.members) > 1 || b.indexed.n == 1) {
+	if l.Values != nil && r.Values != nil && (!index || len(b.members) > 1) {
 		if vals, ok := calculate(x.Op, l.Values, r.Values, x.Type()); ok {
 			return b.Intern(lane.Fact{Values: vals, Index: index})
 		}
@@ -1545,7 +1545,7 @@ func (b *laneBody) binOp(x *ssa.BinOp) *lane.Fact {
 // agree reports whether a comparison gives every worker the same result, as a
 // check of the index against the number of lanes does.
 func (b *laneBody) agree(ins *ssa.BinOp, l, r *lane.Fact) bool {
-	if l.Values == nil || r.Values == nil || len(b.members) < 2 && b.indexed.n > 1 {
+	if l.Values == nil || r.Values == nil || len(b.members) < 2 {
 		return false
 	}
 	t := ins.X.Type()
