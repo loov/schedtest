@@ -22,6 +22,7 @@ func TestGoFlagsRun(t *testing.T) {
 		{"-run=TestA -run=TestB", nil, "TestB "},
 		{"-run=TestB -run=", nil, "TestA TestB TestC "},
 		// The command line overrides GOFLAGS, as in the go command.
+		{"-run=TestB", []string{"-run="}, "TestA TestB TestC "},
 		{"-run=TestB", []string{"-run=TestA"}, "TestA "},
 		{"-run=TestB", []string{".", "--", "-run=TestC"}, "TestC "},
 		{"-run=TestB", []string{".", "--", "-run="}, "TestA TestB TestC "},

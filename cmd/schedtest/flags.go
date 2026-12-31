@@ -182,7 +182,7 @@ type refusal struct {
 }
 
 var refusals = []refusal{
-	{"run", func(_ string, c config, _ string) bool { return c.filter != "" }, "would replace the pattern of this command"},
+	{"run", func(_ string, c config, _ string) bool { return c.filter != nil }, "would replace the pattern of this command"},
 	{"bench", func(mode string, _ config, _ string) bool { return replays(mode) }, "would replace the benchmark pattern of this command"},
 	{"skip", func(mode string, _ config, value string) bool { return replays(mode) && value != "" }, "could skip the test of the failure file"},
 	{"fuzz", func(mode string, _ config, value string) bool { return replays(mode) && value != "" }, "could start fuzzing instead of replaying the saved input"},

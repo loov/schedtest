@@ -101,7 +101,11 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	}
 	// The marker is a -run flag too, so that go test ignores the pattern in
 	// GOFLAGS. Pass it on when this command has none.
-	argv := []string{"test", "-count=1", "-v", req.Marker(), "-run", cmp.Or(c.filter, env["run"])}
+	pattern := env["run"]
+	if c.filter != nil {
+		pattern = *c.filter
+	}
+	argv := []string{"test", "-count=1", "-v", req.Marker(), "-run", pattern}
 	if replay != nil {
 		argv = append(argv, "-bench", c.bench)
 	}

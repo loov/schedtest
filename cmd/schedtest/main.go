@@ -84,10 +84,11 @@ func exitCode(err error) int {
 // config holds the flags of one command. Each command registers only the
 // flags it uses, so the others fail to parse instead of being ignored.
 type config struct {
-	filter, bench, out, cpu string
-	input                   string // failure file to preserve on replay
-	overlay                 bool
-	goTest                  []string
+	filter          *string // nil inherits -run from GOFLAGS
+	bench, out, cpu string
+	input           string // failure file to preserve on replay
+	overlay         bool
+	goTest          []string
 }
 
 // run dispatches the selected command using a package pattern or saved failure
@@ -128,7 +129,10 @@ func run(args []string) error {
 		flags.PrintDefaults()
 	}
 	if mode == "explore" || mode == "profile" {
-		flags.StringVar(&c.filter, "run", "", "Go test name pattern")
+		flags.Func("run", "Go test name pattern", func(pattern string) error {
+			c.filter = &pattern
+			return nil
+		})
 	}
 	out, help := "failure.json", "new file for the failure record"
 	switch mode {
@@ -169,10 +173,11 @@ func run(args []string) error {
 		for i, n := range names {
 			names[i] = "^" + regexp.QuoteMeta(n) + "$"
 		}
-		c.filter = strings.Join(names, "/")
+		pattern := strings.Join(names, "/")
 		if replay.Benchmark {
-			c.bench, c.filter = c.filter, "^$"
+			c.bench, pattern = pattern, "^$"
 		}
+		c.filter = &pattern
 		return runTests(mode, replay.Package, c, &replay)
 	}
 	return runTests(mode, cmp.Or(target, "."), c, nil)
