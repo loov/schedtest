@@ -22,9 +22,12 @@ var goTestFlags = func() map[string]bool {
  debug-vetprofile json linkshared modcacherw msan n race trimpath work x`) {
 		flags[name] = false
 	}
-	for _, name := range strings.Fields(`C asmflags buildmode compiler covermode coverpkg debug-actiongraph
- debug-runtime-trace debug-trace exec gccgoflags gcflags installsuffix ldflags mod modfile o overlay
+	for _, name := range strings.Fields(`C asmflags buildmode compiler covermode coverpkg
+ exec gccgoflags gcflags installsuffix ldflags mod modfile o overlay
  p pgo pkgdir tags toolexec vet`) {
+		flags[name] = true
+	}
+	for _, name := range debugOutputs {
 		flags[name] = true
 	}
 	return flags

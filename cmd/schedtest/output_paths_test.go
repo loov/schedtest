@@ -24,7 +24,7 @@ func TestPass(t *testing.T) {}`})
 
 func checkTraceInput(t *testing.T, file string, flags ...string) {
 	t.Helper()
-	r := command.Record{Scheduling: command.Model, Package: "example.test/paths/sub", Test: "TestPass", Schedule: "0", Cause: "boom"}
+	r := command.Record{Scheduling: command.Native, Package: "example.test/paths/sub", Test: "TestPass", Schedule: "0", Cause: "boom"}
 	if err := r.Save(file); err != nil {
 		t.Fatal(err)
 	}
@@ -137,4 +137,27 @@ func TestCoverageOutputDir(t *testing.T) {
 	outputModule(t)
 	checkTraceInput(t, "sub/saved.json", "-cover", "-outputdir=.", "-args", "-test.coverprofile=saved.json")
 	checkTraceInput(t, "sub/second.json", "-cover", "-coverprofile=second.json", "-quiet", "value", "-coverprofile=")
+}
+
+// An override after -- reaches go test but not the go list run in the
+// test package directory to resolve the recorded import path.
+func TestInheritedGoDebugOutput(t *testing.T) {
+	module(t, "paths", map[string]string{"sub/fail_test.go": `package sub
+import ("testing";"github.com/loov/schedtest/native")
+func TestPass(t *testing.T) {
+ native.Check(t, func(s *native.Scenario){
+  s.Go("actor", func(a *native.Actor){a.Fatal("boom")})
+ }, native.Options{})
+}`})
+	for _, name := range []string{"debug-runtime-trace", "debug-actiongraph", "debug-trace"} {
+		t.Run(name, func(t *testing.T) {
+			file := name + ".json"
+			c := config{input: "sub/" + file, goTest: []string{"-" + name + "=" + file}}
+			if err := checkGoOutputs(gosource.Build{}, "replay", "./sub", c, nil); err != nil {
+				t.Fatalf("explicit flag: %v", err)
+			}
+			t.Setenv("GOFLAGS", "-mod=mod -"+name+"="+file)
+			checkTraceInput(t, "sub/"+file, "-"+name+"=elsewhere")
+		})
+	}
 }

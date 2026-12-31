@@ -16,11 +16,21 @@ import (
 // output directory to the test binary.
 var profileFlags = []string{"blockprofile", "cpuprofile", "memprofile", "mutexprofile", "trace"}
 
+// These build flags write files from the go command itself.
+var debugOutputs = []string{"debug-actiongraph", "debug-runtime-trace", "debug-trace"}
+
 // checkGoOutputs protects the input and outputs of schedtest from files
 // created by go test. The go command itself creates the coverage profile
 // and copies the binary. The test binary writes the other profiles, so
 // flags after -args can change where those go.
 func checkGoOutputs(build gosource.Build, mode, target string, c config, env map[string]string) error {
+	// GOFLAGS also applies to go list and to builds in the package
+	// directory. Overrides for go test cannot redirect those writes.
+	for _, name := range debugOutputs {
+		if env[name] != "" {
+			return usageError("schedtest %s: -%s in GOFLAGS can overwrite files in other directories; pass it after -- instead", mode, name)
+		}
+	}
 	check := func(name, path string) error {
 		if path == "" {
 			return nil
@@ -71,7 +81,10 @@ func goOutputs(build gosource.Build, mode, target string, env map[string]string,
 			driver[f.name] = f.value
 		}
 	}
-	for _, name := range []string{"o", "debug-actiongraph", "debug-runtime-trace", "debug-trace"} {
+	if err := check("o", driver["o"]); err != nil {
+		return err
+	}
+	for _, name := range debugOutputs {
 		if err := check(name, driver[name]); err != nil {
 			return err
 		}
