@@ -179,7 +179,9 @@ which adds states, but changes no outcome.
 ## Lock state
 
 Contracts can call these methods on synchronization values, although
-the types do not declare them.
+the types do not declare them. The generated calls use generics, so
+the module containing the contract must declare `go 1.18` or later.
+This also applies to contracts in dependencies.
 
 | Type | Method | Meaning |
 | --- | --- | --- |
