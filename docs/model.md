@@ -396,10 +396,14 @@ execute.
   error with `%v`, `%s`, `%q`, `%x`, `%X` or `%w`. Other operands with
   methods such as `String`, custom errors in `Sprint`, custom errors
   with a `Format` method, nil pointers to custom errors, `Error` methods
-  that panic, `%w` for a non-nil non-error operand, the verbs `%T`,
-  `%p` and `%#v`, and explicit operand indexes fail as limitations. So
-  does a verb that does not fit an operand of a named type, because fmt
-  prints the type's name.
+  that panic, `%w` for a non-nil non-error operand, the verbs `%p` and
+  `%#v`, and explicit operand indexes fail as limitations.
+  A [typed snapshot](architecture.md#execution) can use `%T` in a
+  simple constant `Sprintf` format with scalar arguments. Managed frames
+  report a limitation for `%T`, including when `MaxInstructions` selects
+  that layout. Both layouts print Go's diagnostic for a plain mismatched
+  verb such as `%s` on a named integer without methods. Adding a flag,
+  width or precision to that mismatch reports a limitation.
   `errors.Is`, `As`, `AsType` and `Unwrap` call the `Is`, `As` and
   `Unwrap` methods of custom errors in the tree. Failure messages and
   the text of `errors.Join` do not call the `Error` method of a custom

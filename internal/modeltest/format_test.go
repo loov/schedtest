@@ -210,3 +210,41 @@ func TestFormatNames(t *testing.T) {
 		m.Search(t, schedtest.Options{})
 	}
 }
+
+// A constant format can use the Go type directly. General formatting
+// reconstructs named scalars only for plain verb mismatch diagnostics.
+func TestSprintfNamedTypes(t *testing.T) {
+	typeName := func(s *schedtest.Scenario) {
+		s.Go("type", func(a *schedtest.Actor) {
+			if got := fmt.Sprintf("%T", level(7)); got != "modeltest.level" {
+				a.Fatal(got)
+			}
+		})
+	}
+	mismatch := func(s *schedtest.Scenario) {
+		s.Go("mismatch", func(a *schedtest.Actor) {
+			if got := fmt.Sprintf([]string{"%s"}[0], level(7)); got != "%!s(modeltest.level=7)" {
+				a.Fatal(got)
+			}
+		})
+	}
+	explore := func(cfg schedtest.ModelConfig, setup func(*schedtest.Scenario)) error {
+		m, err := cfg.Compile(setup)
+		if err == nil {
+			_, err = m.Explore(schedtest.Options{})
+		}
+		return err
+	}
+	managed := schedtest.ModelConfig{MaxInstructions: 10000}
+	if err := explore(schedtest.ModelConfig{}, typeName); err != nil {
+		t.Error(err)
+	}
+	if err := explore(managed, typeName); !errors.As(err, new(schedtest.Limitation)) {
+		t.Errorf("want a limitation, got %v", err)
+	}
+	for _, cfg := range []schedtest.ModelConfig{{}, managed} {
+		if err := explore(cfg, mismatch); err != nil {
+			t.Error(err)
+		}
+	}
+}
