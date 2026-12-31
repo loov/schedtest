@@ -279,12 +279,13 @@ func sameCaseInput(host, edited types.Type, prog *ssa.Program) bool {
 
 func (v *variantBuild) reusesDefault(a *analysis) bool {
 	// Sentinels may list package errors that only some setups use.
-	// Reuse the ordinary setup only after proving the whole
-	// remaining configuration is empty. Other variants can change
+	// Both ordinary layouts are already available. Reuse the matching
+	// one if nothing else changed. Other variants can change
 	// code or instrumentation even without a new error identity.
 	if !a.usesSentinel && len(v.config.Sentinels) != 0 {
 		rest := v.config
 		rest.Sentinels = nil
+		rest.SharedMemory = false
 		if reflect.ValueOf(rest).IsZero() {
 			return true
 		}

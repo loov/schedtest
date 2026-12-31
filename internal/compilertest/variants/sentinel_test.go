@@ -38,13 +38,17 @@ func useMethod(s *st.Scenario) {
 
 func TestSentinels(t *testing.T) {
 	cfg := st.ModelConfig{Sentinels: []string{"os.ErrNotExist", "io/fs.ErrNotExist", "variants.emptyError", "variants.aliasError", "variants.firstError", "variants.secondError"}}
+	shared := cfg
+	shared.SharedMemory = true
 	edited := cfg
 	edited.Replace = replace(three).Replace
-	st.RunWithVariants(t, []st.ModelConfig{cfg, edited}, func(t *testing.T) {
+	st.RunWithVariants(t, []st.ModelConfig{cfg, shared, edited}, func(t *testing.T) {
 		cfg.Mode = st.ModelCompare
 		cfg.Check(t, identities, st.Options{})
-		if got := cfg.Check(t, setup, st.Options{}); got.Runs != 2 {
-			t.Fatal(got)
+		for _, c := range []st.ModelConfig{cfg, shared} {
+			if got := c.Check(t, setup, st.Options{}); got.Runs != 2 {
+				t.Fatal(got)
+			}
 		}
 		if got := edited.Check(t, setup, st.Options{}); got.Runs != 3 {
 			t.Fatal(got)

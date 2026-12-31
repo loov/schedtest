@@ -295,11 +295,10 @@ func lookupCompiledSite(setup any, shared bool, variant string) (compiledSite, e
 	site, ok := findSetup(file, line, key)
 	if variant != "" && ok && !errors.Is(site.reason, errAmbiguousSetup) {
 		edited := selection{variant, literal, shared}
-		if override, found := findSetup(file, line, edited); !override.unchanged {
+		if override, found := findSetup(file, line, edited); override.unchanged {
+			variant = "" // Select the ordinary layout below.
+		} else {
 			site, ok = override, found
-		} else if shared {
-			key.shared = true
-			site, ok = findSetup(file, line, key)
 		}
 	}
 	if !ok {

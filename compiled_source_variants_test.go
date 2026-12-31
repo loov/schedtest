@@ -50,10 +50,6 @@ func TestUnusedSentinelVariant(t *testing.T) {
 	cfg.Replace = map[string]string{}
 	cfg.Pools = map[string]string{}
 	cfg.Yield = []string{}
-	source, err := sourceConfig(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
 	meta, err := gosource.List(variantsDir)
 	if err != nil {
 		t.Fatal(err)
@@ -62,18 +58,25 @@ func TestUnusedSentinelVariant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := loadVariant(pkg, meta, paths, source, nil)
-	for _, tc := range []struct {
-		name  string
-		reuse bool
-	}{
-		{"setup", true}, {"withInput", true}, {"identities", false},
-	} {
-		r := setupRequest{host: pkg.Func(tc.name), variant: v, specialize: true}
-		layout, err := r.layout(frameShapes{})
-		src, reuse := layout.snapshot, layout.unchanged
-		if err != nil || reuse != tc.reuse || (len(src) == 0) != tc.reuse {
-			t.Fatal(tc.name, len(src), reuse, err, layout.rejection)
+	for _, shared := range []bool{false, true} {
+		cfg.SharedMemory = shared
+		source, err := sourceConfig(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := loadVariant(pkg, meta, paths, source, nil)
+		for _, tc := range []struct {
+			name  string
+			reuse bool
+		}{
+			{"setup", true}, {"withInput", true}, {"identities", false},
+		} {
+			r := setupRequest{host: pkg.Func(tc.name), variant: v, specialize: true}
+			layout, err := r.layout(frameShapes{})
+			src, reuse := layout.snapshot, layout.unchanged
+			if err != nil || reuse != tc.reuse || (len(src) == 0) != tc.reuse {
+				t.Fatal(tc.name, len(src), reuse, err, layout.rejection)
+			}
 		}
 	}
 }
