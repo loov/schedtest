@@ -270,7 +270,7 @@ func (q *boundedQueue) take() (v int) {
 	q.items = q.items[1:]
 	switch {
 	case v < 0:
-		//schedtest:assert v < 0
+		//schedtest:assert v == -1
 		return 0
 	}
 	return v
@@ -287,7 +287,7 @@ func TestAssert(t *testing.T) {
 				q.take()
 			}
 		})
-		s.Go("b", func(*schedtest.Actor) { q.put(-0) })
+		s.Go("b", func(*schedtest.Actor) { q.put(0) })
 	}, schedtest.Options{})
 
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
@@ -300,6 +300,26 @@ func TestAssert(t *testing.T) {
 	want := "boundedQueue.take assert len(q.items) > 0 && q.mu.Held()"
 	if _, err := m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("want %q, got %v", want, err)
+	}
+
+	// put requires nonnegative inputs. Seed the queue directly to
+	// exercise the case clause with both a sentinel and a bad value.
+	for _, value := range []int{-1, -2} {
+		m, err := schedtest.CompileCase(value, func(s *schedtest.Scenario, v int) {
+			q := &boundedQueue{limit: 1, items: []int{v}}
+			s.Go("a", func(*schedtest.Actor) { q.take() })
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(schedtest.Options{})
+		if value == -1 {
+			if err != nil {
+				t.Fatal(err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "boundedQueue.take assert v == -1") {
+			t.Fatalf("want failed assertion in case clause, got %v", err)
+		}
 	}
 }
 
