@@ -223,11 +223,10 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 	// Even a replay or a search limited to one processor must report
 	// callback exits if the caller requested workers.
 	m.isolate = m.isolate || opts.Workers > 1
-	var route []Choice
-	if err := m.validateSearch(opts, &route); err != nil {
+	opts, route, err := m.prepareSearch(opts)
+	if err != nil {
 		return Stats{}, err
 	}
-	opts = opts.forSchedule()
 	if opts.Workers > 1 {
 		opts.Workers = min(opts.Workers, runtime.GOMAXPROCS(0))
 	}
@@ -345,7 +344,6 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 	if opts.Graph != nil {
 		x.machine = recordGraph(m, opts.Graph)
 	}
-	var err error
 	// Claim the checkpoint before reading its coverage and hold it until
 	// the coverage is written back.
 	var cp *Checkpoint
@@ -657,24 +655,21 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 	return x.stats, nil
 }
 
-// validate rejects option combinations that Explore cannot run on m. Explain
-// and Verify use it to report or skip a mode without starting a search, so
-// every check that needs only the machine and the options belongs here.
+// validate rejects option combinations that Explore cannot run on m.
 func (m *Machine[Snapshot]) validate(opts Options) error {
-	// Even a replay or a search limited to one processor must report
-	// callback exits if the caller requested workers.
-	m.isolate = m.isolate || opts.Workers > 1
-	var route []Choice
-	if err := m.validateSearch(opts, &route); err != nil {
-		return err
-	}
-	opts = opts.forSchedule()
-	if opts.Symmetry && opts.Reduction == ReductionPartialOrder && m.untestable() == "" {
+	_, err := m.previewMode(opts)
+	return err
+}
+
+// previewMode prepares the same options as Explore without starting a search.
+func (m *Machine[Snapshot]) previewMode(opts Options) (Options, error) {
+	opts, _, err := m.prepareSearch(opts)
+	if err == nil && opts.Symmetry && opts.Reduction == ReductionPartialOrder && m.untestable() == "" {
 		// The combined search prepares a fresh lane walk. A caller
 		// can replace a callback and make the walk unavailable.
-		return m.walkFactory(*m).prepareTogether()
+		err = m.walkFactory(*m).prepareTogether()
 	}
-	return nil
+	return opts, err
 }
 
 func (m Machine[Snapshot]) prepareTogether() error {
@@ -684,28 +679,33 @@ func (m Machine[Snapshot]) prepareTogether() error {
 	return nil
 }
 
-// validateSearch also gives Explore the parsed schedule for replay.
-func (m *Machine[Snapshot]) validateSearch(opts Options, route *[]Choice) error {
+// prepareSearch checks the caller's options before dropping settings
+// ignored by replay. Return the same options we checked for this mode.
+func (m *Machine[Snapshot]) prepareSearch(opts Options) (Options, []Choice, error) {
 	if err := opts.validate(); err != nil {
-		return err
+		return opts, nil, err
 	}
 	if err := opts.Checkpoint.validateID(); err != nil {
-		return err
+		return opts, nil, err
 	}
 	if name := opts.without(onValue); name != "" {
-		return fmt.Errorf("schedtest: %s requires the native runner", name)
+		return opts, nil, fmt.Errorf("schedtest: %s requires the native runner", name)
 	}
 	if opts.OnCover != nil && len(m.goals) == 0 {
-		return fmt.Errorf("schedtest: OnCover requires a Cover goal")
+		return opts, nil, fmt.Errorf("schedtest: OnCover requires a Cover goal")
 	}
 	if opts.Storage != nil && m.StorageBytes == nil {
-		return fmt.Errorf("schedtest: Storage requires snapshot storage accounting")
+		return opts, nil, fmt.Errorf("schedtest: Storage requires snapshot storage accounting")
 	}
 	opts = opts.forSchedule()
-	var err error
-	if *route, err = parseSchedule(opts.Schedule); err != nil {
-		return err
+	route, err := parseSchedule(opts.Schedule)
+	if err != nil {
+		return opts, nil, err
 	}
+	return opts, route, m.validateMode(opts)
+}
+
+func (m *Machine[Snapshot]) validateMode(opts Options) error {
 	if opts.Verify && (opts.MaxRuns > 0 || opts.Exhaustive || opts.Workers > 1) {
 		return fmt.Errorf("schedtest: verification requires an unlimited serial value search")
 	}

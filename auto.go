@@ -15,10 +15,10 @@ func (m Machine[Snapshot]) Explain(o Options) string {
 		return "invalid options: " + err.Error()
 	}
 	mode := m.selectMode(&o)
-	if err := m.validate(o); err != nil {
+	o, err := m.previewMode(o)
+	if err != nil {
 		return "invalid options: " + err.Error()
 	}
-	o = o.forSchedule()
 	if o.Symmetry && o.Reduction == ReductionDPOR {
 		mode += ", symmetry by canonical key only"
 	} else if o.Symmetry && m.symmetryReason != "" && m.Canonical != nil {
