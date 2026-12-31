@@ -27,9 +27,11 @@ type NativeReplay struct {
 	Reproduced   bool
 }
 
-// ReplayNative projects a failing copied schedule onto actor entry,
-// Step and Choose. The scenario runs again, including real external calls.
-// Use only with scenarios that can stop between explicit steps.
+// ReplayNative checks failure on the original compiled machine, then
+// runs the real Go scenario in the recorded order of actor entries,
+// Step and Choose calls. Keep the initial state and callbacks unchanged.
+// Use only when external calls are safe to repeat and the actors can
+// stop at explicit steps.
 func (m Machine[Snapshot]) ReplayNative(t *testing.T, failure error) (NativeReplay, error) {
 	t.Helper()
 	f, ok := searchFailure(failure)

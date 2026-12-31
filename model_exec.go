@@ -23,8 +23,9 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Executor runs compiled register blocks on managed frames.
-// Memory operations check addresses and track accesses.
+// Executor runs generated Go blocks on managed frames. The compiled
+// test binary supplies the frame and memory for each step. Call [Compile]
+// to build a machine that runs these blocks.
 type Executor struct {
 	work           *workspace
 	compiledPrefix int // completed instructions before a panic in generated code

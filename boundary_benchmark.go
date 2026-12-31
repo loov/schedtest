@@ -8,13 +8,15 @@ import (
 	"testing"
 )
 
-// RunBenchmark runs a top-level Go benchmark in a child built with
-// compiled scenarios. Put setup, sub-benchmarks and the measured loop
-// inside body. The child handles calibration, -count and -cpu and prints
-// its own benchmark results. The parent skips its own measurement, which
-// is visible in verbose and JSON output. Profiling flags on go test
-// apply to the parent. Use schedtest profile to include the child.
-// As with Run, code outside body runs in both processes.
+// RunBenchmark runs a top-level benchmark with compiled scenarios.
+// Put setup, sub-benchmarks and the measured loop inside body. The
+// child handles calibration, -count and -cpu.
+//
+// By default the parent prints the child's results and skips its own
+// measurement. Verbose and JSON output show the skip. Profiling flags
+// on go test apply to the parent. Use schedtest profile to include the
+// child. With CompiledTestMain the child handles profiling directly
+// and reports the benchmark without a parent skip.
 func RunBenchmark(b *testing.B, body func(*testing.B)) {
 	b.Helper()
 	if strings.Contains(b.Name(), "/") {

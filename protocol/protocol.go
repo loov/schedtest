@@ -63,6 +63,7 @@ type Step struct {
 	Index  int
 }
 
+// String returns the action name followed by its index in brackets.
 func (s Step) String() string { return fmt.Sprintf("%s[%d]", s.Action, s.Index) }
 
 type edge[S comparable] struct {

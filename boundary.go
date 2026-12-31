@@ -23,19 +23,15 @@ import (
 	"github.com/loov/schedtest/internal/proctree"
 )
 
-// Run runs body in a copy of the package test binary built with
-// compiled scenarios. Call it once from a top-level test and put all
-// setup, subtests and cleanup inside body. Package initialization and
-// code outside body run again in the child.
+// Run runs body in a test binary with compiled scenarios. Call it once
+// from a top-level test and put setup, subtests and cleanup inside body.
+// By default the parent starts a child for that test. Initialization
+// and code outside body run again in the child. In a package using
+// CompiledTestMain, all selected tests already share one child.
 //
-// Use Check, Compile, CompileLinear and their case variants on local
-// scenarios. The compiler emits typed snapshots where possible and
-// emits resumable Go blocks for managed frames. Unsupported scenarios
-// fail at compilation. ModelReference and ModelCompare
-// check storage using the same generated actor code.
-//
+// Use [Check] for a single search or [Compile] to reuse a machine.
 // Select SharedMemory, Mode, ReusePools and resource limits inside body.
-// Declare changes to the reachable source with RunWithVariants.
+// Declare changes to the modeled source with [RunWithVariants].
 func Run(t *testing.T, body func(*testing.T)) {
 	t.Helper()
 	RunWithVariants(t, nil, body)
@@ -47,9 +43,10 @@ func Run(t *testing.T, body func(*testing.T)) {
 // Mode can change at runtime. Declare SharedMemory with a source variant
 // to request that layout. Ordinary Run configurations remain available.
 //
-// The parent and child both construct configs before entering body.
-// Keep them deterministic. Source changes affect only modeled code.
-// Native replay cannot apply source overlays.
+// Keep configs deterministic. A per-test child constructs them again.
+// With CompiledTestMain, declare the variants in TestMain as well.
+// Source changes affect only modeled code. Native replay cannot apply
+// source overlays.
 func RunWithVariants(t *testing.T, configs []ModelConfig, body func(*testing.T)) {
 	t.Helper()
 	sources, err := declaredSources(configs)

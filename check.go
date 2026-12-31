@@ -2,8 +2,8 @@ package schedtest
 
 import "testing"
 
-// Check explores a named or inline scenario inside Run or RunBenchmark.
-// Unsupported operations fail the test during compilation.
+// Check explores a named or inline scenario and fails t on a compilation
+// or search error. Like [Compile], it requires a compiled test binary.
 func Check(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
 	return ModelConfig{}.Check(t, setup, opts)
@@ -17,7 +17,7 @@ func (cfg ModelConfig) Check(t testing.TB, setup func(*Scenario), opts Options) 
 }
 
 // CheckCase copies input into a compiled scenario and searches it.
-// Call it inside [Run] or [RunBenchmark].
+// Like [Check], it requires a compiled test binary.
 func CheckCase[Case any](t testing.TB, input Case, setup func(*Scenario, Case), opts Options) Stats {
 	t.Helper()
 	return ModelConfig{}.checkScenario(t, setup, bindCase(input, setup), opts)
