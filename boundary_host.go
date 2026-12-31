@@ -22,11 +22,9 @@ func (ModelConfig) checkScenario(t testing.TB, _ any, _ *compiledCase, _ Options
 }
 
 // Only a compiled child needs to adapt a typed machine to ModelState.
-type compiledExecution[S comparable] struct {
-	workspace *visited.Scratch[S]
-}
+type compiledExecution[S comparable] struct{}
 
-func (e *compiledExecution[S]) scratch() *visited.Scratch[S] { return e.workspace }
+func (*compiledExecution[S]) scratch() *visited.Scratch[S] { return nil }
 
 func (*compiledExecution[S]) scheduling() command.Scheduling { return command.Machine }
 
