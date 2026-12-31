@@ -69,10 +69,14 @@ func (c *compiler) validateOnce() error {
 		for _, b := range fn.Blocks {
 			for _, ins := range c.code(b) {
 				switch v := ins.(type) {
-				case *ssa.DebugRef, *ssa.Phi, *ssa.If, *ssa.Jump, *ssa.Return, *ssa.FieldAddr, *ssa.ChangeType, *ssa.Convert, *ssa.Store:
+				case *ssa.DebugRef, *ssa.Phi, *ssa.If, *ssa.Jump, *ssa.Return, *ssa.FieldAddr, *ssa.ChangeType, *ssa.Convert:
 					continue
 				case *ssa.UnOp:
-					if v.Op != token.ARROW {
+					if v.Op != token.ARROW && c.nilCheck(ins) == nil {
+						continue
+					}
+				case *ssa.Store:
+					if c.nilCheck(ins) == nil {
 						continue
 					}
 				case *ssa.BinOp:
