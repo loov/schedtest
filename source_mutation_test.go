@@ -127,7 +127,7 @@ func TestSourceMutationScript(t *testing.T) {
 		},
 		Resume: func(s ModelState, c Choice) ModelState { return 1 },
 	}
-	search.Bind(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"writer"}}
+	testBindings(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"writer"}}
 	change := changedResult()
 	run := func(s Script) (MutationResult, error) {
 		return change.Run(func(ModelConfig) (Stats, error) {

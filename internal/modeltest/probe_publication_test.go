@@ -10,7 +10,7 @@ import (
 	st "github.com/loov/schedtest"
 )
 
-func checkMutation[S comparable](t *testing.T, m st.Machine[S], broken, model, deadlock bool) {
+func checkMutation(t *testing.T, m explorable, broken, model, deadlock bool) {
 	t.Helper()
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionEntry, Verify: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 		if opts.Compact && model {

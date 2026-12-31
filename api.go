@@ -18,11 +18,6 @@ func Transition[T comparable](s *Scenario, observe func() T, valid func(before, 
 	search.Transition(s, observe, valid)
 }
 
-// Compiled is the reusable machine returned by [Compile]. Call
-// m.Search(t, opts) to fail the test on the first error or m.Explore(opts)
-// to inspect the statistics and error yourself.
-type Compiled = search.Machine[ModelState]
-
 // ModelState identifies an immutable snapshot within one [Compiled] machine.
 type ModelState = search.ModelState
 
@@ -39,7 +34,7 @@ const (
 // or Scenario.Cover and whether it exists. Call the condition only with
 // states from m. It reads the saved state without advancing the schedule.
 func LookupPredicate(m Compiled, name string) (func(ModelState) bool, bool) {
-	return search.LookupPredicate(m, name)
+	return search.LookupPredicate(modelMachine(m), name)
 }
 
 // Options controls a search. The zero value allows up to 1000 steps per
@@ -88,10 +83,6 @@ type Choice = search.Choice
 // A non-nil empty path encodes as "[]" to replay zero steps. A nil
 // path leaves the schedule unspecified.
 func Schedule(path []Choice) string { return search.Schedule(path) }
-
-// Script describes a regression path by actor, operation and predicate
-// names. The zero value is an empty script.
-type Script = search.Script
 
 // Witness describes the first path to a coverage goal and a shorter replay.
 type Witness = search.Witness

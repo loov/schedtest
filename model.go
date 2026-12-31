@@ -107,7 +107,7 @@ func Compile(setup func(*Scenario)) (Compiled, error) {
 
 // Compile binds a named or inline scenario in a compiled test binary.
 func (cfg ModelConfig) Compile(setup func(*Scenario)) (Compiled, error) {
-	return cfg.compileScenario(setup, nil, crossCheck())
+	return compiledResult(cfg.compileScenario(setup, nil, crossCheck()))
 }
 
 // CompileCase builds a scenario with a fixed input value. Like [Compile],
@@ -130,7 +130,7 @@ type compiledCase struct {
 // native run gets a shallow copy of a pointer input. Data it references
 // is shared between runs.
 func CompileCaseWithConfig[Case any](cfg ModelConfig, input Case, setup func(*Scenario, Case)) (Compiled, error) {
-	return cfg.compileScenario(setup, bindCase(input, setup), crossCheck())
+	return compiledResult(cfg.compileScenario(setup, bindCase(input, setup), crossCheck()))
 }
 
 func bindCase[C any](input C, setup func(*Scenario, C)) *compiledCase {

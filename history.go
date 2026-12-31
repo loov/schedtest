@@ -81,7 +81,7 @@ func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S
 	if step == nil {
 		return Compiled{}, fmt.Errorf("schedtest: missing reference step")
 	}
-	terminal := func(m Compiled, reference bool) func(ModelState) error {
+	terminal := func(m modelMachine, reference bool) func(ModelState) error {
 		return linearTerminal(m, initial, step, reference)
 	}
 	m, err := cfg.compileScenario(source, &compiledCase{value: input, history: []reflect.Type{reflect.TypeFor[I](), reflect.TypeFor[O]()}, terminal: terminal}, crossCheck())
@@ -98,7 +98,7 @@ func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S
 		h := new(History[I, O])
 		return nativeRunner(p, names, func(s *Scenario) { setup(s, h) }, func() error { return check(h.Operations()) })(t, f)
 	}
-	return m, nil
+	return Compiled(m), nil
 }
 
 // linearPrefix caches reference states after consecutive calls that cannot
@@ -146,7 +146,7 @@ func (p *linearPrefix[S, I, O]) check(common int, initial S, step func(S, I) (S,
 
 // linearTerminal checks completed histories and reruns a failed prefix check
 // from the start to report full call positions.
-func linearTerminal[S comparable, I any, O comparable](plan Compiled, initial S, step func(S, I) (S, O), reference bool) func(ModelState) error {
+func linearTerminal[S comparable, I any, O comparable](plan modelMachine, initial S, step func(S, I) (S, O), reference bool) func(ModelState) error {
 	pool := sync.Pool{New: func() any { return new(linearPrefix[S, I, O]) }}
 	return func(state ModelState) error {
 		if err := plan.Terminal(state); err != nil {

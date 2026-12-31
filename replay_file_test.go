@@ -26,7 +26,7 @@ func TestReplayScheduling(t *testing.T) {
 		},
 		Resume: func(s ModelState, c Choice) ModelState { steps++; return 1 },
 	}
-	search.Bind(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"worker"}}
+	testBindings(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"worker"}}
 	var script Script
 	script.Run("worker")
 	if _, err := m.Explore(Options{}); err == nil {

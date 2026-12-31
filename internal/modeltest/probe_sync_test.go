@@ -11,7 +11,7 @@ import (
 	"github.com/loov/schedtest/internal/fixturetest"
 )
 
-func litmusViolation[S comparable](t *testing.T, m st.Machine[S], opts st.Options) *st.Failure {
+func litmusViolation(t *testing.T, m explorable, opts st.Options) *st.Failure {
 	t.Helper()
 	_, err := m.Explore(opts)
 	f, ok := errors.AsType[*st.Failure](err)

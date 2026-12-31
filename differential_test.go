@@ -93,7 +93,7 @@ func TestLaneReductions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			reached, _, _ := reach(m)
+			reached, _, _ := reach(modelMachine(m))
 			want := false
 			for s := range reached {
 				want = want || m.Check(s) != nil

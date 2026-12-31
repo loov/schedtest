@@ -92,7 +92,7 @@ func TestCheckpointCover(t *testing.T) {
 	}
 	// Reusing the checkpoint with a different set of goals must fail,
 	// even after the original search has finished.
-	search.Bind(&m).Goals[0] = search.NewGoal("changed", func(ModelState) bool { return true })
+	testBindings(&m).Goals[0] = search.NewGoal("changed", func(ModelState) bool { return true })
 	if _, err := m.Explore(Options{Checkpoint: cp}); err == nil {
 		t.Fatal("accepted changed goals")
 	}
@@ -129,7 +129,7 @@ func TestCheckpointFailedCoverage(t *testing.T) {
 	}
 	for _, hold := range []func(ModelState) bool{func(ModelState) bool { panic("goal") }, func(ModelState) bool { return false }} {
 		cp := &Checkpoint{ID: "failed"}
-		search.Bind(&m).Goals = []search.Goal[ModelState]{search.NewGoal("never", hold)}
+		testBindings(&m).Goals = []search.Goal[ModelState]{search.NewGoal("never", hold)}
 		if _, err := m.Explore(Options{Checkpoint: cp}); err == nil {
 			t.Fatal("missing failure")
 		}

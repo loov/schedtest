@@ -8,8 +8,8 @@ import (
 
 const compiledChild = false
 
-func (ModelConfig) compileScenario(any, *compiledCase, modeCheck) (Compiled, error) {
-	return Compiled{}, errMissingBoundary
+func (ModelConfig) compileScenario(any, *compiledCase, modeCheck) (modelMachine, error) {
+	return modelMachine{}, errMissingBoundary
 }
 
 func (ModelConfig) checkScenario(t testing.TB, _ any, _ *compiledCase, _ Options) Stats {

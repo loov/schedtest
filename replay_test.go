@@ -106,9 +106,9 @@ func TestReplayOwnFailure(t *testing.T) {
 		"verify symmetry":             {Symmetry: true, Verify: true},
 		"storage limit":               {MaxBytes: 1 << 30},
 	}
-	replayModes(t, "lanes", lanes, safety)
-	replayModes(t, "lanes", lanes, interpreted)
-	replayModes(t, "lanes", lanes, map[string]Options{"graph": {Graph: new(StateGraph)}})
+	replayModes(t, "lanes", modelMachine(lanes), safety)
+	replayModes(t, "lanes", modelMachine(lanes), interpreted)
+	replayModes(t, "lanes", modelMachine(lanes), map[string]Options{"graph": {Graph: new(StateGraph)}})
 	replayModes(t, "violation", violating(twoWriters()), safety)
 	replayModes(t, "deadlock", stops, safety)
 	replayModes(t, "table", table, map[string]Options{"compact": {Compact: true}, "audit": {Compact: true, Audit: true}})

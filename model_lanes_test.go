@@ -471,7 +471,7 @@ func checkLanes(t *testing.T, name string, setup func(*Scenario), drops, fails b
 		t.Fatal(name, err)
 	}
 	for _, off := range []bool{true, false} {
-		search.Bind(&m).Untested = off
+		testBindings(&m).Untested = off
 		got, err := m.Explore(Options{Symmetry: true})
 		if off {
 			// The search tries every index, so it finds this failure anyway.
@@ -508,7 +508,7 @@ func BenchmarkLaneChecker(b *testing.B) {
 				if err != nil {
 					b.Fatal(err)
 				}
-				search.Bind(&m).Untested = !test
+				testBindings(&m).Untested = !test
 				var st Stats
 				for b.Loop() {
 					st, err = m.Explore(Options{Symmetry: true})
@@ -567,7 +567,7 @@ func TestLaneSuspendedCallback(t *testing.T) {
 	}
 	for _, walk := range []bool{true, false} {
 		if !walk {
-			search.Bind(&m).WalkFactory = nil
+			testBindings(&m).WalkFactory = nil
 		}
 		st, err := m.Explore(Options{Symmetry: true})
 		if err != nil || !st.Complete || st.SymmetryDropped != "" {
@@ -661,7 +661,7 @@ func BenchmarkLaneKey(b *testing.B) {
 func TestOversizedLanes(t *testing.T) {
 	p := &modelExecution{compiledProgram: &compiledProgram{reference: true}, fixedEnd: 10000, indexed: &lanes{n: 65}}
 	p.copies = []*image{{modelExecution: p, actors: make([]thread, 65)}}
-	var m Compiled
+	var m modelMachine
 	p.indexedReduction(&m)
 	if m.Canonical != nil || len(p.indexed.shared) != 0 || len(p.indexed.captures) != 0 {
 		t.Fatal("scanned oversized lanes")

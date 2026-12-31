@@ -30,7 +30,7 @@ type modelExecution struct {
 	asymmetric string
 	// laneWords is the buffer of laneIDs.
 	laneWords     []int64
-	fullCopy      func() Compiled
+	fullCopy      func() modelMachine
 	backings      map[backing]*backing
 	scratchWords  []byte
 	scratchRanges []object

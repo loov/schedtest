@@ -7,14 +7,8 @@ import (
 	"time"
 )
 
-// Script describes a regression path by actor, operation and predicate
-// names. The zero value is an empty script.
-type Script struct {
-	MaxSteps    int      // default 1000
-	WeakFair    bool     // require continuously ready actors to run
-	FairActions []Action // require each continuously enabled action to run
-	commands    []scriptCommand
-}
+// Commands records the steps of a scenario script in execution order.
+type Commands []scriptCommand
 
 type commandKind uint8
 
@@ -35,24 +29,24 @@ type scriptCommand struct {
 
 // Run executes one actor until it blocks or returns. It must take at
 // least one step. Use Choose for a step with multiple alternatives.
-func (s *Script) Run(actor string) {
-	s.commands = append(s.commands, scriptCommand{kind: runActor, actor: actor})
+func (s *Commands) Run(actor string) {
+	*s = append(*s, scriptCommand{kind: runActor, actor: actor})
 }
 
 // Through runs actor up to and including the next step with this label.
 // The initial actor entry does not count as a step with that label.
-func (s *Script) Through(actor, label string) {
-	s.commands = append(s.commands, scriptCommand{kind: throughStep, actor: actor, label: label})
+func (s *Commands) Through(actor, label string) {
+	*s = append(*s, scriptCommand{kind: throughStep, actor: actor, label: label})
 }
 
 // Choose runs actor through a ChooseNamed call and selects option.
-func (s *Script) Choose(actor, label, option string) {
-	s.commands = append(s.commands, scriptCommand{kind: chooseOption, actor: actor, label: label, option: option})
+func (s *Commands) Choose(actor, label, option string) {
+	*s = append(*s, scriptCommand{kind: chooseOption, actor: actor, label: label, option: option})
 }
 
 // Advance requires the next clock jump to have the given duration.
-func (s *Script) Advance(delay time.Duration) {
-	s.commands = append(s.commands, scriptCommand{kind: advanceClock, delay: delay})
+func (s *Commands) Advance(delay time.Duration) {
+	*s = append(*s, scriptCommand{kind: advanceClock, delay: delay})
 }
 
 // Predicate names a read-only condition for Script.Expect, Script.Until
@@ -88,40 +82,28 @@ func LookupPredicate(m Machine[ModelState], name string) (func(ModelState) bool,
 }
 
 // Expect checks a named predicate without advancing the schedule.
-func (s *Script) Expect(name string) {
-	s.commands = append(s.commands, scriptCommand{kind: expectState, label: name})
+func (s *Commands) Expect(name string) {
+	*s = append(*s, scriptCommand{kind: expectState, label: name})
 }
 
 // Until runs actor until the named predicate becomes true. It must be
 // false on entry, so the script witnesses the transition.
-func (s *Script) Until(actor, name string) {
-	s.commands = append(s.commands, scriptCommand{kind: untilState, actor: actor, label: name})
+func (s *Commands) Until(actor, name string) {
+	*s = append(*s, scriptCommand{kind: untilState, actor: actor, label: name})
 }
 
 // Check runs one prefix on a compiled scenario, checking its transitions,
 // terminal state, eventual conditions and recurring responses. Other actors
 // may remain runnable.
 // It returns the executed steps for use with Schedule.
-func (s Script) Check(t testing.TB, m Machine[ModelState]) []Choice {
+func (s Commands) Check(t testing.TB, m Machine[ModelState], opts Options) []Choice {
 	t.Helper()
-	path, err := s.Execute(m, true)
+	path, err := s.Execute(m, opts, true)
 	ReportRun(t, m.scheduling(), Options{}, Stats{Runs: 1, Steps: len(path)}, err)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return path
-}
-
-// Resolve checks each instruction against the current offers. Group
-// members use name[index]. "go" and "timer" select a unique runnable
-// child or callback. Qualify by function ("go:read") and optionally
-// by live instance ("go:read[1]"). Resolve takes up to MaxSteps steps
-// and runs the machine's step checks, such as invariants and
-// transitions, after each one. It stops at the first failure and returns
-// the steps taken so far. Use Check to also check termination and
-// progress.
-func (s Script) Resolve(m Machine[ModelState]) ([]Choice, error) {
-	return s.Execute(m, false)
 }
 
 type compiledScript[S comparable] struct {
@@ -146,12 +128,12 @@ func (r *scriptRun) expect(err error) error {
 	return err
 }
 
-func (s Script) Execute(m Machine[ModelState], check bool) (path []Choice, err error) {
+func (s Commands) Execute(m Machine[ModelState], opts Options, check bool) (path []Choice, err error) {
 	bindings := m.bind.Execution.script()
-	if len(s.commands) == 0 || m.bind.Managed == nil && (bindings == nil || bindings.labels == nil) {
+	if len(s) == 0 || m.bind.Managed == nil && (bindings == nil || bindings.labels == nil) {
 		return nil, fmt.Errorf("schedtest: a script needs a compiled scenario and at least one command")
 	}
-	opts := Options{MaxSteps: s.MaxSteps, WeakFair: s.WeakFair, FairActions: s.FairActions}
+
 	if check {
 		if err := opts.defaults(m.scheduling()); err != nil {
 			return nil, err
@@ -180,7 +162,7 @@ func (s Script) Execute(m Machine[ModelState], check bool) (path []Choice, err e
 			return nil, err
 		}
 	}
-	err = r.play(s.commands, check)
+	err = r.play(s, check)
 	if r.mismatch != nil {
 		return r.Path, r.mismatch
 	}
@@ -352,8 +334,8 @@ type scriptFailure struct {
 	predicate bool
 }
 
-func (r *scriptRun) failure(s Script, check bool, err error) *Failure {
-	commands := s.commands
+func (r *scriptRun) failure(s Commands, check bool, err error) *Failure {
+	commands := s
 	context := "script completion"
 	switch {
 	case r.command == 0:
@@ -367,12 +349,12 @@ func (r *scriptRun) failure(s Script, check bool, err error) *Failure {
 		context += fmt.Sprintf(" (%v)", r.shortReplay())
 	}
 	f := &Failure{Run: 1, Path: r.Path, Cause: err, requested: r.route, script: &scriptFailure{
-		commands: append([]scriptCommand(nil), s.commands...), context: context,
-		check: check, weakFair: s.WeakFair, customFair: len(s.FairActions) > 0, maxSteps: r.maxSteps,
+		commands: append([]scriptCommand(nil), s...), context: context,
+		check: check, weakFair: r.opts.WeakFair, customFair: len(r.opts.FairActions) > 0, maxSteps: r.maxSteps,
 		Missed: r.missed, predicate: r.predicate,
 	}}
 	if check {
-		f.weakFair, f.customFair = s.WeakFair, len(s.FairActions) > 0
+		f.weakFair, f.customFair = r.opts.WeakFair, len(r.opts.FairActions) > 0
 	}
 	r.m.diagnose(f, r.opts, false)
 	var history strings.Builder

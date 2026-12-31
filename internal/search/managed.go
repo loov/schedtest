@@ -19,3 +19,6 @@ type Managed interface {
 	NamedVariant(ModelState, int, string) (int, bool, error)
 	SelectChild(ModelState, ActorSelector) (int, *Choice, error)
 }
+
+// ManagedOf returns the heap operations of a compiled scenario, if any.
+func ManagedOf(m Machine[ModelState]) Managed { return m.bind.Managed }

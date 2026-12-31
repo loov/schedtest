@@ -27,7 +27,7 @@ func progressOptions(stutter bool) st.Options {
 	return st.Options{Stutter: true, FairActions: []st.Action{fair}}
 }
 
-func unmet[S comparable](t *testing.T, m st.Machine[S], opts st.Options) []st.Choice {
+func unmet(t *testing.T, m explorable, opts st.Options) []st.Choice {
 	t.Helper()
 	_, err := m.Explore(opts)
 	f, ok := errors.AsType[*st.Failure](err)

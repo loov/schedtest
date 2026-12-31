@@ -16,7 +16,9 @@ type Replay[S comparable] struct {
 	fixtureargs.Replay
 }
 
-func escaped[S comparable](invariant bool, t *testing.T, m st.Machine[S], opts st.Options) *st.Failure {
+func escaped(invariant bool, t *testing.T, m interface {
+	Explore(st.Options) (st.Stats, error)
+}, opts st.Options) *st.Failure {
 	t.Helper()
 	_, err := m.Explore(opts)
 	var f *st.Failure

@@ -33,7 +33,7 @@ func probeAliasPanic[S comparable](pair fixturetest.Machine[S]) probeChecks {
 			if err != nil {
 				t.Fatal(cfg, err)
 			}
-			if got := aliasFault(t, ref); got != want {
+			if got := aliasFault(t, st.Machine[st.ModelState](ref)); got != want {
 				t.Fatalf("%v: %#v != %#v", cfg, got, want)
 			}
 		}
@@ -41,7 +41,7 @@ func probeAliasPanic[S comparable](pair fixturetest.Machine[S]) probeChecks {
 	return probeChecks{check, compare}
 }
 
-func escapedPanic[S comparable](t *testing.T, m st.Machine[S], schedule string) *st.Failure {
+func escapedPanic(t *testing.T, m explorable, schedule string) *st.Failure {
 	t.Helper()
 	_, err := m.Explore(st.Options{Schedule: schedule})
 	var f *st.Failure

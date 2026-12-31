@@ -18,19 +18,19 @@ func TestRecordingStandsAside(t *testing.T) {
 			s.Go("add", func(a *Actor) { a.Step("add"); x[i] += step })
 		}
 	}
-	compile := func(step int) Compiled {
+	compile := func(step int) modelMachine {
 		m, err := CompileCase(step, setup)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return m
+		return modelMachine(m)
 	}
 	m, other := compile(1), compile(2)
 	reduced := Options{Reduction: ReductionPartialOrder}
 	full := m.Search(t, Options{})
 	records := false
 	record := search.Bind(&m).RecordResume
-	search.Bind(&m).RecordResume = func(current Compiled, rec *search.StepRecord) func(ModelState, Choice) ModelState {
+	search.Bind(&m).RecordResume = func(current modelMachine, rec *search.StepRecord) func(ModelState, Choice) ModelState {
 		resume := record(current, rec)
 		records = resume != nil
 		return resume
@@ -107,7 +107,7 @@ func TestReaderExitAccess(t *testing.T) {
 		second := park(2, 2, "RWMutex.RUnlock")
 		record := func(c Choice) search.Access {
 			rec := new(search.StepRecord)
-			search.Bind(&m).RecordResume(m, rec)(s, c)
+			testBindings(&m).RecordResume(modelMachine(m), rec)(s, c)
 			return rec.Access
 		}
 		before := m.Access(s, 0)

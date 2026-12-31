@@ -24,7 +24,7 @@ func TestScriptEnd(t *testing.T) {
 		Resume:   func(s ModelState, c Choice) ModelState { return 1 },
 		Terminal: func(s ModelState) error { return Deadlock(0) },
 	}
-	search.Bind(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"writer"}}
+	testBindings(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"writer"}}
 	var script Script
 	script.Run("writer")
 	if _, err := script.Execute(m, true); !errors.Is(err, Deadlock(0)) {
@@ -56,7 +56,7 @@ func TestScriptLimitsAndFairness(t *testing.T) {
 		},
 		Resume: func(s ModelState, c Choice) ModelState { return s + 1 },
 	}
-	search.Bind(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"work", "exit"}}
+	testBindings(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"work", "exit"}}
 	var script Script
 	script.Run("work")
 	script.MaxSteps = -1
@@ -126,7 +126,7 @@ func TestScriptReplay(t *testing.T) {
 		},
 		Resume: func(s ModelState, c Choice) ModelState { return 1 },
 	}
-	search.Bind(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"writer"}}
+	testBindings(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"writer"}}
 	var script Script
 	script.Run("writer")
 	for _, raw := range []string{"invalid", "[]", "0,0", "1", "0.1", "@1s", "0"} {
@@ -143,7 +143,7 @@ func TestScriptReplayClock(t *testing.T) {
 	previous := *search.ReplayFlag
 	t.Cleanup(func() { *search.ReplayFlag = previous })
 	m := Compiled{Delay: func(ModelState) time.Duration { return time.Second }, Resume: func(s ModelState, c Choice) ModelState { return s + 1 }}
-	search.Bind(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram)}
+	testBindings(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram)}
 	var script Script
 	script.Advance(time.Second)
 	for _, raw := range []string{"@1s", "@2s"} {
@@ -163,7 +163,7 @@ func TestScriptFailureContext(t *testing.T) {
 		Offer:  func(ModelState, int) (string, int) { return "work", 1 },
 		Resume: func(s ModelState, c Choice) ModelState { return s + 1 },
 	}
-	search.Bind(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"write"}}
+	testBindings(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"write"}}
 	var script Script
 	script.Through("write", "work")
 	*search.ReplayFlag = "0,0"
@@ -203,7 +203,7 @@ func TestScriptCommandErrors(t *testing.T) {
 		},
 		Resume: func(s ModelState, c Choice) ModelState { return 1 },
 	}
-	search.Bind(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"writer"}}
+	testBindings(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"writer"}}
 	var twice Script
 	twice.Run("writer")
 	twice.Run("writer")
@@ -221,4 +221,8 @@ func TestScriptCommandErrors(t *testing.T) {
 	if _, err := once.Resolve(m); err == nil || !strings.Contains(err.Error(), `"writer" requires a choice at "write"`) {
 		t.Fatal(err)
 	}
+}
+
+func testBindings(m *Compiled) *search.Bindings[ModelState] {
+	return search.Bind((*modelMachine)(m))
 }

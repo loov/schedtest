@@ -19,11 +19,11 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-type modeCheck func(cfg ModelConfig, scenario, input any, linear bool, prepare func(bool) Compiled) error
+type modeCheck func(cfg ModelConfig, scenario, input any, linear bool, prepare func(bool) modelMachine) error
 
 var errMissingBoundary = fmt.Errorf("schedtest: use Run or RunBenchmark around the model call")
 
-type terminalCheck func(Compiled, bool) func(ModelState) error
+type terminalCheck func(modelMachine, bool) func(ModelState) error
 
 // Every invocation supplies its own input and budgets, even when it
 // shares the scenario and generated code with another machine.
@@ -43,7 +43,7 @@ type modelBinding struct {
 	executionConfig
 }
 
-func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoot, check modeCheck, terminal terminalCheck, history ...reflect.Type) (machine Compiled, err error) {
+func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoot, check modeCheck, terminal terminalCheck, history ...reflect.Type) (machine modelMachine, err error) {
 	if compiled == nil || compiled.code == nil || *compiled.code == nil {
 		return machine, errMissingBoundary
 	}
@@ -92,7 +92,7 @@ func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoo
 		search.Bind(&machine).Built = &original
 	}
 	if check != nil {
-		err = check(cfg, scenario, input, len(history) != 0, func(shared bool) Compiled {
+		err = check(cfg, scenario, input, len(history) != 0, func(shared bool) modelMachine {
 			// Crosscheck can also schedule memory accesses in the same source graph.
 			checked := binding
 			checked.shared = checked.shared || shared

@@ -131,7 +131,7 @@ func TestVerifySwaps(t *testing.T) {
 		if _, err := probe.Explore(Options{}); err != nil {
 			t.Fatal(kind, err)
 		}
-		classes, err := search.VerifyExchange(m)
+		classes, err := search.VerifyExchange(modelMachine(m))
 		if err != nil {
 			t.Fatal(kind, err)
 		}

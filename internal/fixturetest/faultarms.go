@@ -88,7 +88,7 @@ func (c Fault[S]) Compare(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := faultArms(t, m, c.Bad, nil)
+		got := faultArms(t, st.Machine[st.ModelState](m), c.Bad, nil)
 		if got.Cause != want.Cause || !slices.Equal(got.Path, want.Path) {
 			t.Fatalf("%#v != %#v", got, want)
 		}

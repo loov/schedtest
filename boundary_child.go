@@ -115,21 +115,21 @@ func (cfg ModelConfig) bindScenario(setup any, input *compiledCase) (frameBindin
 	return frameBinding{compiledSite: site, cfg: cfg, setup: setup, input: input, variant: v.id}, nil
 }
 
-func (cfg ModelConfig) compileScenario(setup any, input *compiledCase, check modeCheck) (Compiled, error) {
+func (cfg ModelConfig) compileScenario(setup any, input *compiledCase, check modeCheck) (modelMachine, error) {
 	b, err := cfg.bindScenario(setup, input)
 	if err != nil {
-		return Compiled{}, err
+		return modelMachine{}, err
 	}
 	return b.machine(check)
 }
 
-func (b frameBinding) machine(check modeCheck) (Compiled, error) {
+func (b frameBinding) machine(check modeCheck) (modelMachine, error) {
 	if b.snapshot == nil {
 		return b.managed(check)
 	}
 	if check != nil {
 		if _, err := b.managed(check); err != nil {
-			return Compiled{}, err
+			return modelMachine{}, err
 		}
 	}
 	return b.snapshot.machine(b)
@@ -159,7 +159,7 @@ func (s compiledSite) At(offset int, features frameFeatures, plan NativeProjecti
 // A specialized factory keeps its concrete snapshot type until a caller
 // needs state IDs. Both entry points construct a fresh machine per use.
 type specialization interface {
-	machine(frameBinding) (Compiled, error)
+	machine(frameBinding) (modelMachine, error)
 	search(testing.TB, frameBinding, Options) Stats
 }
 
@@ -180,10 +180,10 @@ func (f typedFactory[S]) prepare(b *frameBinding) (search.Machine[S], bool, erro
 	return src, b.cfg.Mode == ModelOptimized && needsManagedReductions(b, &src), nil
 }
 
-func (f typedFactory[S]) machine(b frameBinding) (Compiled, error) {
+func (f typedFactory[S]) machine(b frameBinding) (modelMachine, error) {
 	src, managed, err := f.prepare(&b)
 	if err != nil {
-		return Compiled{}, err
+		return modelMachine{}, err
 	}
 	if managed {
 		return bindManagedReductions(&b, src)

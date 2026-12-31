@@ -15,7 +15,7 @@ type NativeProjection = projection[any]
 // Recompute the route against the original machine before starting
 // any Go actor. Use the actual path, since a requested replay can have
 // extra choices beyond the first violation.
-func (b *frameBinding) compiledNative(m Compiled, setup func(*Scenario)) search.ReplayFunc {
+func (b *frameBinding) compiledNative(m modelMachine, setup func(*Scenario)) search.ReplayFunc {
 	return func(t *testing.T, f *Failure) (NativeReplay, error) {
 		var result NativeReplay
 		plan := b.plan

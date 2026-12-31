@@ -40,7 +40,7 @@ func probeInitialChannel[S comparable](pair fixturetest.Machine[S], firstFails b
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := channelFailures(t, firstFails, m); got != want {
+			if got := channelFailures(t, firstFails, st.Machine[st.ModelState](m)); got != want {
 				t.Fatal(cfg, got, want)
 			}
 		}
@@ -80,7 +80,7 @@ func probeChannelHistory[S comparable](fixed func(int) (st.Machine[S], error)) f
 	}
 }
 
-func condFailure[S comparable](t *testing.T, m st.Machine[S], opts st.Options) *st.Failure {
+func condFailure(t *testing.T, m explorable, opts st.Options) *st.Failure {
 	t.Helper()
 	_, err := m.Explore(opts)
 	f, ok := errors.AsType[*st.Failure](err)

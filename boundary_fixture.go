@@ -24,13 +24,13 @@ func CompileFixture(cfg ModelConfig, setup func(*Scenario), steps, swap int) (Co
 // CompileCaseProbe uses the ordinary factory and bounds crosscheck to
 // one path per mode for tests of the initial state of a large group.
 func CompileCaseProbe[C any](input C, setup func(*Scenario, C)) (Compiled, error) {
-	return (ModelConfig{}).compileScenario(setup, bindCase(input, setup), probeCheck())
+	return compiledResult((ModelConfig{}).compileScenario(setup, bindCase(input, setup), probeCheck()))
 }
 
 // CompileSwapFixture tests the ordinary factory for a deliberately
 // invalid actor swap. Verify must identify the requested actor.
 func CompileSwapFixture(setup func(*Scenario), left int) (Compiled, error) {
-	return (ModelConfig{}).compileScenario(setup, nil, fixtureCheck(0, left))
+	return compiledResult((ModelConfig{}).compileScenario(setup, nil, fixtureCheck(0, left)))
 }
 
 func managedFixture(cfg ModelConfig, setup any, input *compiledCase, check modeCheck) (Compiled, error) {
@@ -38,13 +38,13 @@ func managedFixture(cfg ModelConfig, setup any, input *compiledCase, check modeC
 	if err != nil {
 		return Compiled{}, err
 	}
-	return b.managed(check)
+	return compiledResult(b.managed(check))
 }
 
 const CallbackSlots = callbackSlots
 
 func EntryLabel(m Compiled, s ModelState, id int) string {
-	label, ok := managed(m).nativeStep(s, id)
+	label, ok := managed(modelMachine(m)).nativeStep(s, id)
 	if !ok {
 		panic("missing native entry")
 	}
@@ -78,10 +78,10 @@ func CompileLiteral(cfg ModelConfig, source string, offset int, input ...any) (C
 	if len(input) == 1 {
 		value = input[0]
 	}
-	return cfg.prepareMachine(nil, value, &root, nil, nil)
+	return compiledResult(cfg.prepareMachine(nil, value, &root, nil, nil))
 }
 
 // ReplayFixtureHistory uses the same history callback as failure reporting.
 func ReplayFixtureHistory(m Compiled, events []Event) {
-	search.ReplayHistory(m)(events)
+	search.ReplayHistory(modelMachine(m))(events)
 }

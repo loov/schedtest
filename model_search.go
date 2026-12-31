@@ -34,8 +34,8 @@ func (p *modelExecution) Predicate(name string) (func(ModelState) bool, bool) {
 	return func(state ModelState) bool { return p.holds(state, fn) }, true
 }
 
-func managed(m Compiled) *modelExecution {
-	exec := search.Bind(&m).Managed
+func managed[M modelMachine | Compiled](m M) *modelExecution {
+	exec := search.ManagedOf(modelMachine(m))
 	if exec == nil {
 		return nil
 	}

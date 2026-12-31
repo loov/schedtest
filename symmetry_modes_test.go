@@ -154,12 +154,12 @@ func TestSymmetryModes(t *testing.T) {
 
 	defer func() { symcheck.Fault = 0 }()
 	symcheck.Fault = symcheck.Ref
-	compiled := func() Compiled {
+	compiled := func() modelMachine {
 		m, err := Compile(publishScenario)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return m
+		return modelMachine(m)
 	}
 	missed := compiled()
 	search.Bind(&missed).Untested = true
@@ -255,11 +255,11 @@ func TestSymmetryGroupTest(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		search.Bind(&m).TestSymmetry = func(deadline time.Time) func(ModelState) error {
+		testBindings(&m).TestSymmetry = func(deadline time.Time) func(ModelState) error {
 			return managed(m).visitTest([]*laneChecker{managed(m).groupChecker(group{0, 3}, deadline)})
 		}
 		m.Canonical = func(s ModelState) ModelState { return s }
-		search.Bind(&m).Built = nil
+		testBindings(&m).Built = nil
 		for _, o := range []Options{{Symmetry: true}, {Symmetry: true, Reduction: ReductionDPOR}, {Symmetry: true, Graph: new(StateGraph)}, {Symmetry: true, Workers: 2}} {
 			managed(m).asymmetric = ""
 			if st, err := m.Explore(o); err != nil || !st.Complete || same != (st.SymmetryDropped == "") {
@@ -288,7 +288,9 @@ func TestSymmetryCompiledCut(t *testing.T) {
 		t.Fatal(want, err)
 	}
 	late := m
-	search.Bind(&late).TestSymmetry = func(time.Time) func(ModelState) error { return search.Bind(&m).TestSymmetry(time.Unix(1, 0)) }
+	testBindings(&late).TestSymmetry = func(time.Time) func(ModelState) error {
+		return testBindings(&m).TestSymmetry(time.Unix(1, 0))
+	}
 	o.Graph = new(StateGraph)
 	if st, err := late.Explore(o); err != nil || st.SymmetryDropped != search.OutOfTime {
 		t.Errorf("%+v %v", st, err)
@@ -353,7 +355,7 @@ func TestSymmetryDropped(t *testing.T) {
 // TestSymmetryReplacedCheck installs checks that tell the workers of a
 // symmetric program apart. The search may not merge states then.
 func TestSymmetryReplacedCheck(t *testing.T) {
-	compiled := func() Compiled {
+	compiled := func() modelMachine {
 		m, err := Compile(func(s *Scenario) {
 			slots := make([]int, 3)
 			for id := range checkedWorker(3) {
@@ -364,10 +366,10 @@ func TestSymmetryReplacedCheck(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return m
+		return modelMachine(m)
 	}
 	// last fails if the last worker ended before both others began.
-	last := func(m Compiled) func(ModelState) error {
+	last := func(m modelMachine) func(ModelState) error {
 		offer := m.Offer
 		return func(s ModelState) error {
 			for i, want := range []int{1, 1, 0} {

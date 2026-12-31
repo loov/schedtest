@@ -142,7 +142,7 @@ func (b modelBinding) initialize(reference bool) *image {
 }
 
 // build wires the selected execution mode into the search machine.
-func (b modelBinding) build(mode ModelMode, terminal terminalCheck) Compiled {
+func (b modelBinding) build(mode ModelMode, terminal terminalCheck) modelMachine {
 	s := b.initialize(mode != ModelOptimized)
 	if mode == ModelCompare {
 		peer := b.initialize(false)
@@ -169,7 +169,7 @@ func (b modelBinding) build(mode ModelMode, terminal terminalCheck) Compiled {
 		defer p.mu.Unlock()
 		return p.view(state).offer(id)
 	}
-	p.fullCopy = func() Compiled { return b.build(ModelReference, terminal) }
+	p.fullCopy = func() modelMachine { return b.build(ModelReference, terminal) }
 	peer := s.peer
 	m.StorageBytes = func() int64 {
 		p.mu.RLock()
@@ -295,7 +295,7 @@ func (b modelBinding) build(mode ModelMode, terminal terminalCheck) Compiled {
 	}
 	if s.flat == nil && !p.uncached {
 		original := m
-		hooks.RecordResume = func(current Compiled, rec *search.StepRecord) func(ModelState, Choice) ModelState {
+		hooks.RecordResume = func(current modelMachine, rec *search.StepRecord) func(ModelState, Choice) ModelState {
 			// Recording would bypass a Resume or Access that the caller
 			// replaced, and would miss what a replaced Offer reads.
 			if !search.Unchanged(&current, &original, search.InRecord) {
