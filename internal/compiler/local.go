@@ -215,24 +215,24 @@ func (c *compiler) bindActorCapture(a *ssa.Alloc, store *ssa.Store, t types.Type
 
 // A captured pointer often has its own address in SSA. One
 // dominating initialization lets every load reuse the caller's cell.
-func (c *compiler) bindPointer(a *ssa.Alloc) bool {
+func (c *compiler) bindPointer(a *ssa.Alloc) {
 	t := a.Type().(*types.Pointer).Elem()
 	switch t.Underlying().(type) {
 	case *types.Pointer, *types.Signature, *types.Chan, *types.Slice:
 	default:
-		return false
+		return
 	}
 	var store *ssa.Store
 	for _, user := range *a.Referrers() {
 		if x, ok := user.(*ssa.Store); ok {
 			if store != nil || x.Addr != a {
-				return false
+				return
 			}
 			store = x
 		}
 	}
 	if store == nil {
-		return false
+		return
 	}
 	actorLocal := a.Heap && c.actors[a.Parent()] && singleVisit(a.Block()) && singleVisit(store.Block())
 	captured := false
@@ -249,32 +249,32 @@ func (c *compiler) bindPointer(a *ssa.Alloc) bool {
 					switch use.(type) {
 					case *ssa.Defer, *ssa.DebugRef:
 					default:
-						return false
+						return
 					}
 				}
 			}
 		default:
-			return false
+			return
 		}
 		if !c.before(store, user) {
-			return false
+			return
 		}
 	}
 
 	if actorLocal && captured && c.bindActorCapture(a, store, t) {
-		return true
+		return
 	}
 	if _, slice := t.Underlying().(*types.Slice); slice {
 		if f := c.factories[a.Parent()]; f == nil || !f.borrowed {
-			return false
+			return
 		}
 		p, ok := store.Val.(*ssa.Parameter)
 		if !ok {
-			return false
+			return
 		}
 		v := c.cells[p]
 		if v == nil || !v.array || v.length != nil || v.indexValue != nil || v.backing == nil || v.backing.indexValue != nil {
-			return false
+			return
 		}
 	}
 	p := store.Val
@@ -291,28 +291,27 @@ func (c *compiler) bindPointer(a *ssa.Alloc) bool {
 			}
 			c.storedCallbacks[v] = choices
 			c.omit[a] = true
-			return true
+			return
 		}
 		if _, channel := t.Underlying().(*types.Chan); channel && (c.cells[p] == nil || c.cells[p].ch == nil) {
-			return false
+			return
 		}
 		if fn := c.callbacks[p]; fn != nil {
 			c.cells[p] = &cell{typ: t, body: closure{fn: fn}}
 		}
 		if c.cells[p] == nil && !c.handles[p] {
-			return false
+			return
 		}
 	case *ssa.IndexAddr:
 		if c.address(src.X) == nil || !c.indexAddress(src) {
-			return false
+			return
 		}
 	default:
-		return false
+		return
 	}
 	c.cells[a] = &cell{typ: t, target: c.cells[p], handle: c.handles[p]}
 	c.omit[a], c.omit[store] = true, true
 	c.access(store, "write")
-	return true
 }
 
 // A named result shared only with deferred literals belongs to this
