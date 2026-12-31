@@ -1453,7 +1453,7 @@ func (f *funcs) unlockCalls(n ast.Node, yield func(sel *ast.SelectorExpr)) {
 		_, literal := ast.Unparen(target).(*ast.FuncLit)
 		fn := typeutil.StaticCallee(f.info, &ast.CallExpr{Fun: target})
 		op := collection(fn)
-		if runs && !literal && (fn == nil || !f.localBody(fn)) && !f.implicitCalls(fn, call, yield) {
+		if runs && !literal && (fn == nil || !f.hasBody(fn)) && !f.implicitCalls(fn, call, yield) {
 			if fn == nil && len(call.Args) > 0 {
 				// Any target of an indirect call may dispatch methods on
 				// these operands. Other targets can still call callbacks.
@@ -1542,15 +1542,10 @@ func rangeCalls(t types.Type) bool {
 	return true
 }
 
-func (f *funcs) localBody(fn *types.Func) bool {
-	decl := f.decls[fn.Pos()]
-	return fn.Pkg() == f.pkg && decl != nil && decl.Body != nil
-}
-
 // knownResult reports whether we can inspect the body or know the
 // returned value cannot invoke a stored callback.
 func (f *funcs) knownResult(fn *types.Func) bool {
-	return f.localBody(fn) || resultCalls(fn)
+	return f.hasBody(fn) || resultCalls(fn)
 }
 
 // resultCalls reports whether the library leaves callbacks to the result.
