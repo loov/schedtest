@@ -28,7 +28,9 @@ var errReferenceState = fmt.Errorf("schedtest: reference state must be comparabl
 // The reference step must be
 // deterministic and leave its input state unchanged. Reference states and results
 // must be comparable, including the values in any interface fields.
-// Reference states must also equal themselves.
+// Reference states must also equal themselves. Linearize compares results
+// with Go equality, so signed zeros match and NaNs never do. Return the
+// bits from math.Float32bits or math.Float64bits to compare exact values.
 func Linearize[Reference comparable, Input any, Output comparable](initial Reference, history []Operation[Input, Output], step func(Reference, Input) (Reference, Output)) ([]int, error) {
 	if step == nil || len(history) > 64 {
 		return nil, fmt.Errorf("schedtest: expected a reference step and up to 64 calls")

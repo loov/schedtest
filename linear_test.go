@@ -251,3 +251,23 @@ func TestLinearizeUnfinished(t *testing.T) {
 		}
 	}
 }
+
+// Output matching uses Go equality even though reference states preserve
+// the signs of zeros when they are used as search keys.
+func TestLinearizeFloatOutputs(t *testing.T) {
+	type result struct{ Value any }
+	for _, tc := range []struct {
+		got, want float64
+		match     bool
+	}{
+		{0, math.Copysign(0, -1), true},
+		{math.NaN(), math.NaN(), false},
+	} {
+		calls := []Operation[int, result]{{Start: 1, End: 2, Output: result{tc.got}}}
+		step := func(int, int) (int, result) { return 0, result{tc.want} }
+		_, err := Linearize(0, calls, step)
+		if (err == nil) != tc.match {
+			t.Errorf("matching %v with %v: %v", tc.got, tc.want, err)
+		}
+	}
+}
