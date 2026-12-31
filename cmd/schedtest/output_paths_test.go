@@ -132,3 +132,9 @@ func TestArtifactDirectory(t *testing.T) {
 		}
 	}
 }
+
+func TestCoverageOutputDir(t *testing.T) {
+	outputModule(t)
+	checkTraceInput(t, "sub/saved.json", "-cover", "-outputdir=.", "-args", "-test.coverprofile=saved.json")
+	checkTraceInput(t, "sub/second.json", "-cover", "-coverprofile=second.json", "-quiet", "value", "-coverprofile=")
+}

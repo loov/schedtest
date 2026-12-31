@@ -116,8 +116,9 @@ func goOutputs(build gosource.Build, mode, target string, env map[string]string,
 			}
 		}
 	}
-	// A coverage profile set by go test is merged from a temporary
-	// file. Only a separate -test.coverprofile can name another file.
+	// A nonempty final driver profile redirects forwarded profiles to
+	// a temporary file. Otherwise the binary can still see an earlier
+	// profile if a positional argument stops its flag parsing.
 	delete(forwarded, "coverprofile")
 	dir := forwarded["outputdir"]
 	if dir != "" {
@@ -136,7 +137,7 @@ func goOutputs(build gosource.Build, mode, target string, env map[string]string,
 			}
 			continue
 		}
-		if f.name == "coverprofile" && !f.binary {
+		if f.name == "coverprofile" && !f.binary && driver["coverprofile"] != "" {
 			continue
 		}
 		forwarded[f.name] = f.value
@@ -175,7 +176,8 @@ func binaryOutputs(build gosource.Build, mode, target string, flags map[string]s
 			}
 			continue
 		}
-		if name != "test.testlogfile" {
+		// Coverage teardown and the test log open their paths directly.
+		if name != "test.testlogfile" && name != "coverprofile" {
 			path = profilePath(dir, path)
 			if filepath.IsAbs(dir) {
 				if err := check(name, path); err != nil {
