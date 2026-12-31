@@ -485,8 +485,7 @@ func (v *Executor) Store(addr, x int64) {
 	v.store(addr, x)
 }
 
-// special returns the qualified name of a type from a package with
-// model-specific handling.
+// special returns the qualified name only for the packages selected below.
 func special(t types.Type) string {
 	if n, ok := types.Unalias(t).(*types.Named); ok && n.Obj().Pkg() != nil {
 		switch path := n.Obj().Pkg().Path(); path {
@@ -497,15 +496,15 @@ func special(t types.Type) string {
 	return ""
 }
 
-// isSpecial reports whether special(t) == path+"."+name without building
-// the string.
+// isSpecial checks an exact package path and type name in any package.
 func isSpecial(t types.Type, path, name string) bool {
 	n, ok := types.Unalias(t).(*types.Named)
 	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == path && n.Obj().Name() == name
 }
 
-// specialKind looks up specialKinds[special(t)] without building the
-// name, since width asks for every struct and array on every step.
+// specialKind looks up a named type directly in specialKinds, including
+// packages outside special such as runtime. Avoid allocating the key on
+// every call to width.
 func specialKind(t types.Type) (traceKind, bool) {
 	n, ok := types.Unalias(t).(*types.Named)
 	if !ok || n.Obj().Pkg() == nil {
