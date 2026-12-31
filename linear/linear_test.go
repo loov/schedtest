@@ -704,6 +704,20 @@ type uint8 int
 type int32 int
 var spec linear.Spec[[1]byte, int, rune, int]`,
 	})
+
+	out.Reset()
+	shadow := linear.Case[[1]int, string]{Config: [1]int{7}, Actors: linear.Repeat(1, 1, "key")}
+	if err := shadow.WriteRegression(&out, "demo", "TestFound", "spec", minimizedFailure(t)); err != nil {
+		t.Fatal(err)
+	}
+	typecheckRegression(t, "demo", out.String(), map[string]any{
+		"demo.go": `package demo
+import "github.com/loov/schedtest/linear"
+import "github.com/loov/schedtest/linear/testdata/aliases"
+type int bool
+type string bool
+var spec linear.Spec[[1]aliases.Index, bool, aliases.Label, bool]`,
+	})
 }
 
 // Repeating a passing shrink should leave enough budget to try the
