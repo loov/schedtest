@@ -112,7 +112,10 @@ func (cfg Config) Machine(fn *ssa.Function) (Source, error) {
 		case eventualCheck:
 			src.Line("m.Eventually=func(w @worldSSA)bool{return w.check%d()}", i)
 		case responseCheck:
-			src.Line("m.Responses=append(m.Responses,@st.Response[@worldSSA]{Name:%q,When:func(w @worldSSA)bool{return w.check%d()},Then:func(w @worldSSA)bool{return w.check%d()}})", item.name, i-1, i)
+			src.Line("m.Responses=append(m.Responses,@st.Response[@worldSSA]{Name:%q,"+
+				"When:func(w @worldSSA)bool{return w.check%d()},"+
+				"Then:func(w @worldSSA)bool{return w.check%d()}})",
+				item.name, i-1, i)
 		}
 	}
 	cfg.observations(c, &src, labels)

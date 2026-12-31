@@ -68,20 +68,55 @@ func (cfg Config) prepare(setup *ssa.Function) (*compiler, error) {
 	if start == nil || step == nil || choose == nil || fatal == nil || index == nil || group == nil {
 		return nil, at(setup, setup.Pos(), "missing schedtest actor methods")
 	}
-	c := &compiler{sameError: cfg.SameError, intrinsic: cfg.Intrinsic, concrete: map[ssa.Value]types.Type{}, methods: map[*ssa.Call]*ssa.Function{}, replacements: cfg.Replacements,
-		operands: cfg.Operands, ordered: map[*ssa.BasicBlock][]ssa.Instruction{}, moved: map[ssa.Instruction]*ssa.BasicBlock{},
-		gaps: map[ssa.Instruction]bool{}, comm: map[ssa.Instruction]*communication{}, pkg: setup.Pkg, limit: depth, direct: map[*ssa.Call]leafCall{}, allow: cfg.AllowStruct, panicType: cfg.PanicType, handles: map[ssa.Value]bool{},
-		once: onceMethods(setup.Prog), rw: rwMutexMethods(setup.Prog), cond: condMethods(setup.Prog), group: groupMethods(setup.Prog), mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
-		memory: cfg.SharedMemory, gates: map[ssa.Instruction]bool{}, name: name + "Actor", world: name, depth: depth, index: index,
-		step: step, choose: choose, fatal: fatal, fatalf: method("Actor", "Fatalf"), named: method("Actor", "ChooseNamed"),
-		options: map[ssa.Instruction][]string{}, dynamic: map[ssa.Instruction]ssa.Value{},
-		omit: map[ssa.Instruction]bool{}, failures: map[*ssa.Call]assertion{},
+	c := &compiler{
+		pkg:    setup.Pkg,
+		name:   name + "Actor",
+		world:  name,
+		limit:  depth,
+		depth:  depth,
+		memory: cfg.SharedMemory,
+
+		sameError:    cfg.SameError,
+		intrinsic:    cfg.Intrinsic,
+		replacements: cfg.Replacements,
+		operands:     cfg.Operands,
+		allow:        cfg.AllowStruct,
+		panicType:    cfg.PanicType,
+
+		once:  onceMethods(setup.Prog),
+		rw:    rwMutexMethods(setup.Prog),
+		cond:  condMethods(setup.Prog),
+		group: groupMethods(setup.Prog),
+		mutex: mutexMethods(setup.Prog),
+
+		index:  index,
+		step:   step,
+		choose: choose,
+		fatal:  fatal,
+		fatalf: method("Actor", "Fatalf"),
+		named:  method("Actor", "ChooseNamed"),
+
+		concrete:  map[ssa.Value]types.Type{},
+		methods:   map[*ssa.Call]*ssa.Function{},
+		direct:    map[*ssa.Call]leafCall{},
 		actors:    map[*ssa.Function]bool{},
 		callbacks: map[ssa.Value]*ssa.Function{},
-		vars:      make(map[ssa.Value]string),
-		blocks:    make(map[*ssa.BasicBlock]int),
 		calls:     make(map[*ssa.Function][]*ssa.Call),
-		pc:        make(map[ssa.Instruction]int),
+
+		ordered:  map[*ssa.BasicBlock][]ssa.Instruction{},
+		moved:    map[ssa.Instruction]*ssa.BasicBlock{},
+		gaps:     map[ssa.Instruction]bool{},
+		comm:     map[ssa.Instruction]*communication{},
+		handles:  map[ssa.Value]bool{},
+		blocked:  map[int]*cell{},
+		gates:    map[ssa.Instruction]bool{},
+		options:  map[ssa.Instruction][]string{},
+		dynamic:  map[ssa.Instruction]ssa.Value{},
+		omit:     map[ssa.Instruction]bool{},
+		failures: map[*ssa.Call]assertion{},
+		vars:     make(map[ssa.Value]string),
+		blocks:   make(map[*ssa.BasicBlock]int),
+		pc:       make(map[ssa.Instruction]int),
 	}
 	// Analysis includes branches skipped by the initializer. A try in
 	// any branch makes the corresponding release phases observable.
@@ -1091,7 +1126,12 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		}
 		for i := range target.Signature.Results().Len() {
 			r := target.Signature.Results().At(i)
-			if !c.resultType(r.Type()) && !c.aliasResult(x, target, i) && !c.elementResult(x, target) && !c.closureResult(x, target, i) && !c.referenceResult(x, target, i) && !c.viewResult(x, target, i) {
+			if !c.resultType(r.Type()) &&
+				!c.aliasResult(x, target, i) &&
+				!c.elementResult(x, target) &&
+				!c.closureResult(x, target, i) &&
+				!c.referenceResult(x, target, i) &&
+				!c.viewResult(x, target, i) {
 				return at(fn, x.Pos(), "need scalar, record, element or fixed closure results")
 			}
 		}

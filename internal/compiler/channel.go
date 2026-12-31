@@ -56,7 +56,9 @@ func (s *initializer) makeChannel(x *ssa.MakeChan) bool {
 		ch.bound, ch.dynamic = caseCapacity, true
 		s.dynamicBuffer = true
 		// Validate the full integer before narrowing to the reserved byte.
-		s.initCode = append(s.initCode, Fragment(`if uint64(%s)>%d{return 0,@fmt.Errorf("%%s: channel capacity %%d outside 0..%d",%q,%s)}`, size, ch.bound, ch.bound, instructionSite(x), size),
+		s.initCode = append(s.initCode,
+			Fragment(`if uint64(%s)>%d{return 0,@fmt.Errorf("%%s: channel capacity %%d outside 0..%d",%q,%s)}`,
+				size, ch.bound, ch.bound, instructionSite(x), size),
 			fmt.Sprintf("w.Channels.Ch%d.Cap=uint8(%s)", ch.id, size))
 	}
 	s.channels = append(s.channels, ch)
@@ -342,7 +344,9 @@ func (s *initializer) initialSend(x *ssa.Send) bool {
 		return false
 	}
 	if ch.dynamic {
-		s.initCode = append(s.initCode, Fragment(`if %s<=%d{return 0,@fmt.Errorf("%%s: setup send would block",%q)}`, ch.capacity("w.Channels"), ch.initial, instructionSite(x)))
+		s.initCode = append(s.initCode,
+			Fragment(`if %s<=%d{return 0,@fmt.Errorf("%%s: setup send would block",%q)}`,
+				ch.capacity("w.Channels"), ch.initial, instructionSite(x)))
 	}
 	if !signal(ch.elem) {
 		value := s.operand(x.X)

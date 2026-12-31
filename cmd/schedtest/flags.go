@@ -110,7 +110,9 @@ func testFlags(args []string, json bool) (flags []testFlag, stray string) {
 		// directory, or a later directory applies to a different profile.
 		// A swallowed -test.fuzz= can also make a fuzz worker lose its
 		// request environment. Checking prefixes cannot distinguish these parses.
-		if custom && known && (short == "fuzz" || short == "outputdir" || short == "artifacts" || short == "test.testlogfile" || short == "coverprofile" || slices.Contains(profileFlags, short)) {
+		if custom && known && (short == "fuzz" || short == "outputdir" ||
+			short == "artifacts" || short == "test.testlogfile" ||
+			short == "coverprofile" || slices.Contains(profileFlags, short)) {
 			return flags, arg
 		}
 		if binary && custom && known && takesValue && !joined && len(args) > 0 && isFlag(args[0]) {

@@ -291,7 +291,9 @@ func (c *compiler) emitNodeCopy() {
 	}
 	c.line("var queue [%d][2]int; tail:=0;move:=func(kind int,ptr *int){if *ptr==0{return};i:=*ptr-1;switch kind{", total)
 	for _, k := range g.kinds {
-		c.line("case %d:dst:=&moved%d[i];if *dst==0{j:=%s;%s++;%s[j]=old%d[i];*dst=j+1;queue[tail]=[2]int{kind,j};tail++};*ptr=*dst", k.id, k.id, k.used.reference(), k.used.reference(), k.data.reference(), k.id)
+		c.line("case %d:dst:=&moved%d[i];"+
+			"if *dst==0{j:=%s;%s++;%s[j]=old%d[i];*dst=j+1;queue[tail]=[2]int{kind,j};tail++};*ptr=*dst",
+			k.id, k.id, k.used.reference(), k.used.reference(), k.data.reference(), k.id)
 	}
 	c.line("}}")
 	for _, root := range c.shared {

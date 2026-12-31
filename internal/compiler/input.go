@@ -30,7 +30,9 @@ func (s *initializer) bindInput(p *ssa.Parameter, invariant *ssa.Function) error
 		// or atomic into an interface to inspect it is itself invalid.
 		where := site(p.Parent(), p.Parent().Pos())
 		c.zeroInput = true
-		c.initCode = append(c.initCode, Fragment(`if !@reflect.ValueOf(&%s).Elem().IsZero(){return 0,@fmt.Errorf("%%s: case input %%s must be the zero value",%q,%q)}`, expr, where, types.Unalias(t).String()))
+		c.initCode = append(c.initCode,
+			Fragment(`if !@reflect.ValueOf(&%s).Elem().IsZero(){return 0,@fmt.Errorf("%%s: case input %%s must be the zero value",%q,%q)}`,
+				expr, where, types.Unalias(t).String()))
 	})
 	c.cells[p] = v
 	if invariant == nil && types.NewMethodSet(p.Type()).Lookup(nil, "Invariant") != nil {

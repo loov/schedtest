@@ -71,7 +71,12 @@ func (c *compiler) checkCall(x *ssa.Call, target *ssa.Function) error {
 		}
 	}
 	results := target.Signature.Results()
-	if functionPackage(target) != c.pkg || len(target.FreeVars) != 0 || len(target.Params) != len(args) || target.Signature.Variadic() || results.Len() > 1 || results.Len() == 1 && !types.Identical(x.Type(), types.Typ[types.Bool]) {
+	if functionPackage(target) != c.pkg ||
+		len(target.FreeVars) != 0 ||
+		len(target.Params) != len(args) ||
+		target.Signature.Variadic() ||
+		results.Len() > 1 ||
+		results.Len() == 1 && !types.Identical(x.Type(), types.Typ[types.Bool]) {
 		return at(x.Parent(), x.Pos(), "need a local check with a boolean or no result")
 	}
 	for i, p := range target.Params {
@@ -112,7 +117,10 @@ func (c *compiler) checkBody(fn *ssa.Function) error {
 			switch ins.(type) {
 			case *ssa.Store:
 				c.misuse(ins, "invariant changed shared state")
-			case *ssa.Lookup, *ssa.Extract, *ssa.ChangeType, *ssa.Slice, *ssa.Call, *ssa.FieldAddr, *ssa.IndexAddr, *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Phi, *ssa.Return, *ssa.BinOp, *ssa.UnOp, *ssa.Convert:
+			case *ssa.Lookup, *ssa.Extract, *ssa.ChangeType, *ssa.Slice, *ssa.Call,
+				*ssa.FieldAddr, *ssa.IndexAddr, *ssa.DebugRef,
+				*ssa.If, *ssa.Jump, *ssa.Phi, *ssa.Return,
+				*ssa.BinOp, *ssa.UnOp, *ssa.Convert:
 			default:
 				return at(fn, ins.Pos(), "need a read-only scalar check")
 			}

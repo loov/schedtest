@@ -101,7 +101,12 @@ func (c *compiler) planAppends() error {
 		u, a := headers[h], h.target
 		n, capacity := len(a.members), cap(a.members)
 		if u.singleStore && n+u.elements <= capacity {
-			length := &cell{field: fmt.Sprintf("X%d", len(c.shared)), label: h.label + ".len", typ: types.Typ[types.Int], initial: ssa.NewConst(constant.MakeInt64(int64(n)), types.Typ[types.Int])}
+			length := &cell{
+				field:   fmt.Sprintf("X%d", len(c.shared)),
+				label:   h.label + ".len",
+				typ:     types.Typ[types.Int],
+				initial: ssa.NewConst(constant.MakeInt64(int64(n)), types.Typ[types.Int]),
+			}
 			c.shared = append(c.shared, length)
 			// Other headers can point at the same backing with a different length.
 			view := *a

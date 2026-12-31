@@ -61,7 +61,13 @@ func (s *initializer) helper(x *ssa.Call, fn *ssa.Function) error {
 	if f := fn.Origin(); f != nil {
 		decl = f
 	}
-	if decl.Pkg != s.pkg || decl.Parent() != nil || len(fn.FreeVars) != 0 || len(fn.Blocks) == 0 || fn.Signature.Variadic() || fn.Signature.Results().Len() > 1 || len(fn.Params) != len(x.Call.Args) {
+	if decl.Pkg != s.pkg ||
+		decl.Parent() != nil ||
+		len(fn.FreeVars) != 0 ||
+		len(fn.Blocks) == 0 ||
+		fn.Signature.Variadic() ||
+		fn.Signature.Results().Len() > 1 ||
+		len(fn.Params) != len(x.Call.Args) {
 		return at(x.Parent(), x.Pos(), "need a local setup helper")
 	}
 	if slices.Contains(s.stack, fn) || len(s.stack) >= 32 {

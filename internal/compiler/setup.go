@@ -55,7 +55,12 @@ func (c *compiler) setup(setup *ssa.Function, cfg Config, start, group types.Obj
 	c.cells = map[ssa.Value]*cell{}
 	c.observers = map[*ssa.Function]bool{}
 	c.checkCost = map[*ssa.Function]int{}
-	if len(setup.Blocks) == 0 || len(setup.Params) < 1 || len(setup.Params) > 2 || setup.Signature.Results().Len() != 0 || len(setup.FreeVars) != 0 || setup.TypeParams().Len() != 0 {
+	if len(setup.Blocks) == 0 ||
+		len(setup.Params) < 1 ||
+		len(setup.Params) > 2 ||
+		setup.Signature.Results().Len() != 0 ||
+		len(setup.FreeVars) != 0 ||
+		setup.TypeParams().Len() != 0 {
 		return at(setup, setup.Pos(), "need a closed scenario setup")
 	}
 	c.constants = map[ssa.Value]*ssa.Const{}
@@ -486,7 +491,11 @@ func (c *compiler) allocate(x ssa.Value, t types.Type, label string) (*cell, err
 		return v, nil
 	case c.cond.typ != nil && types.Identical(t, c.cond.typ):
 		return c.newCond(label), nil
-	case c.isOnce(t), c.isRW(t), registerType(t), atomicScalar(t) != nil, c.group.typ != nil && types.Identical(t, c.group.typ), c.mutex.typ != nil && types.Identical(t, c.mutex.typ):
+	case c.isOnce(t), c.isRW(t), registerType(t), atomicScalar(t) != nil,
+		c.group.typ != nil && types.Identical(t,
+			c.group.typ),
+		c.mutex.typ != nil && types.Identical(t,
+			c.mutex.typ):
 		v.field = fmt.Sprintf("X%d", len(c.shared))
 		c.shared = append(c.shared, v)
 	default:

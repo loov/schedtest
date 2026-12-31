@@ -99,7 +99,14 @@ func (c *compiler) viewStore(h *viewHeader, x *ssa.Store) bool {
 		return ok
 	}
 	a := v.backing
-	if !c.actors[x.Parent()] || c.lanes != nil || !v.array || a == nil || !slices.Contains(c.locals, a) || a.indexValue != nil || c.slotTargets[a] != nil || h.writes != 1 {
+	if !c.actors[x.Parent()] ||
+		c.lanes != nil ||
+		!v.array ||
+		a == nil ||
+		!slices.Contains(c.locals, a) ||
+		a.indexValue != nil ||
+		c.slotTargets[a] != nil ||
+		h.writes != 1 {
 		return false
 	}
 	n := len(a.members)
@@ -115,7 +122,17 @@ func (c *compiler) viewStore(h *viewHeader, x *ssa.Store) bool {
 		return c.promoteArray(h, a, saved, x.Parent())
 	}
 	k := elem.Underlying().(*types.Basic).Kind()
-	p := &publication{owner: x.Parent(), header: h, array: a, saved: saved, start: len(c.refs.roots[k]), final: c.views.starts[saved], offset: v.offset, length: len(v.members), capacity: cap(v.members)}
+	p := &publication{
+		owner:    x.Parent(),
+		header:   h,
+		array:    a,
+		saved:    saved,
+		start:    len(c.refs.roots[k]),
+		final:    c.views.starts[saved],
+		offset:   v.offset,
+		length:   len(v.members),
+		capacity: cap(v.members),
+	}
 	for id := range c.entries {
 		for i := range n {
 			location := fmt.Sprintf("w.Actors[%d].%s[%d]", id, a.field, i)
@@ -146,7 +163,10 @@ func (c *compiler) emitViewStore(h *viewHeader, v ssa.Value) {
 func (c *compiler) retainPublications(fn *ssa.Function) {
 	for _, p := range c.views.publications {
 		if fn == nil || p.owner == fn {
-			c.line("if %s[0]==%d+id*%d{%s=%s;%s[0]=%d}", p.header.reference(), p.start+p.offset, len(p.array.members), p.saved.reference(), p.array.reference(), p.header.reference(), p.final+p.offset)
+			c.line("if %s[0]==%d+id*%d{%s=%s;%s[0]=%d}",
+				p.header.reference(), p.start+p.offset, len(p.array.members),
+				p.saved.reference(), p.array.reference(),
+				p.header.reference(), p.final+p.offset)
 		}
 	}
 }

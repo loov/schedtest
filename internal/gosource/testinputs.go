@@ -76,7 +76,10 @@ func (b Build) TestInputs(dir, tag string, log *TestLog, variants ...map[string]
 	// go list -test can otherwise require a working VCS.
 	list := func(f []string) ([]byte, error) {
 		args := append([]string{"list", "-test", "-deps", "-export", "-buildvcs=false"}, f...)
-		args = append(args, "-json=ImportPath,BuildID,Dir,Root,Module,DefaultGODEBUG,GoFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles,SwigFiles,SwigCXXFiles,SysoFiles,EmbedFiles,EmbedPatterns,TestEmbedPatterns,XTestEmbedPatterns,Standard", ".")
+		args = append(args, "-json=ImportPath,BuildID,Dir,Root,Module,DefaultGODEBUG,"+
+			"GoFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles,"+
+			"SwigFiles,SwigCXXFiles,SysoFiles,"+
+			"EmbedFiles,EmbedPatterns,TestEmbedPatterns,XTestEmbedPatterns,Standard", ".")
 		return b.goCommand(dir, args...)
 	}
 	var lists [2][]byte
