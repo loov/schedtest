@@ -9,7 +9,6 @@ import (
 	"go/types"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/loov/schedtest/internal/gosource"
 )
@@ -19,6 +18,7 @@ type source struct {
 	info      types.Info
 	pkg       *types.Package
 	files     []*ast.File
+	gates     map[*token.File]bool
 	functions map[*types.Func]*ast.FuncDecl
 	importer  types.Importer
 	locals    []types.Type
@@ -74,12 +74,16 @@ func catchDiagnostic(err *error) {
 func rewrite(build gosource.Build, inputs []input, dir string) (edits map[string][]byte, err error) {
 	defer catchDiagnostic(&err)
 	s := &source{fs: token.NewFileSet(), functions: make(map[*types.Func]*ast.FuncDecl)}
+	s.gates = make(map[*token.File]bool)
 	for _, src := range inputs {
-		f, err := parser.ParseFile(s.fs, src.name, src.data, parser.ParseComments|parser.SkipObjectResolution)
+		f, err := parser.ParseFile(s.fs, src.name, src.data, parser.SkipObjectResolution)
 		if err != nil {
 			return nil, err
 		}
 		s.files = append(s.files, f)
+		if src.gates {
+			s.gates[s.fs.File(f.Pos())] = true
+		}
 	}
 	s.info = types.Info{
 		Defs:       make(map[*ast.Ident]types.Object),
@@ -112,7 +116,7 @@ func rewrite(build gosource.Build, inputs []input, dir string) (edits map[string
 	edits = make(map[string][]byte)
 	reach := s.nativeReach()
 	for i, f := range s.files {
-		if strings.HasSuffix(inputs[i].name, "_test.go") && nativeFile(f) {
+		if inputs[i].gates {
 			edits[inputs[i].name] = reach.nativeCalls(f, inputs[i].data)
 		}
 	}

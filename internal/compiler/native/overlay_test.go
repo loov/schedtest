@@ -104,7 +104,11 @@ func TestStageNames(t *testing.T) {
 // rewriteNative runs the native overlay rewrite on one test file next to
 // overlayBox.
 func rewriteNative(test string) (string, error) {
-	edits, err := rewrite(gosource.Build{}, []input{{"box.go", []byte(overlayBox)}, {"box_test.go", []byte(test)}}, "")
+	gates, err := checkDirectives("box_test.go", []byte(test), false)
+	if err != nil {
+		return "", err
+	}
+	edits, err := rewrite(gosource.Build{}, []input{{"box.go", []byte(overlayBox), false}, {"box_test.go", []byte(test), gates}}, "")
 	return string(edits["box_test.go"]), err
 }
 
@@ -586,7 +590,15 @@ func TestX(t *testing.T) {
 		{"ordinary", strings.Replace(actor, "shared.Add(1)", "", 1), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			edits, err := rewrite(gosource.Build{}, []input{{"box.go", []byte(overlayBox)}, {"setup_test.go", []byte(tc.code)}, {"box_test.go", []byte(setup)}}, "")
+			gates, err := checkDirectives("setup_test.go", []byte(tc.code), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			edits, err := rewrite(gosource.Build{}, []input{
+				{"box.go", []byte(overlayBox), false},
+				{"setup_test.go", []byte(tc.code), gates},
+				{"box_test.go", []byte(setup), true},
+			}, "")
 			if tc.want != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.want) {
 					t.Fatalf("got %v, want %q", err, tc.want)

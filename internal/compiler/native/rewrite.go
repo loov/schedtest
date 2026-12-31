@@ -12,18 +12,6 @@ import (
 	"github.com/loov/schedtest/internal/gosource"
 )
 
-// nativeFile reports whether the file requests native method wrappers.
-func nativeFile(file *ast.File) bool {
-	for _, group := range file.Comments {
-		for _, c := range group.List {
-			if name, args, _ := gosource.Directive(c.Text); name == "native" && args == "" {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // nativeCalls saves the actor and wraps native calls. The receiver
 // and arguments still run once in order before the gate. Preserving line
 // numbers lets schedtest.Check find inline scenarios.

@@ -511,7 +511,7 @@ func called(id *ast.Ident, stack []ast.Node) *ast.CallExpr {
 // out actors that the overlay checks on their own.
 func (r *nativeReach) each(root ast.Node, visit func(n ast.Node, stack []ast.Node)) {
 	ast.PreorderStack(root, nil, func(n ast.Node, stack []ast.Node) bool {
-		if lit, ok := n.(*ast.FuncLit); ok && r.actorParam(lit) != nil && r.rewrites(lit) {
+		if lit, ok := n.(*ast.FuncLit); ok && r.actorParam(lit) != nil && r.gates[r.fs.File(lit.Pos())] {
 			return false
 		}
 		visit(n, stack)
@@ -541,13 +541,6 @@ func (r *nativeReach) search(root ast.Node, name string, mask syncOp, seen map[a
 		found = r.from(n, mask, seen)
 	})
 	return found
-}
-
-// rewrites reports whether n is in a file that gets native wrappers.
-func (s *source) rewrites(n ast.Node) bool {
-	return slices.ContainsFunc(s.files, func(f *ast.File) bool {
-		return f.FileStart <= n.Pos() && n.Pos() < f.FileEnd && nativeFile(f)
-	})
 }
 
 // from is search for the functions that n itself may run, leaving out its

@@ -41,8 +41,9 @@ func Overlay(build gosource.Build, pattern, dir string) (string, error) {
 
 // input pairs a source file with its name for package checking.
 type input struct {
-	name string
-	data []byte
+	name  string
+	data  []byte
+	gates bool // checkDirectives found a native directive
 }
 
 func stageNative(pkg gosource.Package, dir string, replace map[string]string) error {
@@ -55,12 +56,12 @@ func stageNative(pkg gosource.Package, dir string, replace map[string]string) er
 			return err
 		}
 		external := i >= len(pkg.GoFiles)+len(pkg.TestGoFiles)
-		if !external {
-			inputs = append(inputs, input{name, src})
-		}
 		gates, err := checkDirectives(name, src, external)
 		if err != nil {
 			return err
+		}
+		if !external {
+			inputs = append(inputs, input{name, src, gates})
 		}
 		native = native || gates
 	}
