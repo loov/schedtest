@@ -118,10 +118,7 @@ func (c *Facts) Settle(o *Object, refuse func(ssa.Instruction, string), escape f
 		}
 		cells[at] = f
 	}
-	changed := len(cells) != len(o.Cells) || !maps.Equal(zero, o.zero)
-	for at, f := range cells {
-		changed = changed || o.Cells[at] != f
-	}
+	changed := !maps.Equal(cells, o.Cells) || !maps.Equal(zero, o.zero)
 	o.Cells, o.zero, o.stores = cells, zero, map[int64][]store{}
 	return changed
 }
