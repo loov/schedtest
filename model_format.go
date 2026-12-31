@@ -6,8 +6,10 @@ import (
 	"go/types"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -289,7 +291,7 @@ func parseFormat(format string, errorf bool) formatPlan {
 		}
 		i++
 		start := i
-		formatFields(format, &i, nil, func() int64 {
+		formatFields(format, &i, nil, func(bool) int64 {
 			plan.operands = append(plan.operands, formatOperand{verb: '*', field: true})
 			return 0
 		})
@@ -344,58 +346,119 @@ func checkPadding(format string, values []any) bool {
 			continue
 		}
 		i++
+		start := i
 		width, prec := formatFields(format, &i, func(n int64) {
 			if n < 1 || n > int64(len(values)) {
 				valid = false
 				return
 			}
 			arg = int(n) - 1
-		}, func() int64 {
-			if arg >= len(values) {
+		}, func(precision bool) int64 {
+			if arg < len(values) {
+				x := reflect.ValueOf(values[arg])
+				arg++
+				// fmt treats larger dynamic widths as invalid.
+				if x.CanInt() {
+					if n := x.Int(); n >= -1e6 && n <= 1e6 && (!precision || n >= 0) {
+						return max(n, -n)
+					}
+				} else if x.CanUint() && x.Uint() <= 1e6 {
+					return int64(x.Uint())
+				}
+			}
+			if precision {
+				size += int64(len("%!(BADPREC)"))
 				return -1
 			}
-			x := reflect.ValueOf(values[arg])
-			arg++
-			// fmt treats larger dynamic widths as invalid.
-			if x.CanInt() {
-				if n := x.Int(); n >= -1e6 && n <= 1e6 {
-					return n
-				}
-			} else if x.CanUint() && x.Uint() <= 1e6 {
-				return int64(x.Uint())
-			}
-			return -1
+			size += int64(len("%!(BADWIDTH)"))
+			return 0
 		})
 		if !valid {
 			return false
 		}
 		if i == len(format) {
+			size += int64(len("%!(NOVERB)"))
 			break
 		}
 		if format[i] == '%' {
 			size++
 			continue
 		}
-		if arg < len(values) {
-			switch x := values[arg].(type) {
-			case string:
-				width = max(width, int64(len(formatPrefix(x, format[i], prec))))
-			case error:
-				if strings.IndexByte("vsqxX", format[i]) >= 0 {
-					width = max(width, int64(len(formatPrefix(x.Error(), format[i], prec))))
-				} else {
-					// A numeric verb can format the underlying Errno.
-					width = max(width, prec)
-				}
-			default:
-				width = max(width, prec)
+		if arg >= len(values) {
+			verb, n := utf8.DecodeRuneInString(format[i:])
+			size += int64(len("%!(MISSING)") + utf8.RuneLen(verb))
+			i += n - 1
+			continue
+		}
+		checkText("fmt field width", size+width)
+		flags, verb := format[start:i], format[i]
+		field := max(width, prec)
+		switch x := values[arg].(type) {
+		case string:
+			field = textFieldSize(x, flags, verb, width, prec)
+		case error:
+			// A numeric verb can format the underlying Errno.
+			if strings.IndexByte("vsqxX", verb) >= 0 {
+				field = textFieldSize(x.Error(), flags, verb, width, prec)
 			}
-			size += width
-			checkText("fmt field width", size)
-			arg++
+		case complex64, complex128:
+			// Width and precision apply to both parts of (a+bi).
+			field = 2*field + 3
+		}
+		size += field
+		checkText("a string", size)
+		arg++
+	}
+	checkText("a string", size)
+	return true
+}
+
+// textFieldSize counts the encoded bytes including padding, which fmt
+// measures in runes. Count escapes in bounded chunks so preflight never
+// builds a second copy of the entire result.
+func textFieldSize(text, flags string, verb byte, width, prec int64) int64 {
+	text = formatPrefix(text, verb, prec)
+	size := int64(len(text))
+	sharp := strings.Contains(flags, "#")
+	switch {
+	case verb == 'x' || verb == 'X':
+		size *= 2
+		if len(text) > 0 {
+			if strings.Contains(flags, " ") {
+				if sharp {
+					size *= 2
+				}
+				size += int64(len(text) - 1)
+			} else if sharp {
+				size += 2
+			}
+		}
+		return max(size, width)
+	case verb == 'q' && sharp && strconv.CanBackquote(text):
+		size += 2
+		width -= 2
+	case verb == 'q' || verb == 'v' && sharp:
+		quote := strconv.AppendQuote
+		if verb == 'q' && strings.Contains(flags, "+") {
+			quote = strconv.AppendQuoteToASCII
+		}
+		size, width = 2, width-2
+		const chunk = 64
+		var buf [chunk*10 + 2]byte // up to ten bytes per escaped rune
+		for len(text) != 0 {
+			part := formatPrefix(text, 's', chunk)
+			q := quote(buf[:0], part)
+			size += int64(len(q) - 2)
+			if width > 0 {
+				width -= int64(utf8.RuneCount(q) - 2)
+			}
+			text = text[len(part):]
 		}
 	}
-	return true
+	if width > 0 {
+		width -= int64(utf8.RuneCountInString(text))
+	}
+	return size + max(0, width)
 }
 
 // formatPrefix applies string precision before estimating the output.
@@ -420,7 +483,7 @@ func formatPrefix(text string, verb byte, prec int64) string {
 // formatFields leaves i at the verb. Both operand selection and the
 // allocation check must consume exactly one width and one optional
 // precision. In %**v the second star is the verb and v is plain text.
-func formatFields(format string, i *int, index func(int64), star func() int64) (width, precision int64) {
+func formatFields(format string, i *int, index func(int64), star func(precision bool) int64) (width, precision int64) {
 	take := func(c byte) bool {
 		if *i < len(format) && format[*i] == c {
 			*i++
@@ -448,8 +511,7 @@ func formatFields(format string, i *int, index func(int64), star func() int64) (
 	}
 	indexed := position()
 	if take('*') {
-		width = star()
-		width = max(width, -width)
+		width = star(false)
 		indexed = false
 	} else {
 		// In %[1]2s and %[1].2s fmt prints BADINDEX without taking
@@ -467,7 +529,7 @@ func formatFields(format string, i *int, index func(int64), star func() int64) (
 		}
 		indexed = position()
 		if take('*') {
-			precision = star()
+			precision = star(true)
 			indexed = false
 		} else {
 			precision = formatNumber(format, i)

@@ -224,3 +224,49 @@ func TestFormatTruncatedOperand(t *testing.T) {
 		})
 	}
 }
+
+func TestFormatExpansionLimit(t *testing.T) {
+	// Test the preflight alone. Letting fmt produce these strings and
+	// rejecting them afterwards would pass a test of checkedSprintf.
+	text := strings.Repeat("\x00", maxText/4+1)
+	for _, tt := range []struct {
+		name, format string
+		values       []any
+	}{
+		{"hex", "%# x", []any{text}},
+		{"quote", "%q", []any{text}},
+		{"error", "%+q", []any{errors.New(text)}},
+		{"reuse", "%X%[1]X", []any{text}},
+		{"complex width", strings.Repeat("%1000000[1]f", 34), []any{1i}},
+		{"complex precision", strings.Repeat("%.1000000[1]f", 34), []any{complex64(1i)}},
+		{"missing", strings.Repeat("%v", maxText/12+1), nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if withinLimits(func() { checkFormat(tt.format, tt.values) }) {
+				t.Fatal("expected a model limit before formatting")
+			}
+		})
+	}
+	checkFormat("%# .1x%.[2]*[1]q", []any{text, 2})
+	checkFormat("%X%[1]X", []any{text[:maxText/4]})
+}
+
+func TestTextFieldSize(t *testing.T) {
+	for _, s := range []string{"", "\x00\xffβ", "abc", strings.Repeat("α\\", 67) + "\n"} {
+		for _, flags := range []string{"", "#", " ", "# ", "+", "+#"} {
+			for _, verb := range []byte("svqXx") {
+				for _, prec := range []int64{-1, 0, 3} {
+					format := "%" + flags + "20"
+					if prec >= 0 {
+						format += fmt.Sprintf(".%d", prec)
+					}
+					format += string(verb)
+					got := textFieldSize(s, flags, verb, 20, prec)
+					if want := len(fmt.Sprintf(format, s)); got != int64(want) {
+						t.Errorf("%s on %.10q: got %d bytes, want %d", format, s, got, want)
+					}
+				}
+			}
+		}
+	}
+}
