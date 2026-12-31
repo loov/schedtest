@@ -95,7 +95,7 @@ func TestScriptLimitsAndFairness(t *testing.T) {
 	if !ok || !search.Has[*search.PanicFailure](err) {
 		t.Fatal(err)
 	}
-	if err := f.WriteScenario(new(strings.Builder), "demo", "TestX", "setup", ModelConfig{}); err == nil {
+	if err := (ModelConfig{}).WriteScenario(new(strings.Builder), "demo", "TestX", "setup", f); err == nil {
 		t.Error("exported script without panicking fair action")
 	}
 	invalid := Script{FairActions: []Action{nil}}

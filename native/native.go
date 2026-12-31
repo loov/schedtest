@@ -5,6 +5,7 @@
 package native
 
 import (
+	"io"
 	"sync"
 	"testing"
 
@@ -94,4 +95,10 @@ func Locked(mu sync.Locker, encode func(*State)) func(*State) {
 		defer mu.Unlock()
 		encode(s)
 	}
+}
+
+// WriteScenario writes a Go test that replays a native failure against
+// the named scenario in the same package.
+func WriteScenario(w io.Writer, pkg, test, setup string, f *Failure) error {
+	return search.WriteNativeScenario(w, pkg, test, setup, f)
 }

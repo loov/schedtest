@@ -8,6 +8,7 @@ import (
 	"go/parser"
 	"go/token"
 	"html"
+	"io"
 	"runtime"
 	"strconv"
 	"strings"
@@ -69,22 +70,6 @@ func TestCausalChain(t *testing.T) {
 	chain := f.CausalChain(4)
 	if len(chain) != 3 || chain[0].Step != 1 || chain[1].Step != 3 || chain[2].Step != 4 || f.CausalChain(5) != nil {
 		t.Fatal(chain)
-	}
-}
-
-// TestScenarioRegression checks that the generated test carries the scenario
-// setup and replay options.
-func TestScenarioRegression(t *testing.T) {
-	f := Failure{Path: []Choice{{Actor: 2}, {Actor: 1}}, Shorter: []Choice{{Actor: 1}}}
-	var buf bytes.Buffer
-	cfg := ModelConfig{SharedMemory: true, Replace: map[string]string{"pkg.Work": "work"}}
-	if err := f.WriteScenario(&buf, "demo", "TestFound", "twoWriters", cfg); err != nil {
-		t.Fatal(err)
-	}
-	for _, part := range []string{"Schedule: \"1\"", "SharedMemory: 0 == 0", "\"pkg.Work\": \"work\"", "cfg.Check(t, twoWriters"} {
-		if !strings.Contains(buf.String(), part) {
-			t.Fatal(buf.String())
-		}
 	}
 }
 
@@ -178,7 +163,7 @@ func TestScriptRegression(t *testing.T) {
 	if err := f.WriteRegression(&buf, "demo", "TestFound", "plan"); err == nil {
 		t.Fatal("plan dropped script assertions")
 	}
-	if err := f.WriteScenario(&buf, "demo", "TestFound", "setup", ModelConfig{}); err != nil {
+	if err := WriteCompiledScenario(&buf, "demo", "TestFound", "setup", "schedtest.ModelConfig{}", &f); err != nil {
 		t.Fatal(err)
 	}
 	for _, part := range []string{"schedtest.RunWithVariants(t, []schedtest.ModelConfig{cfg}", "MaxSteps: 12", "WeakFair: 0 == 0", "script.Advance(1 * time.Second)", `"time"`, `script.Until("reader", "held")`, `script.Expect("done")`, "script.Check(t, m)"} {
@@ -189,11 +174,11 @@ func TestScriptRegression(t *testing.T) {
 	// A violation does not depend on fairness.
 	f.script.customFair = true
 	f.Cause = Violation("bad")
-	if err := f.WriteScenario(&buf, "demo", "TestFound", "setup", ModelConfig{}); err != nil {
+	if err := WriteCompiledScenario(&buf, "demo", "TestFound", "setup", "schedtest.ModelConfig{}", &f); err != nil {
 		t.Fatal(err)
 	}
 	f.Cause = ProgressError{1}
-	if err := f.WriteScenario(&buf, "demo", "TestFound", "setup", ModelConfig{}); err == nil {
+	if err := WriteCompiledScenario(&buf, "demo", "TestFound", "setup", "schedtest.ModelConfig{}", &f); err == nil {
 		t.Fatal("lost FairActions")
 	}
 }
@@ -271,17 +256,6 @@ func TestWaitEdgeString(t *testing.T) {
 		t.Error(got)
 	}
 }
-func TestRegressionBooleans(t *testing.T) {
-	f := Failure{Path: []Choice{{Actor: 0}}, stutter: true, weakFair: true}
-	var buf bytes.Buffer
-	cfg := ModelConfig{SharedMemory: true, Replace: map[string]string{"true": "false"}}
-	if err := f.WriteScenario(&buf, "demo", "TestFound", "setup", cfg); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(buf.String(), ": true") || strings.Contains(buf.String(), ": false") || !strings.Contains(buf.String(), `"true": "false"`) {
-		t.Fatal(&buf)
-	}
-}
 func TestSourceURLs(t *testing.T) {
 	for name, want := range map[string]string{"order test.go": "order%20test.go", "a#b.go": "a%23b.go", "a%2fb.go": "a%252fb.go"} {
 		f := Failure{Cause: Violation("bad"), Events: []Event{{Step: 1, Site: name + ":42"}}}
@@ -301,30 +275,6 @@ func TestLocationBoundary(t *testing.T) {
 	for site, name := range map[string]string{"actor name ./order test.go:42": "order test.go", "actor name ./file.go:23": "file.go", "load ./old.go:7 ./right file.go:23": "right file.go"} {
 		if link := sourceLink(Location(site, struct{}{})); len(link) != 4 || link[1] != name {
 			t.Errorf("%q: %v", site, link)
-		}
-	}
-}
-func TestScenarioRegressionBuiltins(t *testing.T) {
-	for _, tc := range []struct {
-		name       string
-		cfg        ModelConfig
-		script, ok bool
-	}{
-		{"string", ModelConfig{Replace: map[string]string{}}, false, false},
-		{"string", ModelConfig{Reject: []string{"test"}}, true, false},
-		{"uint8", ModelConfig{Overlay: map[string][]byte{"a.go": {0}}}, false, false},
-		{"nil", ModelConfig{}, true, false},
-		{"nil", ModelConfig{}, false, true},
-		{"string", ModelConfig{SharedMemory: true}, true, true},
-		{"uint8", ModelConfig{Yield: []string{"yield"}}, false, true},
-	} {
-		f := Failure{Path: []Choice{{}}}
-		if tc.script {
-			f.script = &scriptFailure{}
-		}
-		var b bytes.Buffer
-		if err := f.WriteScenario(&b, "demo", "TestFound", tc.name, tc.cfg); (err == nil) != tc.ok {
-			t.Errorf("%s, script %v: %v\n%s", tc.name, tc.script, err, b.String())
 		}
 	}
 }
@@ -541,5 +491,20 @@ func TestHTMLByteLabels(t *testing.T) {
 		if f.Events[i].Choice.Label != label || f.Graph.edges[i].choice.Label != label {
 			t.Fatal("modified original label")
 		}
+	}
+}
+
+func TestScriptShadowsNil(t *testing.T) {
+	f := Failure{Path: []Choice{{}}, script: &scriptFailure{}}
+	if err := WriteCompiledScenario(io.Discard, "demo", "TestFound", "nil", "schedtest.ModelConfig{}", &f); err == nil {
+		t.Fatal("script setup shadows nil")
+	}
+}
+
+func TestReplayBooleans(t *testing.T) {
+	f := Failure{Path: []Choice{{Actor: 0}}, stutter: true, weakFair: true}
+	src, err := f.ReplayOptions()
+	if err != nil || !strings.Contains(src, "Stutter:0==0,WeakFair:0==0") {
+		t.Fatal(src, err)
 	}
 }

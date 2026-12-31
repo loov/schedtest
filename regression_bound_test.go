@@ -90,7 +90,7 @@ func plan() machine.Plan[int] {
 	if err := f.WriteRegression(&plan, "demo", "TestPlan", "plan"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.WriteScenario(&setup, "demo", "TestSetup", "setup", schedtest.ModelConfig{}); err != nil {
+	if err := native.WriteScenario(&setup, "demo", "TestSetup", "setup", f); err != nil {
 		t.Fatal(err)
 	}
 	for name, data := range map[string]string{"demo_test.go": pkg, "plan_test.go": plan.String(), "setup_test.go": setup.String()} {
@@ -134,7 +134,7 @@ var spec = linear.Spec[int,int,int,int]{
 	f := schedtest.Failure{Path: []schedtest.Choice{{Actor: 0}}}
 	var scenario, history bytes.Buffer
 	cfg := schedtest.ModelConfig{Overlay: map[string][]byte{"helper.go": []byte("package demo\nfunc fixed()bool{return true}\n")}}
-	if err := f.WriteScenario(&scenario, "demo", "TestScenario", "setup", cfg); err != nil {
+	if err := cfg.WriteScenario(&scenario, "demo", "TestScenario", "setup", &f); err != nil {
 		t.Fatal(err)
 	}
 	c := linear.Case[int, int]{Actors: linear.Repeat(1, 1, 1)}

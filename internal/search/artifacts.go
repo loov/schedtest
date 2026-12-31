@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/url"
 	"path"
-	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -126,46 +125,16 @@ func (f *Failure) WriteRegression(w io.Writer, pkg, test, constructor string) er
 	return f.writeTest(w, pkg, test, constructor, constructor+"()."+method+"(t,opts)", gosource.MachinePath)
 }
 
-// configSource omits zero fields and protects booleans from shadowing.
-func configSource(cfg ModelConfig, setup string) (string, error) {
-	var b strings.Builder
-	b.WriteString("schedtest.ModelConfig{")
-	v := reflect.ValueOf(cfg)
-	for i := range v.NumField() {
-		field := v.Field(i)
-		if field.IsZero() {
-			continue
-		}
-		b.WriteString(v.Type().Field(i).Name + ":")
-		// A composite literal includes its type. All map and slice
-		// fields use string and Overlay also spells out uint8.
-		switch {
-		case field.Kind() == reflect.Bool:
-			b.WriteString(gosource.Bool(field.Bool()))
-		case setup == "string" && (field.Kind() == reflect.Map || field.Kind() == reflect.Slice),
-			setup == "uint8" && field.Type() == reflect.TypeFor[map[string][]byte]():
-			return "", fmt.Errorf("schedtest: setup %s hides a builtin type in ModelConfig.%s", setup, v.Type().Field(i).Name)
-		default:
-			fmt.Fprintf(&b, "%#v", field.Interface())
-		}
-		b.WriteByte(',')
+func WriteNativeScenario(w io.Writer, pkg, test, setup string, f *Failure) error {
+	if !f.native {
+		return fmt.Errorf("schedtest: expected a native scenario failure")
 	}
-	b.WriteByte('}')
-	return b.String(), nil
+	return f.writeTest(w, pkg, test, setup, "native.Check(t,"+setup+",opts)", gosource.NativePath)
 }
 
-// WriteScenario writes a replay test for a named setup in the same
-// package. It includes the shortest known schedule. Native failures
-// use native.Check and ignore cfg. Model failures declare cfg before running
-// the compiled test.
-// Script failures replay the commands, including predicate checks.
-func (f *Failure) WriteScenario(w io.Writer, pkg, test, setup string, cfg ModelConfig) error {
+func WriteCompiledScenario(w io.Writer, pkg, test, setup, config string, f *Failure) error {
 	if f.native {
-		return f.writeTest(w, pkg, test, setup, "native.Check(t,"+setup+",opts)", gosource.NativePath)
-	}
-	config, err := configSource(cfg, setup)
-	if err != nil {
-		return err
+		return fmt.Errorf("schedtest: use native.WriteScenario for a native failure")
 	}
 	if f.script != nil {
 		return f.script.writeScenario(w, pkg, test, setup, config, f.Cause)

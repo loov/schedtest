@@ -286,11 +286,11 @@ of calls can differ. See
   last observed acquirer. Go permits a different goroutine to unlock
   it. A condition has no owner. Inspect `failure.WaitFor` for the step
   where the actor waited and the last signal or broadcast.
-- `failure.WriteScenario(w, "race", "TestRestoreSavedScenario", "Restore", cfg)`
+- `cfg.WriteScenario(w, "race", "TestRestoreSavedScenario", "Restore", failure)`
   writes a test for a package-level scenario such as
   [Restore](../examples/race/race_sched_test.go). It embeds the reduced schedule.
-  For a native failure it calls `native.Check` and ignores `cfg`.
-  Otherwise it declares the model settings with `RunWithVariants`. For a script
+  For a native failure use `native.WriteScenario(w, pkg, test, setup, failure)`.
+  The compiled replay declares the model settings with `RunWithVariants`. For a script
   failure it writes the
   named commands, including `Expect` and `Until`. Use this method for
   scripts since a plan alone cannot replay their predicates. A progress

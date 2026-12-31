@@ -453,7 +453,7 @@ func TestScriptGeneratedPredicate(t *testing.T) {
 			t.Fatal(err)
 		}
 		var b strings.Builder
-		if err := f.WriteScenario(&b, "demo", "TestSaved", "setup", schedtest.ModelConfig{}); err != nil {
+		if err := (schedtest.ModelConfig{}).WriteScenario(&b, "demo", "TestSaved", "setup", f); err != nil {
 			t.Fatal(err)
 		}
 		if !strings.Contains(b.String(), `script.Expect("done")`) || !strings.Contains(b.String(), "script.Resolve(m)") || strings.Contains(b.String(), `script.Run("writer")`) == initial {

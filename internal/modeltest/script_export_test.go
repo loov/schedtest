@@ -35,7 +35,7 @@ func TestPredicatePanicExport(t *testing.T) {
 		if opts, e := f.ReplayOptions(); e == nil {
 			t.Errorf("exported %s", opts)
 		}
-		if err := f.WriteScenario(io.Discard, "demo", "TestReplay", "setup", schedtest.ModelConfig{}); err != nil {
+		if err := (schedtest.ModelConfig{}).WriteScenario(io.Discard, "demo", "TestReplay", "setup", f); err != nil {
 			t.Fatal(err)
 		}
 	}
