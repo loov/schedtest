@@ -153,7 +153,7 @@ func TestIDLimit(t *testing.T) {
 	full := uint64(math.MaxUint32) + 1
 	resume := m.Resume
 	m.Resume = func(state ModelState, c Choice) ModelState {
-		m.model.states.count = int(full)
+		managed(m).states.count = int(full)
 		return resume(state, c)
 	}
 	_, err = m.Explore(Options{})

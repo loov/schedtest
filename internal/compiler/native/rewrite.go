@@ -300,7 +300,7 @@ func (s *source) nativeCall(out *bytes.Buffer, lit *ast.FuncLit, actor *types.Va
 	// Match the labels of generated native wrappers, which do not depend
 	// on how the test spells the receiver type.
 	label := types.Unalias(ptr.Elem()).(*types.Named).Obj().Name() + "." + method.Name()
-	fmt.Fprintf(out, ")(%s){defer %sActor.Enter(%q,func(%sState *%s.State){%s})();", strings.Join(results, ","), prefix, label, prefix, pkgName("github.com/loov/schedtest"), encode.String())
+	fmt.Fprintf(out, ")(%s){defer %sActor.Enter(%q,func(%sState *%s.State){%s})();", strings.Join(results, ","), prefix, label, prefix, pkgName("github.com/loov/schedtest/native"), encode.String())
 	if len(results) > 0 {
 		out.WriteString("return ")
 	}

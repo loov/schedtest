@@ -41,7 +41,7 @@ var asserts = func() map[string]struct {
 		"strings":       {writers, false},
 		"context":       {[]assertion{{"AfterFunc", 1, 1}, {"String", 0, 1}}, false},
 	}
-	for _, path := range []string{"", "/linear", "/protocol", "/transport"} {
+	for _, path := range []string{"", "/internal/search", "/native", "/machine", "/linear", "/protocol", "/transport"} {
 		list["github.com/loov/schedtest"+path] = entry{printed, true}
 	}
 	for _, path := range []string{

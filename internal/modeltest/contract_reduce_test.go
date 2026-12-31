@@ -12,7 +12,7 @@ import (
 
 // checkReductions explores m under every reduction it supports and compares
 // each verdict with want. An empty want means every schedule passes.
-func checkReductions(t *testing.T, m schedtest.Machine[schedtest.ModelState], want string) {
+func checkReductions(t *testing.T, m schedtest.Compiled, want string) {
 	t.Helper()
 	for _, o := range []schedtest.Options{
 		{},

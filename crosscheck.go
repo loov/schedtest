@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/loov/schedtest/internal/command"
+	"github.com/loov/schedtest/internal/search"
 	"github.com/loov/schedtest/internal/statekey"
 	"github.com/loov/schedtest/internal/symcheck"
 )
@@ -89,9 +90,9 @@ func expectedCrossFailure(symbol string, overlay bool, model *modelExecution, pl
 	if !ok || f == nil {
 		return false
 	}
-	site, violation := f.Cause.(Violation) //nolint:errorlint // A wrapped violation can be the payload of a panic.
-	p, escaped := f.Cause.(modelPanic)     //nolint:errorlint // Distinguish escaping panics from other faults.
-	stringPanic := escaped && p.typ == "string"
+	site, violation := f.Cause.(Violation)    //nolint:errorlint // A wrapped violation can be the payload of a panic.
+	p, escaped := f.Cause.(search.ModelPanic) //nolint:errorlint // Distinguish escaping panics from other faults.
+	stringPanic := escaped && p.Type == "string"
 	if overlay {
 		// In the generated snapshot fixtures, a peer can change a
 		// contract input between loads or hold a lock when Can runs.
@@ -151,7 +152,7 @@ func expectedCrossFailure(symbol string, overlay bool, model *modelExecution, pl
 
 var crossSeen sync.Map
 
-func (o crossOptions) checkModes(cfg ModelConfig, scenario, input any, linear bool, prepare func(bool) Machine[ModelState]) error {
+func (o crossOptions) checkModes(cfg ModelConfig, scenario, input any, linear bool, prepare func(bool) search.Machine[ModelState]) error {
 	if symcheck.Fault != 0 {
 		return nil // the reduction is wrong on purpose
 	}
@@ -191,7 +192,7 @@ func (o crossOptions) checkModes(cfg ModelConfig, scenario, input any, linear bo
 		}
 		m := prepare(i > 0 || cfg.SharedMemory)
 		r := &results[i]
-		r.model = m.model
+		r.model = managed(m)
 		// A reference step that ends the goroutine leaves this error.
 		r.wrong = []error{errors.New("a callback exited its goroutine")}
 		wg.Go(func() { r.fail, r.complete, r.wrong = o.compareModes(m) })
@@ -219,30 +220,33 @@ func (o crossOptions) checkModes(cfg ModelConfig, scenario, input any, linear bo
 // compareModes returns the failure that the plain search of m finds, if any,
 // and the disagreements of the other modes with it. complete is false when m
 // has too many paths to compare.
-func (o crossOptions) compareModes(m Machine[ModelState]) (fail error, complete bool, wrong []error) {
+func (o crossOptions) compareModes(m search.Machine[ModelState]) (fail error, complete bool, wrong []error) {
 	// Without sites a failure is not minimized, which takes longer than
 	// finding it.
 	m.Site = nil
 	// The lane walk only runs for a machine without changes that affect it.
-	if m.walkFactory != nil && m.walkFactory(m).seenOnResume == nil {
-		wrong = append(wrong, errors.New("symmetry does not use the lane walk"))
+	if factory := search.Bind(&m).WalkFactory; factory != nil {
+		walk := factory(m)
+		if search.Bind(&walk).SeenOnResume == nil {
+			wrong = append(wrong, errors.New("symmetry does not use the lane walk"))
+		}
 	}
 	runs, verifyRuns := crossRuns, crossVerify
 	if o.probe {
 		runs, verifyRuns = 1, 1
 	}
-	steps := cmp.Or(o.maxSteps, defaultMaxSteps)
+	steps := cmp.Or(o.maxSteps, search.DefaultMaxSteps)
 	probeSteps := min(steps, crossSteps)
 	limit := Options{MaxRuns: runs, MaxSteps: steps}
-	if m.validate(limit) != nil {
+	if search.Validate(&m, limit) != nil {
 		// A progress condition needs the whole graph.
 		limit.MaxRuns = 0
 	}
-	explore := func(m Machine[ModelState], opts Options) (st Stats, err error) {
+	explore := func(m search.Machine[ModelState], opts Options) (st Stats, err error) {
 		err = command.SearchFresh(func() error {
 			var failure error
 			st, failure = m.Explore(opts)
-			if _, ok := failure.(incompleteCoverage); ok {
+			if _, ok := failure.(search.IncompleteCoverage); ok {
 				return nil
 			}
 			return failure
@@ -254,8 +258,8 @@ func (o crossOptions) compareModes(m Machine[ModelState]) (fail error, complete 
 	all, err := explore(m, Options{Exhaustive: true, MaxRuns: verifyRuns, MaxSteps: probeSteps})
 	// A bounded exhaustive walk can find a failure even when every
 	// merged search lost its path. A path limit alone proves no bug.
-	if fail == nil && full.Complete && has[*Failure](err) && !has[pathLimit](err) {
-		if same, issue := m.fails(err, nil, probeSteps); issue == nil && same {
+	if fail == nil && full.Complete && search.Has[*Failure](err) && !search.Has[search.PathLimit](err) {
+		if same, issue := search.Fails(m, err, nil, probeSteps); issue == nil && same {
 			wrong = append(wrong, fmt.Errorf("plain search missed exhaustive failure: %w", err))
 		}
 	}
@@ -263,7 +267,7 @@ func (o crossOptions) compareModes(m Machine[ModelState]) (fail error, complete 
 	// Compare the searches without the test of the symmetry, which would hide
 	// a wrong merge by starting over.
 	raw := m
-	raw.untested = true
+	search.Bind(&raw).Untested = true
 	for _, mode := range []struct {
 		name  string
 		opts  Options
@@ -287,7 +291,7 @@ func (o crossOptions) compareModes(m Machine[ModelState]) (fail error, complete 
 				continue
 			}
 		}
-		if raw.validate(mode.opts) != nil {
+		if search.Validate(&raw, mode.opts) != nil {
 			continue
 		}
 		got, err := explore(raw, mode.opts)
@@ -297,7 +301,7 @@ func (o crossOptions) compareModes(m Machine[ModelState]) (fail error, complete 
 		}
 		if err != nil {
 			// Several bugs can coexist. Each failure must still replay on the plain machine.
-			same, issue := m.fails(err, fail, steps)
+			same, issue := search.Fails(m, err, fail, steps)
 			if issue != nil {
 				continue // an incomparable value proves no disagreement
 			}
@@ -309,7 +313,7 @@ func (o crossOptions) compareModes(m Machine[ModelState]) (fail error, complete 
 			wrong = append(wrong, fmt.Errorf("%s visits %d states, and the plain search %d", mode.name, got.States, full.States))
 		}
 		mode.opts.Verify = true
-		if verify && m.validate(mode.opts) == nil {
+		if verify && search.Validate(&m, mode.opts) == nil {
 			if _, err := explore(m, mode.opts); err != nil {
 				if o.expectedSwap(mode.opts, err) {
 					continue
@@ -326,6 +330,6 @@ func (o crossOptions) compareModes(m Machine[ModelState]) (fail error, complete 
 // Only a direct rejection of the declared pair is expected, never a
 // failure with a nested cause.
 func (o crossOptions) expectedSwap(opts Options, err error) bool {
-	v, ok := err.(swapViolation) //nolint:errorlint // Only a direct swap rejection counts.
-	return ok && opts.Verify && (opts.Symmetry || opts.Auto) && o.rejectedSwap != nil && v.left == *o.rejectedSwap
+	v, ok := err.(search.SwapViolation) //nolint:errorlint // Only a direct swap rejection counts.
+	return ok && opts.Verify && (opts.Symmetry || opts.Auto) && o.rejectedSwap != nil && v.Left == *o.rejectedSwap
 }

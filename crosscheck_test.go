@@ -10,6 +10,8 @@ import (
 	"slices"
 	"sync/atomic"
 	"testing"
+
+	"github.com/loov/schedtest/internal/search"
 )
 
 type hiddenInput int
@@ -34,8 +36,8 @@ func TestCrosscheckInputs(t *testing.T) {
 	}
 }
 
-func crossMachine() Machine[ModelState] {
-	return Machine[ModelState]{Actors: 1,
+func crossMachine() search.Machine[ModelState] {
+	return search.Machine[ModelState]{Actors: 1,
 		Offer: func(s ModelState, i int) (string, int) {
 			if s == 0 {
 				return "go", 1
@@ -47,9 +49,9 @@ func crossMachine() Machine[ModelState] {
 }
 
 func TestCrosscheckReplay(t *testing.T) {
-	prev := *replayFlag
-	defer func() { *replayFlag = prev }()
-	*replayFlag = "0"
+	prev := *search.ReplayFlag
+	defer func() { *search.ReplayFlag = prev }()
+	*search.ReplayFlag = "0"
 	if fail, complete, wrong := (crossOptions{}).compareModes(crossMachine()); fail != nil || !complete || len(wrong) != 0 {
 		t.Fatal(fail, complete, wrong)
 	}
@@ -65,14 +67,14 @@ func TestCrosscheckReductions(t *testing.T) {
 		return "", 0
 	}
 	entry, dpor := false, false
-	m.entry = func(Machine[ModelState]) ([]Choice, func(ModelState) bool) { entry = true; return nil, nil }
+	search.Bind(&m).Entry = func(search.Machine[ModelState]) ([]Choice, func(ModelState) bool) { entry = true; return nil, nil }
 	m.Canonical = func(s ModelState) ModelState {
 		if s == 0 {
 			dpor = true
 		}
 		return s
 	}
-	m.Access = func(ModelState, int) Access { return Access{Unknown: true} }
+	m.Access = func(ModelState, int) search.Access { return search.Access{Unknown: true} }
 	if fail, complete, wrong := (crossOptions{}).compareModes(m); fail != nil || !complete || len(wrong) != 0 || !entry || !dpor {
 		t.Error(fail, complete, wrong, entry, dpor)
 	}
@@ -81,7 +83,7 @@ func TestCrosscheckReductions(t *testing.T) {
 func TestCrosscheckFailures(t *testing.T) {
 	m := crossMachine()
 	m.Terminal = func(ModelState) error { return Violation("bug") }
-	m.Access = func(ModelState, int) Access { panic("broken reduction") }
+	m.Access = func(ModelState, int) search.Access { panic("broken reduction") }
 	if _, _, wrong := (crossOptions{}).compareModes(m); len(wrong) == 0 {
 		t.Error("accepted a reduction panic instead of a terminal violation")
 	}
@@ -95,7 +97,7 @@ func TestCrosscheckLarge(t *testing.T) {
 		}
 		return "", 0
 	}
-	m.Access = func(ModelState, int) Access { panic("broken reduction") }
+	m.Access = func(ModelState, int) search.Access { panic("broken reduction") }
 	if _, complete, wrong := (crossOptions{}).compareModes(m); complete || len(wrong) == 0 {
 		t.Error(complete, wrong)
 	}
@@ -113,7 +115,7 @@ func TestCrosscheckProbe(t *testing.T) {
 	if fail, complete, wrong := probe.compareModes(m); fail != nil || complete || len(wrong) != 0 {
 		t.Fatal(fail, complete, wrong)
 	}
-	m.Access = func(ModelState, int) Access { panic("broken reduction") }
+	m.Access = func(ModelState, int) search.Access { panic("broken reduction") }
 	if _, _, wrong := probe.compareModes(m); len(wrong) == 0 {
 		t.Fatal("bounded probe missed a reduction failure")
 	}
@@ -153,9 +155,9 @@ func TestCrosscheckCoverageBudget(t *testing.T) {
 	}
 }
 func TestCrosscheckRetry(t *testing.T) {
-	prepare := func(bool) Machine[ModelState] {
+	prepare := func(bool) search.Machine[ModelState] {
 		m := crossMachine()
-		m.Access = func(ModelState, int) Access { panic("broken reduction") }
+		m.Access = func(ModelState, int) search.Access { panic("broken reduction") }
 		return m
 	}
 	for range 2 {
@@ -174,7 +176,7 @@ func TestCrosscheckSigns(t *testing.T) {
 	calls := 0
 	check := func(z complex128) {
 		x.Z[0] = z
-		if err := crossCheck()(ModelConfig{}, setup, x, false, func(bool) Machine[ModelState] { calls++; return crossMachine() }); err != nil {
+		if err := crossCheck()(ModelConfig{}, setup, x, false, func(bool) search.Machine[ModelState] { calls++; return crossMachine() }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -191,11 +193,11 @@ func TestCrosscheckSigns(t *testing.T) {
 func TestCrosscheckExemptions(t *testing.T) {
 	left := 1
 	fixture := crossOptions{rejectedSwap: &left}
-	rejected := swapError(left, "state identity")
+	rejected := search.SwapError(left, "state identity")
 	for _, opts := range []Options{{Verify: true, Symmetry: true}, {Verify: true, Auto: true}} {
 		if !fixture.expectedSwap(opts, rejected) ||
 			(crossOptions{}).expectedSwap(opts, rejected) ||
-			fixture.expectedSwap(opts, swapError(0, "state identity")) ||
+			fixture.expectedSwap(opts, search.SwapError(0, "state identity")) ||
 			fixture.expectedSwap(opts, errors.Join(rejected, errors.New("other error"))) {
 			t.Fatalf("wrong swap expectation for %+v", opts)
 		}
@@ -222,7 +224,7 @@ func TestCrosscheckExemptions(t *testing.T) {
 	}
 	limit := after("actor0", Limitation("model: no scheduling point"))
 	fault := Fault("example")
-	escaped := modelPanic{Fault: fault, typ: "string"}
+	escaped := search.ModelPanic{Fault: fault, Type: "string"}
 	assert := &Failure{Cause: Violation("assert failed at program.go:42")}
 	for _, test := range []struct {
 		name, scenario string
@@ -253,7 +255,7 @@ func TestCrosscheckExemptions(t *testing.T) {
 		{"timer stop", timer, false, nil, after("Timer.Stop", escaped), true},
 		{"timer reset", timer, false, nil, after("Timer.Reset", escaped), false},
 		{"timer fault", timer, false, nil, after("Timer.Stop", fault), false},
-		{"timer panic type", timer, false, nil, after("Timer.Stop", modelPanic{Fault: fault, typ: "int"}), false},
+		{"timer panic type", timer, false, nil, after("Timer.Stop", search.ModelPanic{Fault: fault, Type: "int"}), false},
 		{"scratch read", scratch, false, nil, after("read", fault), true},
 		{"scratch write", scratch, false, nil, after("write", fault), false},
 		{"scratch panic", scratch, false, nil, after("read", escaped), false},
@@ -340,7 +342,7 @@ func TestCrosscheckExhaustiveFailure(t *testing.T) {
 		return "", 0
 	}
 	m.Resume = func(s ModelState, c Choice) ModelState { return s + 1 + ModelState(c.Variant) }
-	m.stateID = func(ModelState) uint32 { return 1 }
+	search.Bind(&m).StateID = func(ModelState) uint32 { return 1 }
 	m.Terminal = func(s ModelState) error {
 		if s == 3 {
 			return Violation("hidden")
@@ -351,7 +353,7 @@ func TestCrosscheckExhaustiveFailure(t *testing.T) {
 	if fail != nil || !complete || !slices.ContainsFunc(wrong, func(err error) bool { return errors.Is(err, Violation("hidden")) }) {
 		t.Error(fail, complete, wrong)
 	}
-	m.stateID = nil
+	search.Bind(&m).StateID = nil
 	if fail, complete, wrong := (crossOptions{}).compareModes(m); !errors.Is(fail, Violation("hidden")) || !complete || len(wrong) != 0 {
 		t.Error(fail, complete, wrong)
 	}
@@ -372,9 +374,9 @@ func TestCrosscheckStepLimit(t *testing.T) {
 	}
 	m.Resume = func(s ModelState, _ Choice) ModelState { return s + 1 }
 	for range 2 {
-		for _, limit := range []int{0, 2, 3, defaultMaxSteps + 1} {
+		for _, limit := range []int{0, 2, 3, search.DefaultMaxSteps + 1} {
 			fail, complete, wrong := (crossOptions{maxSteps: limit}).compareModes(m)
-			if !complete || len(wrong) > 0 || (limit == 2 && !errors.Is(fail, pathLimit(2))) || (limit != 2 && fail != nil) {
+			if !complete || len(wrong) > 0 || (limit == 2 && !errors.Is(fail, search.PathLimit(2))) || (limit != 2 && fail != nil) {
 				t.Errorf("limit=%d progress=%t: failure %v complete=%t disagreements %v", limit, m.Eventually != nil, fail, complete, wrong)
 			}
 		}

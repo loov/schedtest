@@ -54,7 +54,7 @@ func (b *Box) put(){ b.mu.Lock(); defer b.mu.Unlock(); b.n++ }
 `
 
 const overlayNative = `package box
-import ("testing"; "github.com/loov/schedtest")
+import ("testing"; schedtest "github.com/loov/schedtest/native")
 //schedtest:native
 func TestNative(t *testing.T) {
 	gates := 0
@@ -133,9 +133,9 @@ func TestNativeRewriteRejects(t *testing.T) {
 		"parens": {"", `(b.Add)(1)`, "without parentheses"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			imp := `st "github.com/loov/schedtest"`
+			imp := `st "github.com/loov/schedtest/native"`
 			if name == "dot" {
-				imp = `. "github.com/loov/schedtest"`
+				imp = `. "github.com/loov/schedtest/native"`
 			}
 			src := "package box\nimport (\"sync\"; \"testing\"; " + imp + ")\nvar _ sync.Mutex\n" + tc.head +
 				"//schedtest:native\nfunc TestX(t *testing.T) {\n\tst.Search(t, func(r *st.Scheduler) {\n\t\tvar b Box\n\t\tr.Go(func(a *st.Actor) {\n\t\t\t" + tc.body + "\n\t\t})\n\t}, st.Options{})\n}\n"
@@ -360,7 +360,7 @@ func TestNativeRewriteReach(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			out, err := rewriteNative(`package box
-import (stdlist "container/list"; "context"; "errors"; "fmt"; "io"; "runtime"; "slices"; "sort"; "strings"; "sync"; "sync/atomic"; "testing"; "text/template"; st "github.com/loov/schedtest")
+import (stdlist "container/list"; "context"; "errors"; "fmt"; "io"; "runtime"; "slices"; "sort"; "strings"; "sync"; "sync/atomic"; "testing"; "text/template"; st "github.com/loov/schedtest/native")
 var _ sync.Mutex; var _ = stdlist.New; var _ = errors.New; var _ = fmt.Sprint; var _ = io.EOF; var _ = runtime.KeepAlive; var _ = slices.Contains[[]int]; var _ = strings.NewReader; var _ = template.New
 var _ = sort.Sort
 var _ context.Context; var _ atomic.Bool
@@ -416,7 +416,7 @@ func (s *Set) First() { s.mu.Lock(); defer s.mu.Unlock(); s.n++ }
 func (s *Set) lock() { s.mu.Lock() }
 ` + methods.String(),
 		"set_test.go": `package set
-import ("testing"; "github.com/loov/schedtest")
+import ("testing"; schedtest "github.com/loov/schedtest/native")
 func check(t *testing.T, name string, want int, setup func(*schedtest.Scenario)) {
 	st, err := schedtest.Explore(t, setup, schedtest.Options{Exhaustive: true})
 	if err != nil || st.Runs != want { t.Errorf("%s: %d paths, want %d: %v", name, st.Runs, want, err) }
@@ -434,7 +434,7 @@ func TestSet(t *testing.T) {
 // that the gate label does not depend on the schedtest import name.
 func TestNativeRewriteLabels(t *testing.T) {
 	out, err := rewriteNative(`package box
-import ("testing"; sched "github.com/loov/schedtest")
+import ("testing"; sched "github.com/loov/schedtest/native")
 type alias = Box
 //schedtest:native
 func TestX(t *testing.T) {
@@ -460,7 +460,7 @@ type Index uintptr
 func (b *Box) Put(n uintptr, i Index) { b.Add(int(n) + int(i)) }
 `,
 		"box_test.go": `package box
-import ("testing"; sched "github.com/loov/schedtest")
+import ("testing"; sched "github.com/loov/schedtest/native")
 //schedtest:native
 func TestShadow(t *testing.T) {
 	gated := false
@@ -569,12 +569,12 @@ func (b *box) add(n int) {
 // A sibling file can supply an actor without opting in to native rewriting.
 func TestNativeSiblingActor(t *testing.T) {
 	const actor = `package box
-import st "github.com/loov/schedtest"
+import st "github.com/loov/schedtest/native"
 var shared Box
 var worker = func(a *st.Actor) { shared.Add(1) }
 `
 	const setup = `package box
-import ("testing"; st "github.com/loov/schedtest")
+import ("testing"; st "github.com/loov/schedtest/native")
 //schedtest:native
 func TestX(t *testing.T) {
  st.Search(t, func(r *st.Scheduler) {
@@ -645,7 +645,7 @@ func Store(f func(int) int) { saved = f }
 func Load() func(int) int { return saved }
 `,
 				"box_test.go": `package box
-import ("testing";"example.test/overlay/other";st "github.com/loov/schedtest")
+import ("testing";"example.test/overlay/other";st "github.com/loov/schedtest/native")
 //schedtest:native
 func TestX(t *testing.T) {
 	st.Search(t, func(r *st.Scheduler) {
@@ -673,7 +673,7 @@ func TestNativeActorCapture(t *testing.T) {
 		"number/number.go": "package _sched_Actor\nconst One=1\n",
 		"box.go":           overlayBox,
 		"box_test.go": `package box
-import ("testing"; st "github.com/loov/schedtest"; "example.test/overlay/number")
+import ("testing"; st "github.com/loov/schedtest/native"; "example.test/overlay/number")
 func clearPtr[T any](p **T){ *p=nil }
 //schedtest:native
 func TestActor(t *testing.T){
@@ -713,7 +713,7 @@ type Box struct{ ch chan int; waiting bool }
 func (b *Box) Wait() bool { b.waiting=true; _,ok:=<-b.ch; return ok }
 `,
 				"box_test.go": `package box
-import ("testing"; st "github.com/loov/schedtest")
+import ("testing"; st "github.com/loov/schedtest/native")
 //schedtest:native
 func TestWait(t *testing.T){
  st.Search(t,func(r *st.Scheduler){
@@ -742,7 +742,7 @@ func TestWait(t *testing.T){
 // launch that callback on another goroutine sharing the caller's gate.
 func TestNativeSiblingLaunch(t *testing.T) {
 	const setup = `package box
-import ("testing"; st "github.com/loov/schedtest")
+import ("testing"; st "github.com/loov/schedtest/native")
 //schedtest:native
 func TestX(t *testing.T) {
  st.Search(t, func(r *st.Scheduler) {
@@ -752,7 +752,7 @@ func TestX(t *testing.T) {
 }
 `
 	const header = `package box
-import st "github.com/loov/schedtest"
+import st "github.com/loov/schedtest/native"
 func launch(a *st.Actor, f func(*st.Actor)) {`
 	for _, tc := range []struct {
 		name, body string

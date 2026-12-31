@@ -25,11 +25,11 @@ func TestDirectiveReplacementChain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !m.model.directivesLock() {
+	if !managed(m).directivesLock() {
 		t.Error("missed the lock in the first replacement")
 	}
-	for _, fn := range m.model.functions {
-		if m.model.funcs[fn] == nil {
+	for _, fn := range managed(m).functions {
+		if managed(m).funcs[fn] == nil {
 			t.Errorf("skipped %s during block binding", fn)
 		}
 	}

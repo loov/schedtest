@@ -30,7 +30,7 @@ func variable(s *st.Scenario, n int) {
 
 func TestCases(t *testing.T) {
 	st.Run(t, func(t *testing.T) {
-		makeMachine := func(n int) st.Machine[st.ModelState] {
+		makeMachine := func(n int) st.Compiled {
 			m, err := st.CompileCase(n, variable)
 			if err != nil {
 				t.Fatal(err)
@@ -39,7 +39,7 @@ func TestCases(t *testing.T) {
 		}
 		a, b := makeMachine(2), makeMachine(4)
 		for _, opts := range []st.Options{{}, {Compact: true, Audit: true}} {
-			for i, m := range []st.Machine[st.ModelState]{a, b, a} {
+			for i, m := range []st.Compiled{a, b, a} {
 				got, err := m.Explore(opts)
 				if err != nil || !got.Complete || got.Runs != []int{2, 4, 2}[i] {
 					t.Fatal(got, err)

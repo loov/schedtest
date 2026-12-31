@@ -9,6 +9,7 @@ import (
 
 	"golang.org/x/tools/go/ssa"
 
+	"github.com/loov/schedtest/internal/search"
 	"github.com/loov/schedtest/internal/symcheck"
 )
 
@@ -245,7 +246,7 @@ type laneEntry struct {
 	// checked tells that laneChecker tests the steps from the state, and
 	// wrong is what it found so far.
 	checked bool
-	wrong   *asymmetry
+	wrong   *search.Asymmetry
 	shared  int64
 	// lanes holds the identity of each lane by itself and the lanes it
 	// names, and pins all lanes that anything names. ids adds the position
@@ -376,18 +377,18 @@ func (s *image) laneIDs(e, parent *laneEntry) {
 
 // indexedReduction installs symmetry reduction for the declared group of
 // indexed actors.
-func (p *modelExecution) indexedReduction(m *Machine[ModelState]) {
+func (p *modelExecution) indexedReduction(m *search.Machine[ModelState]) {
 	l := p.indexed
 	if l.n > 64 {
-		m.symmetryReason = "Lanes: more than 64 workers"
+		search.Bind(m).SymmetryReason = "Lanes: more than 64 workers"
 		return
 	}
 	if reason := p.findCaptures(p.view(m.Initial)); reason != "" {
-		m.symmetryReason = "Lanes: " + reason
+		search.Bind(m).SymmetryReason = "Lanes: " + reason
 		return
 	}
 	if reason := p.view(m.Initial).findLaneRefs(); reason != "" {
-		m.symmetryReason = "Lanes: " + reason
+		search.Bind(m).SymmetryReason = "Lanes: " + reason
 		return
 	}
 	m.Canonical = func(id ModelState) ModelState {
@@ -424,55 +425,46 @@ func (p *modelExecution) indexedReduction(m *Machine[ModelState]) {
 		return !slices.Contains(last.ids[:i], last.ids[i])
 	}
 
-	m.symmetryReason = fmt.Sprintf("actors %d..%d, %d indexed slices, %d scratch slices", l.first, l.first+l.n-1, len(l.columns), len(p.scratchRanges))
+	search.Bind(m).SymmetryReason = fmt.Sprintf("actors %d..%d, %d indexed slices, %d scratch slices", l.first, l.first+l.n-1, len(l.columns), len(p.scratchRanges))
 	if l.inferred != "" {
-		m.symmetryReason += ", inferred " + l.inferred
+		search.Bind(m).SymmetryReason += ", inferred " + l.inferred
 	}
 	if l.captures[0] != 0 {
-		m.symmetryReason += ", consecutive index captures"
+		search.Bind(m).SymmetryReason += ", consecutive index captures"
 	}
 	if l.id != nil {
-		m.symmetryReason += ", live " + l.id.String() + " registers"
+		search.Bind(m).SymmetryReason += ", live " + l.id.String() + " registers"
 	}
 	if l.scan != "" {
-		m.symmetryReason += ", but no states merge because code may depend on worker order (" + l.scan + ")"
+		search.Bind(m).SymmetryReason += ", but no states merge because code may depend on worker order (" + l.scan + ")"
 	} else {
 		shapes := slices.Clone(l.shapes)
 		slices.Sort(shapes)
 		if len(slices.Compact(shapes)) == l.n {
-			m.symmetryReason += ", but no states merge because setup gave every worker different data"
+			search.Bind(m).SymmetryReason += ", but no states merge because setup gave every worker different data"
 		}
 	}
 	// The scan follows actors, helpers, checks and callbacks. Verify
 	// tests the declared swaps separately from the optimized lane walk.
-	m.symmetryReason += "; confirm new Lanes declarations with Verify, which checks the declared swaps but not the lane walk"
+	search.Bind(m).SymmetryReason += "; confirm new Lanes declarations with Verify, which checks the declared swaps but not the lane walk"
 	// Representative already skips a worker with the key of an earlier one.
 	// The entry order of Interchangeable would also hold back a worker
 	// whose slot or captured data differs before its first step.
-	m.exchange = append(m.exchange, actorRange{l.first, l.n})
-	m.testSymmetry = func(deadline time.Time) func(ModelState) error {
+	search.Bind(m).Exchange = append(search.Bind(m).Exchange, search.GroupRange(l.first, l.n))
+	search.Bind(m).TestSymmetry = func(deadline time.Time) func(ModelState) error {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		return p.visitTest([]*laneChecker{newLaneChecker(p, l, false, deadline)})
 	}
 	// Linear terminal checks decode the history from a persistent snapshot.
 	if p.historyAddr == 0 {
-		m.bindSymmetricWalk(p.laneWalk)
+		search.BindSymmetricWalk(m, p.laneWalk)
 	}
 }
 
-// variantID tells what one variant of a suspended operation does, apart from
-// the order in which the variants are listed.
-type variantID struct {
-	number int // of a choice, or of the case in a channel operation
-	lane   int // that the choice selects, or -1
-	peer   int // the peer of a signal or transfer, or owner of a deadline, or -1
-	other  int // the case of the peer
-}
-
 // variantIDs identifies the variants that actor id offers.
-func (s *image) variantIDs(id int) []variantID {
-	var out []variantID
+func (s *image) variantIDs(id int) []search.VariantID {
+	var out []search.VariantID
 	t := &s.actors[id]
 	_, n := s.offer(id)
 	_, work := s.clockWork(id)
@@ -483,10 +475,10 @@ func (s *image) variantIDs(id int) []variantID {
 		shared := 0
 		l := s.indexed
 		for a := range work {
-			v := variantID{number: shared, lane: -1, peer: -1}
+			v := search.VariantID{Number: shared, Lane: -1, Peer: -1}
 			if place := l.place[a]; place != 0 && bits.OnesCount64(uint64(l.names[a])) == 1 {
-				v.number = int(place)
-				v.peer = l.first + bits.TrailingZeros64(uint64(l.names[a]))
+				v.Number = int(place)
+				v.Peer = l.first + bits.TrailingZeros64(uint64(l.names[a]))
 			} else {
 				shared++
 			}
@@ -494,21 +486,21 @@ func (s *image) variantIDs(id int) []variantID {
 		}
 	case t.variants == communication:
 		for _, r := range s.parked(t).transfers(nil) {
-			v := variantID{number: r.op.index, lane: -1, peer: -1, other: r.other.index}
+			v := search.VariantID{Number: r.op.index, Lane: -1, Peer: -1, Other: r.other.index}
 			for i := range s.actors {
 				if r.peer == &s.actors[i] {
-					v.peer = i
+					v.Peer = i
 				}
 			}
 			out = append(out, v)
 		}
 	case t.variants == foreignRead:
 		for i := range s.readOwners(t.mutex) {
-			out = append(out, variantID{lane: -1, peer: i})
+			out = append(out, search.VariantID{Lane: -1, Peer: i})
 		}
 	case t.signal != 0:
 		for i := range s.signalChoices(t.signal) {
-			out = append(out, variantID{lane: -1, peer: i})
+			out = append(out, search.VariantID{Lane: -1, Peer: i})
 		}
 	default:
 		f := t.top()
@@ -516,9 +508,9 @@ func (s *image) variantIDs(id int) []variantID {
 		role := s.indexed.roles[f.fn][f.slots[call]]
 		lane := call != nil && role != nil && role.choice && n == s.indexed.n
 		for i := range n {
-			v := variantID{number: i, lane: -1, peer: -1}
+			v := search.VariantID{Number: i, Lane: -1, Peer: -1}
 			if lane {
-				v.lane = i
+				v.Lane = i
 			}
 			out = append(out, v)
 		}
@@ -529,43 +521,15 @@ func (s *image) variantIDs(id int) []variantID {
 // swapVariants gives for each variant of actor i in state a the one of actor j in
 // state b that does the same after actors left and left+1 trade places. It
 // returns nil if there is none.
-func (p *modelExecution) swapVariants(a, b ModelState, i, j, left int) []int {
+func (p *modelExecution) SwapVariants(a, b ModelState, i, j, left int) []int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return matchVariants(p.view(a).variantIDs(i), p.view(b).variantIDs(j), left, p.indexed.first)
-}
-
-// Match by the destination of a choice. Peers move with their workers,
-// so a transfer can have a different variant number after the swap.
-func matchVariants(from, to []variantID, left, first int) []int {
-	swap := func(x, left int) int {
-		switch x {
-		case left:
-			return left + 1
-		case left + 1:
-			return left
-		}
-		return x
-	}
-	var out []int
-	for _, v := range from {
-		v.peer = swap(v.peer, left)
-		if v.lane >= 0 {
-			v.lane = swap(v.lane, left-first)
-			v.number = v.lane
-		}
-		w := slices.Index(to, v)
-		if w < 0 {
-			return nil
-		}
-		out = append(out, w)
-	}
-	return out
+	return search.MatchVariants(p.view(a).variantIDs(i), p.view(b).variantIDs(j), left, p.indexed.first)
 }
 
 // laneWalk keeps runnable images on the recursion path and interns sorted keys
 // separately so back edges preserve actor numbering.
-func (p *modelExecution) laneWalk() Machine[ModelState] {
+func (p *modelExecution) laneWalk() search.Machine[ModelState] {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	root := p.view(0).fork(-1)
@@ -589,12 +553,12 @@ func (p *modelExecution) laneWalk() Machine[ModelState] {
 // log. The program lock protects the shared tables, cache and bitmap.
 // Forked walkers also share work, including its step buffers and conflict
 // flags, so every use of work must hold p.mu.
-func (p *modelExecution) walkFrom(root *image, seen *orbitSet, work *workspace, checked bool) Machine[ModelState] {
+func (p *modelExecution) walkFrom(root *image, seen *orbitSet, work *workspace, checked bool) search.Machine[ModelState] {
 	path := []laneEntry{{s: root, checked: checked}}
 	var keys [65]int64
 	key := root.orbitKey(&path[0], nil, keys[:0])
-	m := newModelMachine(len(root.actors))
-	m.testSymmetry = func(deadline time.Time) func(ModelState) error {
+	m := search.NewModelMachine(len(root.actors))
+	search.Bind(&m).TestSymmetry = func(deadline time.Time) func(ModelState) error {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		work.check = newLaneChecker(p, p.indexed, false, deadline)
@@ -604,12 +568,12 @@ func (p *modelExecution) walkFrom(root *image, seen *orbitSet, work *workspace, 
 		return nil // Resume records the result for Check.
 	}
 	// Snapshots here are path depths, so they cannot serve as state IDs.
-	m.stateID = nil
+	search.Bind(&m).StateID = nil
 	// Every cached write first runs through Store on a cache miss.
 	// Group corresponding lane fields so renaming actors cannot
 	// hide a write to an input of an earlier reduction.
 	l := p.indexed
-	m.startTogether = func() bool {
+	search.Bind(&m).StartTogether = func() bool {
 		if work.cache.byEntry == nil || root.delay() != 0 || len(root.timers) != 0 || len(root.actors) > 64 {
 			return false
 		}
@@ -631,15 +595,15 @@ func (p *modelExecution) walkFrom(root *image, seen *orbitSet, work *workspace, 
 		}
 		return true
 	}
-	m.startConflict = func() bool { return work.conflict }
-	m.forkWalk = func(d ModelState) Machine[ModelState] {
+	search.Bind(&m).StartConflict = func() bool { return work.conflict }
+	search.Bind(&m).ForkWalk = func(d ModelState) search.Machine[ModelState] {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		next := new(image)
 		work.fork(next, path[d].s)
 		return p.walkFrom(next, seen, work, path[d].checked)
 	}
-	m.leave = func(d ModelState) {
+	search.Bind(&m).Leave = func(d ModelState) {
 		e := &path[d]
 		if e.spare == nil {
 			return
@@ -734,7 +698,7 @@ func (p *modelExecution) walkFrom(root *image, seen *orbitSet, work *workspace, 
 		}
 		return d + 1
 	}
-	m.seenOnResume = func(d ModelState) bool { return path[d].known }
+	search.Bind(&m).SeenOnResume = func(d ModelState) bool { return path[d].known }
 	m.Representative = func(d ModelState, i int) bool {
 		if work.starts != nil && int(d) < l.n {
 			return i == l.first+int(d)
@@ -770,12 +734,12 @@ func (p *modelExecution) walkFrom(root *image, seen *orbitSet, work *workspace, 
 		defer p.mu.Unlock()
 		return path[d].s.terminal()
 	}
-	m.storage = func() (int64, int64, int64) {
+	search.Bind(&m).Storage = func() (int64, int64, int64) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		return p.retained, seen.bytes, work.cache.payload
 	}
-	m.StorageBytes = func() int64 { a, b, c := m.storage(); return a + b + c }
+	m.StorageBytes = func() int64 { a, b, c := search.Bind(&m).Storage(); return a + b + c }
 	if p.timed {
 		m.Delay = func(d ModelState) time.Duration {
 			// A paged heap refers to the shared page table. Checking

@@ -20,7 +20,7 @@ func namedActors(s *st.Scenario, x *labelInput) {
 
 func TestCaseLabels(t *testing.T) {
 	st.Run(t, func(t *testing.T) {
-		build := func(x *labelInput) st.Machine[st.ModelState] {
+		build := func(x *labelInput) st.Compiled {
 			m, err := st.CompileCase(x, namedActors)
 			if err != nil {
 				t.Fatal(err)
@@ -31,7 +31,7 @@ func TestCaseLabels(t *testing.T) {
 		first := build(x)
 		*x = labelInput{"", 1}
 		second := build(x)
-		check := func(m st.Machine[st.ModelState], names ...string) {
+		check := func(m st.Compiled, names ...string) {
 			if m.Actors != len(names) {
 				t.Fatal(m.Actors, names)
 			}

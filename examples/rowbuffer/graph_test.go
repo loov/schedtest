@@ -11,11 +11,13 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/loov/schedtest/machine"
+
 	st "github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/gosource"
 )
 
-func writers[S comparable](t *testing.T, m st.Machine[S], first int) S {
+func writers[S comparable](t *testing.T, m machine.Machine[S], first int) S {
 	t.Helper()
 	s := m.Initial
 	for _, id := range []int{first, 1 - first} {
@@ -90,7 +92,7 @@ func observeTransfer(t *testing.T) st.ModelConfig {
 
 // Reuse suffix counts at each join instead of enumerating billions
 // of schedules. A zero count marks a state still on the active path.
-func transferPaths(t *testing.T, m st.Machine[st.ModelState]) uint64 {
+func transferPaths(t *testing.T, m st.Compiled) uint64 {
 	memo := make(map[st.ModelState]uint64)
 	var visit func(st.ModelState) uint64
 	visit = func(s st.ModelState) uint64 {
@@ -128,7 +130,7 @@ func transferPaths(t *testing.T, m st.Machine[st.ModelState]) uint64 {
 	return visit(m.Initial)
 }
 
-func replayTransfer[S comparable](t *testing.T, m st.Machine[S], schedule string, complete bool) {
+func replayTransfer[S comparable](t *testing.T, m machine.Machine[S], schedule string, complete bool) {
 	t.Helper()
 	var delivered bool
 	if m.Eventually != nil {

@@ -11,7 +11,7 @@ import (
 	"github.com/loov/schedtest"
 )
 
-func compile(t testing.TB, setup func(*schedtest.Scenario)) schedtest.Machine[schedtest.ModelState] {
+func compile(t testing.TB, setup func(*schedtest.Scenario)) schedtest.Compiled {
 	t.Helper()
 	m, err := schedtest.Compile(setup)
 	if err != nil {
@@ -72,7 +72,7 @@ func TestLostHit(t *testing.T) {
 }
 
 // follow replays entry and step choices from a saved state.
-func follow(m schedtest.Machine[schedtest.ModelState], actors ...int) schedtest.ModelState {
+func follow(m schedtest.Compiled, actors ...int) schedtest.ModelState {
 	s := m.Initial
 	for _, id := range actors {
 		label, n := m.Offer(s, id)

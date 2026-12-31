@@ -7,7 +7,7 @@ import (
 	st "github.com/loov/schedtest"
 )
 
-func checkProgress(t *testing.T, m st.Machine[st.ModelState], opts st.Options, wantFailure bool) {
+func checkProgress(t *testing.T, m st.Compiled, opts st.Options, wantFailure bool) {
 	t.Helper()
 	_, err := m.Explore(opts)
 	if !wantFailure {

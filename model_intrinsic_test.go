@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -26,7 +27,7 @@ func TestIntrinsicMethods(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prog := m.model.functions[0].Prog
+	prog := managed(m).functions[0].Prog
 	pkg := prog.ImportedPackage("strings")
 	if pkg == nil {
 		t.Fatal("strings is not loaded")
@@ -561,7 +562,7 @@ func TestIntrinsicWrites(t *testing.T) {
 		}
 		defer func() { op.run = run }()
 	}
-	play := func(m Machine[ModelState]) error {
+	play := func(m search.Machine[ModelState]) error {
 		state := m.Initial
 		for range 200 {
 			if err := m.Check(state); err != nil {
@@ -836,7 +837,7 @@ func handlers(t *testing.T) map[string][]ssa.Value {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fn := m.model.functions[0]
+	fn := managed(m).functions[0]
 	buildPackage(fn)
 	table := fn.Pkg.Var("intrinsics")
 	entry := fn.Pkg.Type("intrinsic").Type().(*types.Named)

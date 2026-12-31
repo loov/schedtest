@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/loov/schedtest/internal/compiler/typeinfo"
+	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -53,21 +54,15 @@ func (v *executor) assertionText(addr int64) int64 {
 	return v.str(v.assertions[id-1].text)
 }
 
-// runtimeError is a panic that Go raises as a runtime error, which a
-// deferred function can recover. Its text is the one Go prints.
-type runtimeError string
-
-func (e runtimeError) Error() string { return string(e) }
-
 // libraryPanic is a string that the standard library passes to panic. A
 // deferred function recovers it as a string.
 type libraryPanic string
 
 const (
-	nilDereference  runtimeError = "runtime error: invalid memory address or nil pointer dereference"
-	divideByZero    runtimeError = "runtime error: integer divide by zero"
-	integerOverflow runtimeError = "runtime error: integer overflow"
-	negativeShift   runtimeError = "runtime error: negative shift amount"
+	nilDereference  search.RuntimeError = "runtime error: invalid memory address or nil pointer dereference"
+	divideByZero    search.RuntimeError = "runtime error: integer divide by zero"
+	integerOverflow search.RuntimeError = "runtime error: integer overflow"
+	negativeShift   search.RuntimeError = "runtime error: negative shift amount"
 )
 
 // indexBound is an index or slice bound with the signedness of its Go type,
@@ -471,7 +466,7 @@ func (a *analysis) recoverable(e any) (msg string, table int64, typ string, ok b
 		return string(e), a.plainError, "runtime.plainError", true
 	case assertionPanic:
 		return e.text, a.assertionPanic, "*runtime.TypeAssertionError", true
-	case runtimeError:
+	case search.RuntimeError:
 		return string(e), a.runtimeError, "runtime.errorString", true
 	case libraryPanic:
 		return string(e), a.panicString, "string", true

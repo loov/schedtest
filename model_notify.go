@@ -5,6 +5,8 @@ import (
 	"go/types"
 	"reflect"
 	"time"
+
+	"github.com/loov/schedtest/internal/search"
 )
 
 // A Timer or Ticker has C and an initialization field. Go 1.28 replaced
@@ -20,7 +22,7 @@ var timerSelf = reflect.TypeFor[time.Timer]().Field(timerInit).Type.Kind() == re
 // newTimer registers tm under a fresh handle and returns the handle.
 func (v *executor) newTimer(tm timer) int64 {
 	if v.mode == inInvariant || v.mode == inContract {
-		panic(misuse("timer in " + v.mode.String()))
+		panic(search.Misuse("timer in " + v.mode.String()))
 	}
 	if tm.callback != 0 && tm.due == 0 {
 		// context.AfterFunc exposes only a stop function.

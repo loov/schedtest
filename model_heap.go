@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -30,7 +31,7 @@ func (v *executor) allocateSlice(words int64, elem types.Type) int64 {
 // allocate reserves heap words and records the element type for collection.
 func (v *executor) allocate(size int64, elem types.Type) int64 {
 	if v.mode == inInvariant {
-		panic(misuse("heap allocation in invariant"))
+		panic(search.Misuse("heap allocation in invariant"))
 	}
 	if size == 0 {
 		return -1

@@ -1,6 +1,10 @@
 package schedtest
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/loov/schedtest/internal/search"
+)
 
 // Check explores a named or inline scenario and fails t on a compilation
 // or search error. Call it inside [Run] or [RunBenchmark], or use
@@ -26,7 +30,7 @@ func CheckCase[Case any](t testing.TB, input Case, setup func(*Scenario, Case), 
 }
 
 // checkMachine reports compilation errors before starting the search.
-func checkMachine[S comparable](t testing.TB, m Machine[S], err error, opts Options) Stats {
+func checkMachine[S comparable](t testing.TB, m search.Machine[S], err error, opts Options) Stats {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)

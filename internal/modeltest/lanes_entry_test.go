@@ -62,7 +62,7 @@ func TestEntryAfterWrite(t *testing.T) {
 	// Wrapping a callback forces the general search with persistent IDs.
 	snapshots, check := m, m.Check
 	snapshots.Check = func(s schedtest.ModelState) error { return check(s) }
-	for name, m := range map[string]schedtest.Machine[schedtest.ModelState]{"walk": m, "snapshots": snapshots} {
+	for name, m := range map[string]schedtest.Compiled{"walk": m, "snapshots": snapshots} {
 		for _, verify := range []bool{false, true} {
 			_, err := m.Explore(schedtest.Options{Symmetry: true, Verify: verify})
 			if err == nil || !strings.Contains(err.Error(), "empty first") || strings.Contains(err.Error(), "missed") {

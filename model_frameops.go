@@ -12,6 +12,7 @@ import (
 
 	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/compiler/flow"
+	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -162,7 +163,7 @@ func (frameOps) Panic(v *executor, f *frame, i *ssa.Panic) bool {
 		msg := new(runtime.PanicNilError).Error()
 		if !v.unwinds {
 			v.panicType = "*runtime.PanicNilError"
-			panic(runtimeError(msg))
+			panic(search.RuntimeError(msg))
 		}
 		f.unwind, f.panicText = panicking, v.str(v.t.site()+": "+msg)
 		f.panicValue = v.nilPanicValue
@@ -491,7 +492,7 @@ func (frameOps) MakeSlice(v *executor, i *ssa.MakeSlice, op *operands) int64 {
 			if dst := appendOfMake(i); dst != nil {
 				_, old, _, _ := v.slice(dst)
 				if n > math.MaxInt-old || makeOverflow(old+n, gcSizes.Sizeof(elem), 0) {
-					panic(runtimeError("runtime error: growslice: len out of range"))
+					panic(search.RuntimeError("runtime error: growslice: len out of range"))
 				}
 			}
 		}

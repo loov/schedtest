@@ -82,20 +82,20 @@ func TestManagedBindingGraph(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if m.model == nil || len(m.model.functions) == 0 {
+		if managed(m) == nil || len(managed(m).functions) == 0 {
 			t.Fatal("missing managed graph")
 		}
-		if m.model.stepLimit != cfg.MaxInstructions || m.model.input.Int() != int64(n) || m.model.sharedMemory != cfg.SharedMemory {
+		if managed(m).stepLimit != cfg.MaxInstructions || managed(m).input.Int() != int64(n) || managed(m).sharedMemory != cfg.SharedMemory {
 			t.Fatal("wrong model inputs or limits")
 		}
 		stats, err := m.Explore(Options{Exhaustive: true})
 		if err != nil || !stats.Complete || stats.Runs != n {
 			t.Fatalf("input %d: got %+v, %v", n, stats, err)
 		}
-		return m.model
+		return managed(m)
 	}
 	base := compile(t, 2, ModelConfig{MaxInstructions: 10000})
-	ref := base.fullCopy().model
+	ref := managed(base.fullCopy())
 	if ref.compiledProgram == base.compiledProgram || &ref.functions[0] != &base.functions[0] {
 		t.Fatal("reference must share the source graph and bind its own code")
 	}

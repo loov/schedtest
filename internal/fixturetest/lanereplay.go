@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/loov/schedtest/machine"
+
 	st "github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/fixturetest/fixtureargs"
 )
@@ -16,7 +18,7 @@ type Replay[S comparable] struct {
 	fixtureargs.Replay
 }
 
-func escaped[S comparable](invariant bool, t *testing.T, m st.Machine[S], opts st.Options) *st.Failure {
+func escaped[S comparable](invariant bool, t *testing.T, m machine.Machine[S], opts st.Options) *st.Failure {
 	t.Helper()
 	_, err := m.Explore(opts)
 	var f *st.Failure

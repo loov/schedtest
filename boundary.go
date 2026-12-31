@@ -15,6 +15,7 @@ import (
 
 	"github.com/loov/schedtest/internal/command"
 	"github.com/loov/schedtest/internal/proctree"
+	"github.com/loov/schedtest/internal/search"
 )
 
 // Run runs body in a test binary with compiled scenarios. Call it once
@@ -149,7 +150,7 @@ func runBoundary(t testing.TB, kind string, sources sourceVariants, flags []stri
 	ctx := t.Context()
 	err = proctree.RunBinary(ctx, func() *exec.Cmd {
 		cmd := exec.CommandContext(ctx, binary, args...)
-		cmd.Dir = startDir
+		cmd.Dir = search.StartDir
 		cmd.Env = append(cmd.Environ(), boundaryResult+"="+result, boundarySources+"="+sources.key())
 		if req.Reports != "" {
 			cmd.Env = req.Environ(cmd.Env)
@@ -166,7 +167,7 @@ func runBoundary(t testing.TB, kind string, sources sourceVariants, flags []stri
 		t.Fatalf("schedtest: compiled %s %s failed (%v, result %q)\n%s", kind, t.Name(), err, state, &out)
 	}
 	if inputs != "" {
-		if err := trackInputs(inputs, startDir); err != nil {
+		if err := trackInputs(inputs, search.StartDir); err != nil {
 			t.Fatal("schedtest: recording child inputs:", err)
 		}
 	}

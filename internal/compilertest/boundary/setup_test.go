@@ -258,7 +258,7 @@ func TestCaseActorNames(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for i, m := range []st.Machine[st.ModelState]{first, second} {
+		for i, m := range []st.Compiled{first, second} {
 			for id, want := range [][]string{{"first", "first[0]", "first[1]"}, {"actor0", "[0]", "[1]"}}[i] {
 				if label, n := m.Offer(m.Initial, id); label != want || n != 1 {
 					t.Fatal(id, label, n, want)

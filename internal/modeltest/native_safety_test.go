@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/native"
 )
 
 // A regression in ReplayNative could kill the process or fail the host
@@ -492,7 +493,7 @@ func TestLegacyPanicNil(t *testing.T) {
 			t.Errorf("%s: expected unsupported panicnil=1, got %v", where, err)
 		}
 	}
-	_, err = schedtest.Explore(t, setup, schedtest.Options{})
+	_, err = native.Explore(t, setup, schedtest.Options{})
 	check("native", err)
 	_, err = schedtest.Compile(func(s *schedtest.Scenario) {
 		s.Go("recover", func(*schedtest.Actor) {

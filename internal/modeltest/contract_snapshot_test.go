@@ -434,7 +434,7 @@ func snapshotConfig(shared bool, cases []snapshotCase) schedtest.ModelConfig {
 
 // runProgram runs one case until the first actor is done. The other actors only
 // go on while it waits.
-func runProgram(m schedtest.Machine[schedtest.ModelState], number int) error {
+func runProgram(m schedtest.Compiled, number int) error {
 	state := m.Initial
 	for m.Check(state) == nil {
 		actor, label, n := 0, "", 0

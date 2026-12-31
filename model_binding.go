@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -101,7 +102,7 @@ func (b modelBinding) initialize(reference bool) *image {
 		s.raise()
 	}
 	if len(s.actors) == 0 {
-		panic(misuse("scenario registered no actors"))
+		panic(search.Misuse("scenario registered no actors"))
 	}
 	p.fixed, s.objects = slices.Clip(s.objects), nil
 	p.distinguishLabels()
@@ -141,7 +142,7 @@ func (b modelBinding) initialize(reference bool) *image {
 }
 
 // build wires the selected execution mode into the search machine.
-func (b modelBinding) build(mode ModelMode, terminal terminalCheck) Machine[ModelState] {
+func (b modelBinding) build(mode ModelMode, terminal terminalCheck) search.Machine[ModelState] {
 	s := b.initialize(mode != ModelOptimized)
 	if mode == ModelCompare {
 		peer := b.initialize(false)
@@ -152,8 +153,8 @@ func (b modelBinding) build(mode ModelMode, terminal terminalCheck) Machine[Mode
 		}
 	}
 	p := s.modelExecution
-	m := newModelMachine(len(s.actors))
-	m.model = p
+	m := search.NewModelMachine(len(s.actors))
+	search.Bind(&m).Managed = p
 
 	m.Initial = s.freeze()
 	m.Unstarted = func(state ModelState, id int) bool {
@@ -167,7 +168,7 @@ func (b modelBinding) build(mode ModelMode, terminal terminalCheck) Machine[Mode
 		defer p.mu.Unlock()
 		return p.view(state).offer(id)
 	}
-	p.fullCopy = func() Machine[ModelState] { return b.build(ModelReference, terminal) }
+	p.fullCopy = func() search.Machine[ModelState] { return b.build(ModelReference, terminal) }
 	peer := s.peer
 	m.StorageBytes = func() int64 {
 		p.mu.RLock()
@@ -191,7 +192,7 @@ func (b modelBinding) build(mode ModelMode, terminal terminalCheck) Machine[Mode
 	// resume records the step's accesses for sleep sets when rec is set.
 	// Each search brings its own record, so concurrent searches cannot
 	// read each other's.
-	resume := func(state ModelState, c Choice, rec *stepRecord) ModelState {
+	resume := func(state ModelState, c Choice, rec *search.StepRecord) ModelState {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		src := p.view(state)
@@ -208,31 +209,31 @@ func (b modelBinding) build(mode ModelMode, terminal terminalCheck) Machine[Mode
 			if rec != nil {
 				switch {
 				case src.contexts || src.children != 0 || c.Actor < 0:
-					rec.access = Access{Unknown: true}
+					rec.Access = search.Access{Unknown: true}
 				default:
-					rec.access = src.parkedAccess(&src.actors[c.Actor])
+					rec.Access = src.parkedAccess(&src.actors[c.Actor])
 				}
-				n.tracking = &rec.access
-				rec.words.reads, rec.words.writes = rec.words.reads[:0], rec.words.writes[:0]
-				n.exactWords = &rec.words
+				n.tracking = &rec.Access
+				rec.Words.Reads, rec.Words.Writes = rec.Words.Reads[:0], rec.Words.Writes[:0]
+				n.exactWords = &rec.Words
 			}
 			n.stepBase = n.size
 			n.advanceWith(c, &work)
 			if rec != nil {
 				n.tracking, n.exactWords = nil, nil
 				// The set is valid until the search's next step.
-				w := &rec.words
-				slices.Sort(w.reads)
-				slices.Sort(w.writes)
-				w.reads, w.writes = slices.Compact(w.reads), slices.Compact(w.writes)
-				rec.access.exact = w
+				w := &rec.Words
+				slices.Sort(w.Reads)
+				slices.Sort(w.Writes)
+				w.Reads, w.Writes = slices.Compact(w.Reads), slices.Compact(w.Writes)
+				rec.Access.Exact = w
 				if n.failure != "" {
-					rec.access = Access{Unknown: true}
+					rec.Access = search.Access{Unknown: true}
 				}
 			}
 			dst.id = n.freeze()
 			if rec != nil {
-				rec.moved = n.moved
+				rec.Moved = n.moved
 			}
 			dst.valid = true
 			p.recent ^= 1
@@ -259,10 +260,10 @@ func (b modelBinding) build(mode ModelMode, terminal terminalCheck) Machine[Mode
 	}
 	for _, label := range p.goals {
 		fn := p.predicates[label]
-		m.goals = append(m.goals, goal[ModelState]{label, func(state ModelState) bool { return p.holds(state, fn) }})
+		search.Bind(&m).Goals = append(search.Bind(&m).Goals, search.NewGoal(label, func(state ModelState) bool { return p.holds(state, fn) }))
 	}
 	for _, r := range p.responses {
-		m.Responses = append(m.Responses, Response[ModelState]{r.name, func(s ModelState) bool { return p.holds(s, r.when) }, func(s ModelState) bool { return p.holds(s, r.then) }})
+		m.Responses = append(m.Responses, search.Response[ModelState]{r.name, func(s ModelState) bool { return p.holds(s, r.when) }, func(s ModelState) bool { return p.holds(s, r.then) }})
 	}
 	if p.eventually != 0 {
 		m.Eventually = func(state ModelState) bool {
@@ -289,15 +290,15 @@ func (b modelBinding) build(mode ModelMode, terminal terminalCheck) Machine[Mode
 	if s.flat == nil && !p.probes && !p.waiters {
 		p.reductions(&m)
 		built := m
-		m.built = &built
+		search.Bind(&m).Built = &built
 		p.bindEntry(&m)
 	}
 	if s.flat == nil && !p.uncached {
 		original := m
-		m.recordResume = func(current Machine[ModelState], rec *stepRecord) func(ModelState, Choice) ModelState {
+		search.Bind(&m).RecordResume = func(current search.Machine[ModelState], rec *search.StepRecord) func(ModelState, Choice) ModelState {
 			// Recording would bypass a Resume or Access that the caller
 			// replaced, and would miss what a replaced Offer reads.
-			if !current.unchanged(&original, inRecord) {
+			if !search.Unchanged(&current, &original, search.InRecord) {
 				return nil
 			}
 			return func(state ModelState, c Choice) ModelState { return resume(state, c, rec) }

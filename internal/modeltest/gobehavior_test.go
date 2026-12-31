@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/native"
 )
 
 // recoverer has a method that recovers, which programs reach through the
@@ -205,7 +206,7 @@ func TestCondLockChange(t *testing.T) {
 		for _, to := range kinds {
 			k := lockChange{from, to}
 			t.Run(from+" to "+to, func(t *testing.T) {
-				_, err := schedtest.Explore(t, func(s *schedtest.Scenario) { replaceFreeCondLock(s, k) }, schedtest.Options{})
+				_, err := native.Explore(t, func(s *schedtest.Scenario) { replaceFreeCondLock(s, k) }, schedtest.Options{})
 				if err != nil {
 					t.Fatalf("native: %v", err)
 				}
@@ -1260,7 +1261,7 @@ func TestGoBehavior(t *testing.T) {
 					t.Errorf("%s: want %q, got %v", runner, tc.want, err)
 				}
 			}
-			_, err := schedtest.Explore(t, tc.setup, schedtest.Options{})
+			_, err := native.Explore(t, tc.setup, schedtest.Options{})
 			check("native", err)
 			m, err := schedtest.Compile(tc.setup)
 			if err != nil {

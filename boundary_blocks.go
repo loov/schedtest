@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/loov/schedtest/internal/command"
+	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -104,7 +105,7 @@ type frameBinding struct {
 	variant string
 }
 
-func (b frameBinding) managed(check modeCheck) (Machine[ModelState], error) {
+func (b frameBinding) managed(check modeCheck) (search.Machine[ModelState], error) {
 	var saved any
 	if b.input != nil {
 		saved = copyCase(b.input.value)
@@ -123,12 +124,12 @@ func (b frameBinding) managed(check modeCheck) (Machine[ModelState], error) {
 		native = b.setup.(func(*Scenario))
 	} else {
 		var invariant string
-		if m.model.invariant != nil {
-			invariant = m.model.checkSites[0]
+		if managed(m).invariant != nil {
+			invariant = managed(m).checkSites[0]
 		}
 		native = b.input.native(invariant)
 	}
-	m.native = nativeRunner(m.model, b.cfg.replacementNames(), native, nil)
+	search.Bind(&m).Native = nativeRunner(managed(m), b.cfg.replacementNames(), native, nil)
 	return m, nil
 }
 
@@ -152,33 +153,29 @@ func (b *frameBinding) managedHistory(events []Event) []WaitEdge {
 // Use managed IDs for manual steps, callbacks, accounting and reductions.
 // An intact search without these observations can still run entirely on
 // typed snapshots.
-func bindManagedReductions[S comparable](b *frameBinding, src Machine[S]) (Machine[ModelState], error) {
+func bindManagedReductions[S comparable](b *frameBinding, src search.Machine[S]) (search.Machine[ModelState], error) {
 	m, err := b.managed(nil)
 	if err != nil {
 		return m, err
 	}
-	m.execution = &executionData[ModelState]{typed: src, responses: slices.Clone(m.Responses)}
+	search.Bind(&m).Execution = &search.ExecutionData[ModelState]{Typed: src, Responses: slices.Clone(m.Responses)}
 	original := m
-	m.built = &original
+	search.Bind(&m).Built = &original
 	return m, nil
 }
 
 // The typed layout can prove symmetry for a simple group. Other groups
 // need the model's per-word access records and allocation probes. Even
 // with a fixed key, lanes need the entry proof and the indexed walk.
-func needsManagedReductions[S comparable](b *frameBinding, src *Machine[S]) bool {
+func needsManagedReductions[S comparable](b *frameBinding, src *search.Machine[S]) bool {
 	if b.features&actorLanes != 0 {
 		return true
 	}
 	// A compact search can translate edits to Check and Terminal only
 	// through the typed state table. Invariants and saved predicates
 	// expose those IDs to wrappers around the generated observers.
-	if src.Mutation != nil && (b.features&actorInvariant != 0 || src.execution != nil && len(src.execution.bindings.predicates) != 0) {
+	if src.Mutation != nil && (b.features&actorInvariant != 0 || search.Bind(src).Execution != nil && len(search.Bind(src).Execution.Bindings.Predicates) != 0) {
 		return false
 	}
 	return b.features&actorGroups != 0 && src.Canonical == nil
-}
-
-func (opts Options) requestsReductions() bool {
-	return !opts.Compact && (opts.Symmetry || opts.Auto || opts.Reduction != ReductionNone)
 }

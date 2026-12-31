@@ -7,11 +7,13 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/loov/schedtest/machine"
+
 	st "github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/fixturetest"
 )
 
-func channelFailures[S comparable](t *testing.T, firstFails bool, m st.Machine[S]) [2]error {
+func channelFailures[S comparable](t *testing.T, firstFails bool, m machine.Machine[S]) [2]error {
 	t.Helper()
 	s := m.Resume(m.Initial, st.Choice{})
 	if _, n := m.Offer(s, 0); n != 2 {
@@ -48,7 +50,7 @@ func probeInitialChannel[S comparable](pair fixturetest.Machine[S], firstFails b
 	return probeChecks{check, compare}
 }
 
-func probeChannelHistory[S comparable](fixed func(int) (st.Machine[S], error)) func(*testing.T) {
+func probeChannelHistory[S comparable](fixed func(int) (machine.Machine[S], error)) func(*testing.T) {
 	return func(t *testing.T) {
 		for _, n := range []int{1, 2, 1} {
 			m, err := fixed(n)
@@ -80,7 +82,7 @@ func probeChannelHistory[S comparable](fixed func(int) (st.Machine[S], error)) f
 	}
 }
 
-func condFailure[S comparable](t *testing.T, m st.Machine[S], opts st.Options) *st.Failure {
+func condFailure[S comparable](t *testing.T, m machine.Machine[S], opts st.Options) *st.Failure {
 	t.Helper()
 	_, err := m.Explore(opts)
 	f, ok := errors.AsType[*st.Failure](err)

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -47,9 +48,9 @@ func (v *executor) sentinel(g *ssa.Global) int64 {
 	// Negative IDs below the deadline errors keep sentinels apart from
 	// heap addresses in an interface word. See kindOf.
 	id := osDeadlineExceeded - 1 - int64(len(v.sentinels))
-	if host := hostSentinels[g.Pkg.Pkg.Path()+"."+g.Name()]; host != nil && (!known || value.typ != nil) {
+	if host := search.HostSentinels[g.Pkg.Pkg.Path()+"."+g.Name()]; host != nil && (!known || value.typ != nil) {
 		for other, value := range v.sentinels {
-			if hostSentinels[other.Pkg.Pkg.Path()+"."+other.Name()] == host { //nolint:errorlint // Interface equality needs the same sentinel.
+			if search.HostSentinels[other.Pkg.Pkg.Path()+"."+other.Name()] == host { //nolint:errorlint // Interface equality needs the same sentinel.
 				id = value
 				break
 			}
@@ -71,7 +72,7 @@ func (a *analysis) isSentinel(g *ssa.Global) bool {
 	if g.Pkg.Pkg.Path() == "os" && g.Name() == "ErrDeadlineExceeded" {
 		return true
 	}
-	known := g.Pkg.Pkg.Path() == "io" && hostSentinels["io."+g.Name()] != nil
+	known := g.Pkg.Pkg.Path() == "io" && search.HostSentinels["io."+g.Name()] != nil
 	init := g.Pkg.Func("init")
 	if init == nil || len(init.Blocks) == 0 {
 		return known
@@ -164,7 +165,7 @@ func (v *executor) builtin(name string, args []ssa.Value) int64 {
 			src, m, _, _ = v.slice(args[1])
 		}
 		if name == "append" && m > math.MaxInt-n {
-			panic(runtimeError("runtime error: growslice: len out of range"))
+			panic(search.RuntimeError("runtime error: growslice: len out of range"))
 		}
 		if size == 0 {
 			if name == "copy" {
@@ -376,9 +377,9 @@ func (v *executor) park(label string, n int) bool {
 	case v.runsIn(inProbe):
 		panic(limitation("unsupported scheduling point in Can: " + label))
 	case v.mode == inContract:
-		panic(misuse("scheduling point in contract: " + label))
+		panic(search.Misuse("scheduling point in contract: " + label))
 	default:
-		panic(misuse("scheduling point outside actor: " + label))
+		panic(search.Misuse("scheduling point outside actor: " + label))
 	}
 	if v.resuming {
 		if label != v.resumes {
@@ -719,7 +720,7 @@ func (v *executor) operate(op *intrinsic, gap gapRule, c *ssa.CallCommon, a word
 	}
 	if how == refuses {
 		text := strings.Replace(op.refusal, "%s", v.mode.String(), 1)
-		panic(misuse(text))
+		panic(search.Misuse(text))
 	}
 	x, out := op.run(v, how, c, a)
 	if op.use&invisible == 0 && (out == finished || out == spawned) {
@@ -785,7 +786,7 @@ func (s *image) actorIndex(handle int64) int64 {
 // choose runs a step with n choices and returns the chosen one.
 func (v *executor) choose(handle, label, n int64) (int64, outcome) {
 	if int(n) < 1 {
-		panic(misuse("invalid choice count"))
+		panic(search.Misuse("invalid choice count"))
 	}
 	slot := notNil(handle) - actorRef - 1
 	if v.mode == inActor {
@@ -987,7 +988,7 @@ func (v *executor) condPark(how behavior, _ words) bool {
 // registerActors adds the actors of Go, or of Group, which numbers them.
 func (v *executor) registerActors(label, count, fn int64, numbered bool) {
 	if count <= 0 || count > 1024 {
-		panic(misuse("invalid group size"))
+		panic(search.Misuse("invalid group size"))
 	}
 	if count > 1 {
 		v.groups = append(v.groups, group{len(v.actors), len(v.actors) + int(count)})
@@ -996,7 +997,7 @@ func (v *executor) registerActors(label, count, fn int64, numbered bool) {
 		label = v.str(fmt.Sprintf("actor%d", len(v.actors)-len(v.setupChildren)))
 	}
 	if fn == 0 {
-		panic(misuse("nil actor"))
+		panic(search.Misuse("nil actor"))
 	}
 	for index := range count {
 		entry := v.text[label]
@@ -1018,14 +1019,14 @@ func (v *executor) callSite() string {
 
 func (v *executor) registerTransition(a words) {
 	if a[1] == 0 || a[2] == 0 {
-		panic(misuse("register a transition check during setup"))
+		panic(search.Misuse("register a transition check during setup"))
 	}
 	v.transitions = append(v.transitions, transitionCheck{a[1], a[2], v.callSite()})
 }
 
 func (v *executor) registerInvariant(a words) {
 	if a[1] == 0 {
-		panic(misuse("register invariants during setup"))
+		panic(search.Misuse("register invariants during setup"))
 	}
 	v.checks = append(v.checks, a[1])
 	v.checkSites = append(v.checkSites, v.callSite())
@@ -1035,13 +1036,13 @@ func (v *executor) registerInvariant(a words) {
 func (v *executor) registerPredicate(a words) string {
 	label := v.text[a[1]]
 	if label == "" || a[2] == 0 {
-		panic(misuse("register a named predicate during setup"))
+		panic(search.Misuse("register a named predicate during setup"))
 	}
 	if v.predicates == nil {
 		v.predicates = make(map[string]int64)
 	}
 	if _, ok := v.predicates[label]; ok {
-		panic(misuse("duplicate predicate " + label))
+		panic(search.Misuse("duplicate predicate " + label))
 	}
 	v.predicates[label] = a[2]
 	return label

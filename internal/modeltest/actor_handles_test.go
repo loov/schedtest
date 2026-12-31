@@ -9,6 +9,7 @@ import (
 
 	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/modeltest/testdata/snapshotprogram"
+	"github.com/loov/schedtest/native"
 )
 
 func TestScenarioHandle(t *testing.T) {
@@ -121,7 +122,7 @@ func TestSetupChildReturnsSlot(t *testing.T) {
 // TestScenarioRun rejects attempts to install native callbacks into
 // the model's opaque Scheduler.
 func TestScenarioRun(t *testing.T) {
-	type view schedtest.Scheduler
+	type view native.Scheduler
 	for _, setup := range []func(*schedtest.Scenario){
 		func(s *schedtest.Scenario) {
 			s.Check = func() error { return nil }
@@ -141,7 +142,7 @@ func TestScenarioRun(t *testing.T) {
 			t.Errorf("want a Scheduler access error, got %v", err)
 		}
 	}
-	type alias = schedtest.Scheduler
+	type alias = native.Scheduler
 	schedtest.Check(t, func(s *schedtest.Scenario) {
 		var r *alias = s.Scheduler
 		s.Go("", func(*schedtest.Actor) {
@@ -164,7 +165,7 @@ func TestRegistrationHandle(t *testing.T) {
 		},
 		func(s *schedtest.Scenario) {
 			s.Go("actor", func(*schedtest.Actor) {})
-			other := &schedtest.Scenario{Scheduler: new(schedtest.Scheduler)}
+			other := &schedtest.Scenario{Scheduler: new(native.Scheduler)}
 			other.Invariant(func() bool { return true })
 		},
 		func(s *schedtest.Scenario) {

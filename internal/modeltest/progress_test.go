@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/native"
 )
 
 func TestEventually(t *testing.T) {
@@ -79,7 +80,7 @@ func TestTransition(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, err = schedtest.Explore(t, badDecrement, schedtest.Options{})
+	_, err = native.Explore(t, badDecrement, schedtest.Options{})
 	if err == nil || !strings.Contains(err.Error(), "progress_test.go") {
 		t.Fatal(err)
 	}
@@ -390,7 +391,7 @@ func TestActorFatalRecover(t *testing.T) {
 		})
 	}
 	for _, formatted := range []bool{false, true} {
-		stats, err := schedtest.Explore(t, func(s *schedtest.Scenario) { setup(s, formatted) }, schedtest.Options{})
+		stats, err := native.Explore(t, func(s *schedtest.Scenario) { setup(s, formatted) }, schedtest.Options{})
 		if !errors.Is(err, schedtest.Violation("bad 3")) || stats.Steps != 1 {
 			t.Errorf("formatted %v: %d steps, %v", formatted, stats.Steps, err)
 		}

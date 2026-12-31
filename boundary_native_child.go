@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+
+	"github.com/loov/schedtest/internal/search"
 )
 
 type NativeProjection = projection[any]
@@ -13,7 +15,7 @@ type NativeProjection = projection[any]
 // Recompute the route against the original machine before starting
 // any Go actor. Use the actual path, since a requested replay can have
 // extra choices beyond the first violation.
-func (b *frameBinding) compiledNative(m Machine[ModelState], setup func(*Scenario)) replayFunc {
+func (b *frameBinding) compiledNative(m search.Machine[ModelState], setup func(*Scenario)) search.ReplayFunc {
 	return func(t *testing.T, f *Failure) (NativeReplay, error) {
 		var result NativeReplay
 		plan := b.plan
@@ -23,8 +25,8 @@ func (b *frameBinding) compiledNative(m Machine[ModelState], setup func(*Scenari
 		// It also checks implicit operations and deferred cleanup
 		// before starting an actor. A recovered panic may precede
 		// an assertion, so the final cause alone can't tell us this.
-		want := f.reportCause()
-		_, panicked := want.(modelPanic) //nolint:errorlint // Compare the exact result of the compiled step.
+		want := f.ReportCause()
+		_, panicked := want.(search.ModelPanic) //nolint:errorlint // Compare the exact result of the compiled step.
 		constantPanic := plan.Panic != nil || plan.NilPanic
 		managed := !b.cfg.SharedMemory && (b.variant != "" || b.features&(implicitSteps|actorDefers) != 0 || panicked && (!constantPanic || plan.Reject != ""))
 		if !managed && plan.Reject != "" {
@@ -36,9 +38,9 @@ func (b *frameBinding) compiledNative(m Machine[ModelState], setup func(*Scenari
 				return result, fmt.Errorf("schedtest: invalid choice in native projection")
 			}
 		}
-		r := m.newReplay(Options{Stutter: f.stutter, MaxSteps: f.requestLimit})
-		result.Reference = r.run(route)
-		if len(r.path) == 0 || !slices.Equal(r.path, f.ran()) {
+		r := search.NewReplay(m, Options{Stutter: f.Stutter, MaxSteps: f.RequestLimit})
+		result.Reference = r.Run(route)
+		if len(r.Path) == 0 || !slices.Equal(r.Path, f.Ran()) {
 			return result, fmt.Errorf("schedtest: compiled route disagrees with failure")
 		}
 		if managed {
@@ -53,10 +55,10 @@ func (b *frameBinding) compiledNative(m Machine[ModelState], setup func(*Scenari
 			if err != nil {
 				return result, err
 			}
-			return ref.native(t, f)
+			return search.Bind(&ref).Native(t, f)
 		}
 		switch cause := want.(type) { //nolint:errorlint // Compare the exact result of the compiled step.
-		case Violation, modelPanic:
+		case Violation, search.ModelPanic:
 			// A nonconstant panic already selected managed replay.
 		case ProgressError:
 			// A terminal failure and stuttering have the same error.
@@ -64,7 +66,7 @@ func (b *frameBinding) compiledNative(m Machine[ModelState], setup func(*Scenari
 			if cause.CycleStart >= 0 {
 				return result, fmt.Errorf("schedtest: native projection cannot verify progress cycles")
 			}
-			if r.due && r.open {
+			if r.Due && r.Open {
 				return result, fmt.Errorf("schedtest: native projection cannot verify that actors stutter forever")
 			}
 		default:
@@ -73,7 +75,7 @@ func (b *frameBinding) compiledNative(m Machine[ModelState], setup func(*Scenari
 		if result.Reference != want { //nolint:errorlint // Compare the exact result of the compiled step.
 			return result, fmt.Errorf("schedtest: compiled replay disagrees with failure: %v", result.Reference)
 		}
-		if _, err := result.runRoute(t, r.path, setup, nil); err != nil {
+		if _, err := result.RunRoute(t, r.Path, setup, nil); err != nil {
 			return result, err
 		}
 		if panicked {

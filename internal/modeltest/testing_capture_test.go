@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/native"
 )
 
 func sameTest[T comparable](a, b T) bool { return a == b }
@@ -141,7 +142,7 @@ func (captureSuite) TestSetup(t *testing.T) func(*schedtest.Scenario) {
 func TestTestingCaptureMethod(t *testing.T) {
 	suite := captureSuite{}
 	setup := suite.TestSetup(nil)
-	schedtest.Test(t, setup, schedtest.Options{})
+	native.Check(t, setup, schedtest.Options{})
 	method := suite.TestSetup
 	for _, f := range []func(*schedtest.Scenario){setup, method(t)} {
 		if _, err := schedtest.Compile(f); err == nil || !strings.Contains(err.Error(), "captured testing handle") {

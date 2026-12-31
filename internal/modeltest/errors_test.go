@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/native"
 )
 
 // TestErrorChain checks error identity and matching through wrapping and
@@ -325,7 +326,7 @@ func TestErrnoIs(t *testing.T) {
 			}
 		})
 	}
-	if _, err := schedtest.Explore(t, setup, schedtest.Options{}); err != nil {
+	if _, err := native.Explore(t, setup, schedtest.Options{}); err != nil {
 		t.Fatal(err)
 	}
 	schedtest.ModelConfig{Sentinels: []string{"os.ErrPermission", "os.ErrNotExist", "errors.ErrUnsupported"}}.Check(t, setup, schedtest.Options{})
@@ -346,7 +347,7 @@ func TestErrnoTimeout(t *testing.T) {
 			}
 		})
 	}
-	if _, err := schedtest.Explore(t, setup, schedtest.Options{}); err != nil {
+	if _, err := native.Explore(t, setup, schedtest.Options{}); err != nil {
 		t.Fatal(err)
 	}
 	schedtest.Check(t, setup, schedtest.Options{})

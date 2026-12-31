@@ -1,0 +1,79 @@
+package search
+
+import (
+	"errors"
+	"io"
+	"io/fs"
+	"reflect"
+	"runtime"
+)
+
+func nativePayload(value any, text string) any {
+	if p, ok := value.(*runtime.TypeAssertionError); ok {
+		if p == nil {
+			return p
+		}
+		if *p == (runtime.TypeAssertionError{}) {
+			return *p
+		}
+	}
+	// panic(nil) produces a non-nil *runtime.PanicNilError. Preserve
+	// an explicit nil pointer even though its Error method says the same.
+	if p, ok := value.(*runtime.PanicNilError); ok && p == nil {
+		return p
+	}
+	// Code under test can implement runtime.Error too.
+	if _, ok := value.(runtime.Error); ok {
+		t := reflect.TypeOf(value)
+		if t.Kind() == reflect.Pointer {
+			t = t.Elem()
+		}
+		if t.PkgPath() == "runtime" || t.PkgPath() == "internal/runtime/maps" {
+			return RuntimeError(text)
+		}
+	}
+	return value
+}
+
+// modelPanic keeps the type separate from the text of the fault.
+// Existing failures and saved schedules still match through Fault.
+type ModelPanic struct {
+	Fault
+	Type string
+}
+
+func (p ModelPanic) Unwrap() error { return p.Fault }
+
+// runtimeError is a panic that Go raises as a runtime error, which a
+// deferred function can recover. Its text is the one Go prints.
+type RuntimeError string
+
+func (e RuntimeError) Error() string { return string(e) }
+
+// contractViolation stops the actor with a failed contract, see
+// executor.recoverFailure.
+type ContractViolation string
+
+// hostSentinels keeps the identity and text of errors from packages
+// whose initializers the model does not load.
+var HostSentinels = map[string]error{
+	"io.EOF":                io.EOF,
+	"io.ErrUnexpectedEOF":   io.ErrUnexpectedEOF,
+	"io.ErrShortWrite":      io.ErrShortWrite,
+	"io.ErrShortBuffer":     io.ErrShortBuffer,
+	"io.ErrClosedPipe":      io.ErrClosedPipe,
+	"io.ErrNoProgress":      io.ErrNoProgress,
+	"errors.ErrUnsupported": errors.ErrUnsupported,
+	"os.ErrInvalid":         fs.ErrInvalid,
+	"os.ErrClosed":          fs.ErrClosed,
+	"io/fs.SkipDir":         fs.SkipDir,
+	"io/fs.SkipAll":         fs.SkipAll,
+	"io/fs.ErrInvalid":      fs.ErrInvalid,
+	"io/fs.ErrClosed":       fs.ErrClosed,
+	"os.ErrPermission":      fs.ErrPermission,
+	"os.ErrExist":           fs.ErrExist,
+	"os.ErrNotExist":        fs.ErrNotExist,
+	"io/fs.ErrPermission":   fs.ErrPermission,
+	"io/fs.ErrExist":        fs.ErrExist,
+	"io/fs.ErrNotExist":     fs.ErrNotExist,
+}

@@ -13,42 +13,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
-
-// NativeReplay describes one replay with the real Go implementation.
-// Reproduced means the native failure matches the modeled one. A mismatch
-// can also mean Go ran operations in a different order between steps.
-type NativeReplay struct {
-	Reference    error
-	Schedule     string
-	Replacements []string
-	Native       error
-	Reproduced   bool
-}
-
-// ReplayNative checks failure on the original compiled machine, then
-// runs the real Go scenario in the recorded order of actor entries,
-// Step and Choose calls. Keep the initial state and callbacks unchanged.
-// Use only when external calls are safe to repeat and the actors can
-// stop at explicit steps.
-func (m Machine[Snapshot]) ReplayNative(t *testing.T, failure error) (NativeReplay, error) {
-	t.Helper()
-	f, ok := searchFailure(failure)
-	if !ok || m.native == nil {
-		return NativeReplay{}, fmt.Errorf("schedtest: expected a failure from a compiled model")
-	}
-	if !m.unmodifiedCompiledMachine() {
-		return NativeReplay{}, fmt.Errorf("schedtest: native projection requires an unmodified compiled machine")
-	}
-	if err := checkPanicNil(); err != nil {
-		return NativeReplay{}, err
-	}
-	return m.native(t, f)
-}
-
-// replayFunc reruns a model failure against the original Go code.
-type replayFunc func(*testing.T, *Failure) (NativeReplay, error)
 
 func (cfg ModelConfig) replacementNames() []string {
 	names := slices.Collect(maps.Keys(cfg.Replace))
@@ -83,7 +50,7 @@ func (p *modelExecution) readOnlyGlobal(init initializer) bool {
 
 // nativeRunner projects a full-copy replay onto native entry and explicit
 // choice points, then compares the results.
-func nativeRunner(p *modelExecution, replacements []string, setup func(*Scenario), finish func() error) replayFunc {
+func nativeRunner(p *modelExecution, replacements []string, setup func(*Scenario), finish func() error) search.ReplayFunc {
 	return func(t *testing.T, f *Failure) (NativeReplay, error) {
 		result := NativeReplay{Replacements: slices.Clone(replacements)}
 		if len(p.overlay) > 0 {
@@ -111,29 +78,29 @@ func nativeRunner(p *modelExecution, replacements []string, setup func(*Scenario
 		if p.probes {
 			return result, fmt.Errorf("schedtest: native projection cannot isolate Can probes")
 		}
-		cause := f.reportCause()
-		progress, checkingProgress := find[ProgressError](cause)
+		cause := f.ReportCause()
+		progress, checkingProgress := search.Find[ProgressError](cause)
 		if checkingProgress && progress.CycleStart >= 0 {
 			return result, fmt.Errorf("schedtest: native projection cannot verify progress cycles")
 		}
 		if p.children != 0 {
 			return result, fmt.Errorf("schedtest: native projection does not control dynamic goroutines")
 		}
-		if p.timed || has[Deadlock](cause) {
+		if p.timed || search.Has[Deadlock](cause) {
 			return result, fmt.Errorf("schedtest: native projection does not support timers or deadlocks")
 		}
 		// Use the full-copy runner for projection. A mismatch here
 		// precedes any differences introduced by the native runtime.
 		ref := p.fullCopy()
 		var payload any
-		ref.model.projectedPanic = &payload
+		managed(ref).projectedPanic = &payload
 		var route []Choice
 		var projectionErr error
 		// Replay stops at a failed check before advancing its state.
 		last := ref.Initial
 		resume := ref.Resume
 		ref.Resume = func(state ModelState, c Choice) ModelState {
-			if label, visible := ref.model.nativeStep(state, c.Actor); visible {
+			if label, visible := managed(ref).nativeStep(state, c.Actor); visible {
 				route = append(route, Choice{Actor: c.Actor, Variant: c.Variant, Label: label})
 			} else if projectionErr == nil {
 				// Go runs this operation before returning to the scheduler.
@@ -141,7 +108,7 @@ func nativeRunner(p *modelExecution, replacements []string, setup func(*Scenario
 				// or block on a mutex before a peer gets to release it.
 				_, n := ref.Offer(state, c.Actor)
 				if len(route) == 0 || route[len(route)-1].Actor != c.Actor || n != 1 {
-					site := ref.model.view(state).actors[c.Actor].site()
+					site := managed(ref).view(state).actors[c.Actor].site()
 					projectionErr = fmt.Errorf("schedtest: native projection cannot schedule actor %d at %s", c.Actor, site)
 				}
 			}
@@ -160,9 +127,9 @@ func nativeRunner(p *modelExecution, replacements []string, setup func(*Scenario
 				return err
 			}
 		}
-		r := ref.newReplay(Options{Stutter: f.stutter, MaxSteps: f.requestLimit})
-		result.Reference = r.run(f.Reproducer())
-		if checkingProgress && r.due && r.open {
+		r := search.NewReplay(ref, Options{Stutter: f.Stutter, MaxSteps: f.RequestLimit})
+		result.Reference = r.Run(f.Reproducer())
+		if checkingProgress && r.Due && r.Open {
 			return result, fmt.Errorf("schedtest: native projection cannot verify that actors stutter forever")
 		}
 		same, err := sameOutcome(cause, result.Reference)
@@ -175,12 +142,12 @@ func nativeRunner(p *modelExecution, replacements []string, setup func(*Scenario
 		if reason, ok := payload.(fatalUnlock); ok {
 			return result, fmt.Errorf("schedtest: native projection would cause a fatal error: %s", reason)
 		}
-		origin := actorPanic
+		origin := search.ActorPanic
 		if check, ok := payload.(projectedCheckPanic); ok {
-			origin, payload = callbackPanic, check.value
+			origin, payload = search.CallbackPanic, check.value
 		}
 		if assertion, ok := payload.(projectedAssertion); ok {
-			origin, payload = actorAssertion, Violation(assertion)
+			origin, payload = search.ActorAssertion, Violation(assertion)
 		}
 		if fault, ok := payload.(projectedTypes); ok && fault.unsupported != nil {
 			return result, fmt.Errorf("schedtest: native projection cannot compare runtime type %s", fault.unsupported)
@@ -196,7 +163,7 @@ func nativeRunner(p *modelExecution, replacements []string, setup func(*Scenario
 		}
 		// An invariant can fail between two operations that share a
 		// native step. Go would run the rest of the step unchecked.
-		for id, actor := range ref.model.view(last).actors {
+		for id, actor := range managed(ref).view(last).actors {
 			if !actor.started || len(actor.frames) == 0 {
 				continue
 			}
@@ -206,46 +173,46 @@ func nativeRunner(p *modelExecution, replacements []string, setup func(*Scenario
 				if payload != nil {
 					continue
 				}
-			} else if _, visible := ref.model.nativeStep(last, id); visible {
+			} else if _, visible := managed(ref).nativeStep(last, id); visible {
 				continue
 			}
 			return result, fmt.Errorf("schedtest: native projection cannot stop actor %d at %s", id, actor.site())
 		}
-		if err := ref.model.checkNativeDefers(last); err != nil {
+		if err := managed(ref).checkNativeDefers(last); err != nil {
 			return result, err
 		}
-		nativeTerminal, err := result.runRoute(t, route, setup, finish)
+		nativeTerminal, err := result.RunRoute(t, route, setup, finish)
 		if err != nil {
 			return result, err
 		}
 		if nativeTerminal != referenceTerminal {
 			return result, nil
 		}
-		p, panicked := find[*panicFailure](result.Native)
-		if panicked && p.origin == cleanupPanic {
+		p, panicked := search.Find[*search.PanicFailure](result.Native)
+		if panicked && p.Origin == search.CleanupPanic {
 			return result, nil
 		}
 		if panicked && payload != nil {
-			if p.origin != origin {
+			if p.Origin != origin {
 				return result, nil
 			}
 			switch want := payload.(type) {
 			case typedPanic:
-				result.Reproduced = want.matches(p.payload)
+				result.Reproduced = want.matches(p.Payload)
 			case projectedTypes:
-				result.Reproduced = want.matches(p.raw)
+				result.Reproduced = want.matches(p.Raw)
 			case projectedBounds:
-				result.Reproduced = want.matches(p.raw)
+				result.Reproduced = want.matches(p.Raw)
 			case errorPayload:
 				var err error
 				// p.value can be the diagnostic wrapper from sound.
-				actual, _ := p.payload.(error)
+				actual, _ := p.Payload.(error)
 				result.Reproduced, err = want.matches(actual, len(replacements) != 0)
 				if err != nil {
 					return result, err
 				}
 			default:
-				result.Reproduced = payload == p.payload
+				result.Reproduced = payload == p.Payload
 			}
 		} else {
 			result.Reproduced, err = sameOutcome(cause, result.Native)
@@ -253,47 +220,6 @@ func nativeRunner(p *modelExecution, replacements []string, setup func(*Scenario
 		}
 		return result, nil
 	}
-}
-
-// runRoute executes one validated projection. Check the actual choices
-// before comparing failures, including the native names of group members.
-func (result *NativeReplay) runRoute(t *testing.T, route []Choice, setup func(*Scenario), finish func() error) (bool, error) {
-	result.Schedule = Schedule(route)
-	var actual []Choice
-	// Call search directly. Explore would minimize the failure and
-	// repeat the scenario's external calls on every retry. Actors may
-	// have more steps after the route, so leave room in the limit.
-	var nativeTerminal bool
-	scenario := func(r *Scheduler) {
-		r.scenario, r.orderedStop = true, true
-		setup(&Scenario{r})
-		if finish != nil {
-			// As in linearTerminal, check the history only after all
-			// actors finish and before reporting unmet progress. A
-			// schedule may stop while an actor still offers a step.
-			r.final = func() error {
-				for i, a := range r.actors {
-					if !a.finished() {
-						return Deadlock(i)
-					}
-				}
-				nativeTerminal = true
-				err := finish()
-				nativeTerminal = err != nil
-				return err
-			}
-		}
-	}
-	_, result.Native = search(t, scenario, Options{Schedule: result.Schedule, MaxSteps: len(route) + 1, Trace: func(path []Choice) { actual = path }})
-	if len(actual) != len(route) {
-		return nativeTerminal, fmt.Errorf("schedtest: native replay stopped after %d of %d steps", len(actual), len(route))
-	}
-	for i, c := range actual {
-		if c.Actor != route[i].Actor || c.Variant != route[i].Variant || c.Label != route[i].Label {
-			return nativeTerminal, fmt.Errorf("schedtest: native step %d changed from %s to %s", i+1, route[i], c)
-		}
-	}
-	return nativeTerminal, nil
 }
 
 // checkNativeDefers runs the cleanup that native actors perform on
@@ -327,7 +253,7 @@ func (p *modelExecution) checkNativeDefers(last ModelState) error {
 		t.top().unwind = exiting
 		// Pass automatic gaps between cleanup operations. An explicit
 		// wait or a loop that exhausts the step budget is unsafe.
-		for range defaultMaxSteps {
+		for range search.DefaultMaxSteps {
 			t.variants = 0
 			v := executor{image: cleanup, t: t}
 			v.run()
@@ -354,24 +280,24 @@ func sameOutcome(want, got error) (bool, error) {
 	if got == nil {
 		return false, nil
 	}
-	if failure, ok := find[*Failure](got); ok {
-		got = failure.reportCause()
+	if failure, ok := search.Find[*Failure](got); ok {
+		got = failure.ReportCause()
 	}
 	// Both runs call the sequential specification in Go. Compare the
 	// recovered values before either is normalized for the model.
-	if p, ok := find[*panicFailure](want); ok {
-		q, both := find[*panicFailure](got)
-		if !both || p.origin != q.origin {
+	if p, ok := search.Find[*search.PanicFailure](want); ok {
+		q, both := search.Find[*search.PanicFailure](got)
+		if !both || p.Origin != q.Origin {
 			return false, nil
 		}
-		return comparePanics(p.raw, q.raw)
+		return search.ComparePanics(p.Raw, q.Raw)
 	}
-	if _, ok := find[*panicFailure](got); ok {
+	if _, ok := search.Find[*search.PanicFailure](got); ok {
 		// Projected actor assertions carry their own origin. A plain
 		// Violation here is an invariant, even if an actor used its text.
 		return false, nil
 	}
-	return failureSignature(want) == failureSignature(got) && samePanicType(want, got), nil
+	return search.FailureSignature(want) == search.FailureSignature(got) && search.SamePanicType(want, got), nil
 }
 
 // A fatalUnlock is a matchable model fault, but Go would terminate the
@@ -396,14 +322,14 @@ func (e errorPayload) sentinel(x int64) error {
 	}
 	for g, id := range e.image.sentinels {
 		if id == x {
-			return hostSentinels[g.Pkg.Pkg.Path()+"."+g.Name()]
+			return search.HostSentinels[g.Pkg.Pkg.Path()+"."+g.Name()]
 		}
 	}
 	return nil
 }
 
 func (e errorPayload) matches(actual error, replaced bool) (match bool, err error) {
-	defer catchPanic(&err)
+	defer search.CatchPanic(&err)
 	v := executor{image: e.image}
 	native := make(map[int64]error)
 	matched := make(map[error]bool)
@@ -439,7 +365,7 @@ func (e errorPayload) matches(actual error, replaced bool) (match bool, err erro
 			if got == context.Canceled { //nolint:errorlint // Check identity, not wrapping.
 				return false
 			}
-			for _, known := range hostSentinels {
+			for _, known := range search.HostSentinels {
 				if got == known { //nolint:errorlint // Check identity, not wrapping.
 					return false
 				}
@@ -514,33 +440,6 @@ func (b projectedBounds) matches(value any) bool {
 	signed, code := v.FieldByName("signed"), v.FieldByName("code")
 	return x.Kind() == reflect.Int64 && y.Kind() == reflect.Int && signed.Kind() == reflect.Bool && code.Kind() == reflect.Uint8 &&
 		x.Int() == b.index.x && y.Int() == b.limit && signed.Bool() != b.index.unsigned && int64(code.Uint()) == b.code
-}
-
-func nativePayload(value any, text string) any {
-	if p, ok := value.(*runtime.TypeAssertionError); ok {
-		if p == nil {
-			return p
-		}
-		if *p == (runtime.TypeAssertionError{}) {
-			return *p
-		}
-	}
-	// panic(nil) produces a non-nil *runtime.PanicNilError. Preserve
-	// an explicit nil pointer even though its Error method says the same.
-	if p, ok := value.(*runtime.PanicNilError); ok && p == nil {
-		return p
-	}
-	// Code under test can implement runtime.Error too.
-	if _, ok := value.(runtime.Error); ok {
-		t := reflect.TypeOf(value)
-		if t.Kind() == reflect.Pointer {
-			t = t.Elem()
-		}
-		if t.PkgPath() == "runtime" || t.PkgPath() == "internal/runtime/maps" {
-			return runtimeError(text)
-		}
-	}
-	return value
 }
 
 // typedPanic keeps a packed value until replay provides the native type.
@@ -676,7 +575,7 @@ func (v *executor) panicPayload(t types.Type, x int64) any {
 		if x == 0 {
 			return (*runtime.PanicNilError)(nil)
 		}
-		return runtimeError(new(runtime.PanicNilError).Error())
+		return search.RuntimeError(new(runtime.PanicNilError).Error())
 	}
 	return typedPanic{v.modelExecution, t, x}
 }
@@ -720,7 +619,7 @@ func (v *executor) projectPanic(x int64) {
 			table := v.values[box[1]][1]
 			v.projectPayload(v.projectTypes(nil, v.tables[table-1].typ, nil))
 		case v.runtimeError, v.plainError:
-			v.projectPayload(runtimeError(v.text[box[1]]))
+			v.projectPayload(search.RuntimeError(v.text[box[1]]))
 		default:
 			v.projectPayload(v.panicPayload(v.dynamicType(x), box[1]))
 		}

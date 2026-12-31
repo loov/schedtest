@@ -7,7 +7,7 @@ import (
 )
 
 // expectAtEnd checks a named predicate at the end of each path.
-func expectAtEnd(t *testing.T, m schedtest.Machine[schedtest.ModelState], name string, opts schedtest.Options) {
+func expectAtEnd(t *testing.T, m schedtest.Compiled, name string, opts schedtest.Options) {
 	t.Helper()
 	done := false
 	holds, ok := schedtest.LookupPredicate(m, name)
@@ -31,7 +31,7 @@ func expectAtEnd(t *testing.T, m schedtest.Machine[schedtest.ModelState], name s
 	}
 }
 
-func compile(t *testing.T, setup func(*schedtest.Scenario)) schedtest.Machine[schedtest.ModelState] {
+func compile(t *testing.T, setup func(*schedtest.Scenario)) schedtest.Compiled {
 	t.Helper()
 	m, err := schedtest.Compile(setup)
 	if err != nil {

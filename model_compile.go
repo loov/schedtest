@@ -6,7 +6,6 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"os"
 	"path"
 	"path/filepath"
 	"reflect"
@@ -15,14 +14,15 @@ import (
 	"strings"
 
 	"github.com/loov/schedtest/internal/compiler/flow"
+	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
 
-type modeCheck func(cfg ModelConfig, scenario, input any, linear bool, prepare func(bool) Machine[ModelState]) error
+type modeCheck func(cfg ModelConfig, scenario, input any, linear bool, prepare func(bool) search.Machine[ModelState]) error
 
 var errMissingBoundary = fmt.Errorf("schedtest: use Run or RunBenchmark around the model call")
 
-type terminalCheck func(Machine[ModelState], bool) func(ModelState) error
+type terminalCheck func(search.Machine[ModelState], bool) func(ModelState) error
 
 // Every invocation supplies its own input and budgets, even when it
 // shares the scenario and generated code with another machine.
@@ -42,11 +42,11 @@ type modelBinding struct {
 	executionConfig
 }
 
-func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoot, check modeCheck, terminal terminalCheck, history ...reflect.Type) (machine Machine[ModelState], err error) {
+func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoot, check modeCheck, terminal terminalCheck, history ...reflect.Type) (machine search.Machine[ModelState], err error) {
 	if compiled == nil || compiled.code == nil || *compiled.code == nil {
 		return machine, errMissingBoundary
 	}
-	if err := checkPanicNil(); err != nil {
+	if err := search.CheckPanicNil(); err != nil {
 		return machine, err
 	}
 	defer func() {
@@ -86,12 +86,12 @@ func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoo
 	machine = binding.build(cfg.Mode, terminal)
 	// Machines without reductions still need the original hooks for
 	// ReplayNative, including a linear history's terminal check.
-	if machine.built == nil {
+	if search.Bind(&machine).Built == nil {
 		original := machine
-		machine.built = &original
+		search.Bind(&machine).Built = &original
 	}
 	if check != nil {
-		err = check(cfg, scenario, input, len(history) != 0, func(shared bool) Machine[ModelState] {
+		err = check(cfg, scenario, input, len(history) != 0, func(shared bool) search.Machine[ModelState] {
 			// Crosscheck can also schedule memory accesses in the same source graph.
 			checked := binding
 			checked.shared = checked.shared || shared
@@ -151,16 +151,6 @@ func checkSetupBindings(root *ssa.Function) error {
 func uninstantiated(fn *ssa.Function) bool {
 	return fn.TypeParams().Len() != len(fn.TypeArgs())
 }
-
-// startDir is the directory the test binary started in, before a test
-// could change it. With -trimpath, source paths resolve from here.
-var startDir = func() string {
-	dir, err := os.Getwd()
-	if err != nil {
-		return "."
-	}
-	return dir
-}()
 
 // trimmedPackage returns the import path of a source file reported under
 // -trimpath, dropping the version from a module@version prefix.
@@ -224,7 +214,7 @@ func scenarioOffsets(pkg *ssa.Package) map[scenarioOffset]*ssa.Function {
 
 func scenarioPointer(t types.Type) bool {
 	ptr, ok := types.Unalias(t).(*types.Pointer)
-	return ok && isSpecial(ptr.Elem(), "github.com/loov/schedtest", "Scenario")
+	return ok && isSpecial(ptr.Elem(), "github.com/loov/schedtest/internal/search", "Scenario")
 }
 
 // visitScenarios visits functions and methods that take a Scenario first,

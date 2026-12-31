@@ -7,6 +7,7 @@ import (
 
 	"github.com/loov/schedtest/internal/gosource"
 	modelruntime "github.com/loov/schedtest/internal/runtime"
+	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -26,7 +27,7 @@ func (v *executor) growSlice(_ behavior, c *ssa.CallCommon, a words) (int64, out
 			missing := a[1] - (capacity - n)
 			checkMakeSlice(missing, missing, elem)
 		}
-		panic(runtimeError("runtime error: growslice: len out of range"))
+		panic(search.RuntimeError("runtime error: growslice: len out of range"))
 	}
 	if size == 0 {
 		return v.zeroSizeSlice(elem, n, n+a[1]), finished
@@ -96,7 +97,7 @@ func checkMakeSlice(n, c int64, elem types.Type) {
 	}
 }
 
-func makeSliceFault(n, c, size int64) runtimeError {
+func makeSliceFault(n, c, size int64) search.RuntimeError {
 	if makeOverflow(n, size, 0) {
 		return "runtime error: makeslice: len out of range"
 	}

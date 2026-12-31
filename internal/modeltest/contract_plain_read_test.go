@@ -14,7 +14,7 @@ import (
 func TestEnsuresPlainRead(t *testing.T) {
 	plainReadPrograms(func(name, plainCode, markedCode string, refused bool) {
 		t.Run(name, func(t *testing.T) {
-			compile := func(code string) (schedtest.Machine[schedtest.ModelState], error) {
+			compile := func(code string) (schedtest.Compiled, error) {
 				cfg := schedtest.ModelConfig{Overlay: map[string][]byte{"testdata/guarded/guarded.go": []byte(code)}}
 				return cfg.Compile(func(s *schedtest.Scenario) {
 					x := guarded.New()

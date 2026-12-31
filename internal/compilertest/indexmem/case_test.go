@@ -21,7 +21,7 @@ func TestSharedCases(t *testing.T) {
 				if err != nil {
 					t.Fatal(mode, n, err)
 				}
-				for _, m := range []st.Machine[st.ModelState]{a, b} {
+				for _, m := range []st.Compiled{a, b} {
 					got, err := m.Explore(st.Options{Exhaustive: true})
 					if n == 3 {
 						f, ok := errors.AsType[*st.Failure](err)

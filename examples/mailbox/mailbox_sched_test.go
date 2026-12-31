@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/native"
 )
 
 func Ready(s *schedtest.Scenario) {
@@ -50,7 +51,7 @@ func TestNativeWaitPrefix(t *testing.T) {
 func testNativeResult(t *testing.T, opts schedtest.Options) {
 	t.Helper()
 	completed := 0
-	stats := schedtest.Search(t, func(r *schedtest.Scheduler) {
+	stats := native.Search(t, func(r *native.Scheduler) {
 		result := NewResult()
 		r.Stop = func() {
 			// A replay prefix can end with Wait blocked. Record the

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/machine"
 )
 
 // randomProgram picks three operations for each of two actors. A program
@@ -226,7 +227,7 @@ func TestRandomReductions(t *testing.T) {
 
 func TestCheckSearch(t *testing.T) {
 	type state = schedtest.ModelState
-	m := schedtest.Machine[state]{
+	m := machine.Machine[state]{
 		Actors: 1,
 		Offer:  func(s state, _ int) (string, int) { return "step", 1 },
 		Resume: func(s state, _ schedtest.Choice) state { return s + 1 },

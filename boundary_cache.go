@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/loov/schedtest/internal/gosource"
+	"github.com/loov/schedtest/internal/search"
 )
 
 func testBinaryForSources(t testing.TB, dir string, sources sourceVariants) (string, error) {
@@ -51,7 +52,7 @@ func discardTestLog(path string) error {
 func loadOrBuildChild(b gosource.Build, dir string, sources sourceVariants, log func(...any), inputs *gosource.TestLog) (string, error) {
 	bin := filepath.Join(dir, "compiled.test")
 	built := false
-	settings, err := b.TestKey(startDir)
+	settings, err := b.TestKey(search.StartDir)
 	if err != nil {
 		return "", err
 	}
@@ -193,7 +194,7 @@ func childCachePath(sources sourceVariants) string {
 	if dir == "" {
 		return ""
 	}
-	name := fmt.Sprintf("%x", sha256.Sum256([]byte(startDir)))
+	name := fmt.Sprintf("%x", sha256.Sum256([]byte(search.StartDir)))
 	if id := sources.key(); id != "" {
 		name += "-" + id
 	}
@@ -241,7 +242,7 @@ func lookupBuildCache(b gosource.Build, sources sourceVariants, inputs *gosource
 			variants = append(variants, v.config.Overlay)
 		}
 	}
-	key, err := b.TestInputs(startDir, boundaryTag, inputs, variants...)
+	key, err := b.TestInputs(search.StartDir, boundaryTag, inputs, variants...)
 	if inputs != nil && err != nil {
 		inputs.Incomplete = true
 	}

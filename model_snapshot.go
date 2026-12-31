@@ -6,6 +6,7 @@ import (
 	"reflect"
 
 	"github.com/loov/schedtest/internal/runtime/memory"
+	"github.com/loov/schedtest/internal/search"
 )
 
 // actorKey identifies an actor's state. Every cache, order and symmetry key
@@ -73,7 +74,7 @@ func (s *image) freeze() ModelState {
 		return s.record()
 	}
 	k := s.snapshotKey(s.seal())
-	id, added := s.states.intern(k, uint32(maphash.Bytes(seed, k)))
+	id, added := s.states.intern(k, uint32(maphash.Bytes(search.Seed, k)))
 	if added {
 		s.closedStates = append(s.closedStates, s.closed)
 		indexBytes := reflect.TypeFor[snapshotSlot]().Size() + reflect.TypeFor[int]().Size()

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/loov/schedtest/internal/search"
 )
 
 func overlayExample(s *Scenario, want int) {
@@ -115,8 +117,8 @@ func TestSourceMutationLimitation(t *testing.T) {
 // detection and returns a script mistake, such as an unknown predicate,
 // as an error.
 func TestSourceMutationScript(t *testing.T) {
-	m := Machine[ModelState]{
-		model: &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"writer"}}, Actors: 1,
+	m := search.Machine[ModelState]{
+		Actors: 1,
 		Offer: func(s ModelState, i int) (string, int) {
 			if s != 0 {
 				return "", 0
@@ -125,6 +127,7 @@ func TestSourceMutationScript(t *testing.T) {
 		},
 		Resume: func(s ModelState, c Choice) ModelState { return 1 },
 	}
+	search.Bind(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"writer"}}
 	change := changedResult()
 	run := func(s Script) (MutationResult, error) {
 		return change.Run(func(ModelConfig) (Stats, error) {
@@ -160,7 +163,7 @@ func TestTracePanicIsNotDetection(t *testing.T) {
 		for _, run := range []func(ModelConfig) (Stats, error){
 			func(ModelConfig) (Stats, error) { return twoWriters().Explore(opts) },
 			func(ModelConfig) (Stats, error) {
-				return Explore(t, func(s *Scenario) { s.Go("actor", func(*Actor) {}) }, opts)
+				return search.Explore(t, func(s *Scenario) { s.Go("actor", func(*Actor) {}) }, opts)
 			},
 		} {
 			r, err := change.Run(run)

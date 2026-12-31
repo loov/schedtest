@@ -714,9 +714,9 @@ func unsupported(ins ssa.Instruction) string {
 	if addr != nil {
 		if ptr, ok := addr.Type().Underlying().(*types.Pointer); ok {
 			switch {
-			case isSpecial(ptr.Elem(), "github.com/loov/schedtest", "Scheduler"):
+			case isSpecial(ptr.Elem(), "github.com/loov/schedtest/internal/search", "Scheduler"):
 				return "unsupported access to Scheduler fields"
-			case isSpecial(ptr.Elem(), "github.com/loov/schedtest", "Actor"):
+			case isSpecial(ptr.Elem(), "github.com/loov/schedtest/internal/search", "Actor"):
 				return "unsupported copy of Actor (use the pointer passed to the actor function)"
 			}
 		}

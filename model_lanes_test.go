@@ -16,6 +16,7 @@ import (
 
 	"github.com/loov/schedtest/internal/lane"
 	"github.com/loov/schedtest/internal/runtime/memory"
+	"github.com/loov/schedtest/internal/search"
 	"github.com/loov/schedtest/internal/symcheck"
 	"golang.org/x/tools/go/ssa"
 )
@@ -84,7 +85,7 @@ func TestTotal(t *testing.T) {
 		defer func() {
 			switch e := recover().(type) {
 			case nil:
-			case runtimeError, plainPanic:
+			case search.RuntimeError, plainPanic:
 				failed = true
 			case limitation, libraryPanic:
 				failed = true
@@ -319,7 +320,7 @@ func TestLaneCheckerFault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := m.model
+	p := managed(m)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	k := newLaneChecker(p, p.indexed, false, time.Time{})
@@ -334,7 +335,7 @@ func TestLaneCheckerFault(t *testing.T) {
 	// A choice can run past the limit after mirror has checked the clock.
 	k.deadline = time.Unix(1, 0)
 	k.match(s, s, nil, Choice{}, Choice{}, 2, k.orders[0])
-	if k.err == nil || !k.err.cut {
+	if k.err == nil || !k.err.Cut {
 		t.Error("did not stop between variants", k.err)
 	}
 	k.err, k.deadline = nil, time.Time{}
@@ -385,7 +386,7 @@ func TestLaneCheckerFault(t *testing.T) {
 			t.Error(test.check, k.err)
 		}
 		fault = test.fault
-		if checks[test.check](); k.err == nil || !strings.Contains(k.err.what, test.want) {
+		if checks[test.check](); k.err == nil || !strings.Contains(k.err.What, test.want) {
 			t.Error(test.check, k.err)
 		}
 	}
@@ -470,7 +471,7 @@ func checkLanes(t *testing.T, name string, setup func(*Scenario), drops, fails b
 		t.Fatal(name, err)
 	}
 	for _, off := range []bool{true, false} {
-		m.untested = off
+		search.Bind(&m).Untested = off
 		got, err := m.Explore(Options{Symmetry: true})
 		if off {
 			// The search tries every index, so it finds this failure anyway.
@@ -507,7 +508,7 @@ func BenchmarkLaneChecker(b *testing.B) {
 				if err != nil {
 					b.Fatal(err)
 				}
-				m.untested = !test
+				search.Bind(&m).Untested = !test
 				var st Stats
 				for b.Loop() {
 					st, err = m.Explore(Options{Symmetry: true})
@@ -566,7 +567,7 @@ func TestLaneSuspendedCallback(t *testing.T) {
 	}
 	for _, walk := range []bool{true, false} {
 		if !walk {
-			m.walkFactory = nil
+			search.Bind(&m).WalkFactory = nil
 		}
 		st, err := m.Explore(Options{Symmetry: true})
 		if err != nil || !st.Complete || st.SymmetryDropped != "" {
@@ -621,13 +622,13 @@ func TestLaneForkChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	for forks := range 3 {
-		w := m.model.laneWalk()
-		w.testSymmetry(time.Unix(1, 0))
+		w := managed(m).laneWalk()
+		search.Bind(&w).TestSymmetry(time.Unix(1, 0))
 		for range forks {
-			w = w.forkWalk(w.Initial)
+			w = search.Bind(&w).ForkWalk(w.Initial)
 		}
 		err := w.Check(w.Resume(w.Initial, Choice{}))
-		if e, ok := err.(*asymmetry); !ok || !e.cut {
+		if e, ok := err.(*search.Asymmetry); !ok || !e.Cut {
 			t.Errorf("%d forks: %v", forks, err)
 		}
 	}
@@ -660,7 +661,7 @@ func BenchmarkLaneKey(b *testing.B) {
 func TestOversizedLanes(t *testing.T) {
 	p := &modelExecution{compiledProgram: &compiledProgram{reference: true}, fixedEnd: 10000, indexed: &lanes{n: 65}}
 	p.copies = []*image{{modelExecution: p, actors: make([]thread, 65)}}
-	var m Machine[ModelState]
+	var m search.Machine[ModelState]
 	p.indexedReduction(&m)
 	if m.Canonical != nil || len(p.indexed.shared) != 0 || len(p.indexed.captures) != 0 {
 		t.Fatal("scanned oversized lanes")
@@ -863,8 +864,8 @@ func TestLaneCacheContexts(t *testing.T) {
 	if _, err := m.Explore(opts); err == nil || !strings.HasPrefix(m.Explain(opts), "invalid options") {
 		t.Errorf("Explain %q Explore %v", m.Explain(opts), err)
 	}
-	walk := m.model.laneWalk()
-	if walk.startTogether() {
+	walk := managed(m).laneWalk()
+	if search.Bind(&walk).StartTogether() {
 		t.Fatal("lane walk caches steps of a scenario with contexts")
 	}
 }

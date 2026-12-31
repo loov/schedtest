@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"slices"
 	"time"
+
+	"github.com/loov/schedtest/internal/search"
 )
 
 // resourceBit hashes the page as well as the word offset so padded counters
@@ -21,7 +23,7 @@ func (s *image) trackRead(addr int64) {
 	switch {
 	case s.tracking == nil:
 	case s.exactWords != nil:
-		s.exactWords.reads = append(s.exactWords.reads, addr)
+		s.exactWords.Reads = append(s.exactWords.Reads, addr)
 	default:
 		s.tracking.Read |= resourceBit(addr)
 	}
@@ -32,7 +34,7 @@ func (s *image) trackWrite(addr int64) {
 	switch {
 	case s.tracking == nil:
 	case s.exactWords != nil:
-		s.exactWords.writes = append(s.exactWords.writes, addr)
+		s.exactWords.Writes = append(s.exactWords.Writes, addr)
 	default:
 		s.tracking.Write |= resourceBit(addr)
 	}
@@ -40,9 +42,9 @@ func (s *image) trackWrite(addr int64) {
 
 // access combines dependencies across all outcomes of an offer. When
 // compaction can renumber objects, the search compares successors directly.
-func (s *image) access(actor int) Access {
+func (s *image) access(actor int) search.Access {
 	if s.contexts || s.children != 0 {
-		return Access{Unknown: true}
+		return search.Access{Unknown: true}
 	}
 	label, count := s.offer(actor)
 	a := s.parkedAccess(&s.actors[actor])
@@ -50,10 +52,10 @@ func (s *image) access(actor int) Access {
 		return a
 	}
 	if count > 16 {
-		return Access{Unknown: true}
+		return search.Access{Unknown: true}
 	}
 	if len(s.objects) != 0 {
-		return Access{Probe: true}
+		return search.Access{Probe: true}
 	}
 	for variant := range count {
 		n := s.fork(actor)
@@ -61,18 +63,18 @@ func (s *image) access(actor int) Access {
 		n.advance(Choice{Actor: actor, Variant: variant, Label: label})
 		n.discardWrites()
 		if a.Unknown || n.failure != "" {
-			return Access{Unknown: true}
+			return search.Access{Unknown: true}
 		}
 		if len(n.objects) != 0 {
-			return Access{Probe: true}
+			return search.Access{Probe: true}
 		}
 	}
 	return a
 }
 
 // parkedAccess covers what a parked actor waits on before its step runs.
-func (s *image) parkedAccess(t *thread) Access {
-	var a Access
+func (s *image) parkedAccess(t *thread) search.Access {
+	var a search.Access
 	if t.wake > s.now {
 		a.Read |= clockBit
 	}
@@ -151,26 +153,26 @@ func (p *modelExecution) groupChecker(g group, deadline time.Time) *laneChecker 
 // when their initial continuations match within the same Group, since a
 // live actor index distinguishes their registers. When symmetry is limited
 // or unavailable, symmetryReason says why for Explain and Explore.
-func (p *modelExecution) reductions(m *Machine[ModelState]) {
-	m.Access = func(state ModelState, id int) Access {
+func (p *modelExecution) reductions(m *search.Machine[ModelState]) {
+	m.Access = func(state ModelState, id int) search.Access {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		return p.view(state).access(id)
 	}
 	if m.Delay != nil {
-		m.ClockAccess = func(state ModelState) Access {
+		m.ClockAccess = func(state ModelState) search.Access {
 			p.mu.Lock()
 			defer p.mu.Unlock()
 			// Expiration can reuse a finished callback slot and enable
 			// multiple actors. Never commute across an active deadline.
 			if p.view(state).delay() > 0 {
-				return Access{Unknown: true}
+				return search.Access{Unknown: true}
 			}
-			return Access{Read: clockBit}
+			return search.Access{Read: clockBit}
 		}
 	}
 	if p.children != 0 {
-		m.symmetryReason = "dynamic goroutines require distinct actor slots"
+		search.Bind(m).SymmetryReason = "dynamic goroutines require distinct actor slots"
 		return
 	}
 	if p.indexed != nil {
@@ -185,10 +187,10 @@ func (p *modelExecution) reductions(m *Machine[ModelState]) {
 		}
 	}
 	if len(groups) == 0 {
-		m.symmetryReason = "no identical initial actor group. Declare interchangeable indexed slices with schedtest.Lanes"
+		search.Bind(m).SymmetryReason = "no identical initial actor group. Declare interchangeable indexed slices with schedtest.Lanes"
 		return
 	}
-	m.symmetryReason = "group members have identical initial registers and continuations"
+	search.Bind(m).SymmetryReason = "group members have identical initial registers and continuations"
 	m.Representative = func(state ModelState, id int) bool {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -204,7 +206,7 @@ func (p *modelExecution) reductions(m *Machine[ModelState]) {
 		}
 		return true
 	}
-	m.testSymmetry = func(deadline time.Time) func(ModelState) error {
+	search.Bind(m).TestSymmetry = func(deadline time.Time) func(ModelState) error {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		var checkers []*laneChecker

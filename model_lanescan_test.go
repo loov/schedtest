@@ -37,7 +37,7 @@ func TestLaneEmptyColumn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if size := m.model.indexed.columns[0].size; size != 0 {
+		if size := managed(m).indexed.columns[0].size; size != 0 {
 			t.Errorf("infer=%v: got a column of %d words for an empty struct", infer, size)
 		}
 	}

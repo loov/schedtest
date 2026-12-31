@@ -210,7 +210,7 @@ func ensures(w *world) { ACT }
 }
 
 // compileDirectives compiles a program whose Setup follows a line //LINE.
-func compileDirectives(t *testing.T, shared bool, program string) schedtest.Machine[schedtest.ModelState] {
+func compileDirectives(t *testing.T, shared bool, program string) schedtest.Compiled {
 	t.Helper()
 	m, err := directiveConfig(shared, program).Compile(snapshotprogram.Setup)
 	if err != nil {

@@ -105,7 +105,7 @@ func TestCaseLaneTransfer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, m := range []st.Machine[st.ModelState]{a, b} {
+		for _, m := range []st.Compiled{a, b} {
 			for _, edited := range []bool{false, true} {
 				if edited {
 					m.Check = func(st.ModelState) error { return nil }

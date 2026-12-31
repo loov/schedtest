@@ -74,7 +74,7 @@ func TestCheckpointAcrossProcesses(t *testing.T) {
 // TestCheckpointRecompiled rejects reuse after recompilation because state IDs
 // belong to one machine.
 func TestCheckpointRecompiled(t *testing.T) {
-	compile := func() schedtest.Machine[schedtest.ModelState] {
+	compile := func() schedtest.Compiled {
 		m, err := schedtest.Compile(stepLostUpdate)
 		if err != nil {
 			t.Fatal(err)
@@ -83,7 +83,7 @@ func TestCheckpointRecompiled(t *testing.T) {
 	}
 	// resume runs one path per chunk through a serialized checkpoint and
 	// returns the first error.
-	resume := func(next func() schedtest.Machine[schedtest.ModelState]) error {
+	resume := func(next func() schedtest.Compiled) error {
 		opts := schedtest.Options{MaxRuns: 1, Checkpoint: &schedtest.Checkpoint{ID: "lost:v1"}}
 		for n := 0; !opts.Checkpoint.Done(); n++ {
 			if n > 16 {
@@ -106,7 +106,7 @@ func TestCheckpointRecompiled(t *testing.T) {
 
 	m := compile()
 	var failure *schedtest.Failure
-	if err := resume(func() schedtest.Machine[schedtest.ModelState] { return m }); !errors.As(err, &failure) {
+	if err := resume(func() schedtest.Compiled { return m }); !errors.As(err, &failure) {
 		t.Fatal("missed the lost update:", err)
 	}
 	err := resume(compile)

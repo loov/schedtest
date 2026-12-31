@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"unicode/utf8"
 
+	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -86,11 +87,11 @@ func (v *executor) bytes(text string, elem types.Type) int64 {
 func (v *executor) unsafeSlice(x ssa.Value, n int64) int64 {
 	base := v.eval(x)
 	if n < 0 || n > math.MaxInt {
-		panic(runtimeError("runtime error: unsafe.Slice: len out of range"))
+		panic(search.RuntimeError("runtime error: unsafe.Slice: len out of range"))
 	}
 	if base == 0 {
 		if n > 0 {
-			panic(runtimeError("runtime error: unsafe.Slice: ptr is nil and len is not zero"))
+			panic(search.RuntimeError("runtime error: unsafe.Slice: ptr is nil and len is not zero"))
 		}
 		return 0
 	}
@@ -104,7 +105,7 @@ func (v *executor) unsafeSlice(x ssa.Value, n int64) int64 {
 	const pageSize = 1 << 13 // internal/runtime/gc.PageShift
 	hi, span := bits.Mul(uint(n), uint(bytes))
 	if hi != 0 || span > ^uint(pageSize-1) {
-		panic(runtimeError("runtime error: unsafe.Slice: len out of range"))
+		panic(search.RuntimeError("runtime error: unsafe.Slice: len out of range"))
 	}
 	if bytes == 0 {
 		panic(limitation("unsafe.Slice of zero-size elements is unsupported"))

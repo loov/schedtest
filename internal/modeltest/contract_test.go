@@ -1288,7 +1288,7 @@ func TestSnapshotNested(t *testing.T) {
 // runCase runs the only actor of m to its end or its first failure. picks
 // gives the variant of each named choice, and count the number of variants
 // the choice "case" must have.
-func runCase(t *testing.T, m schedtest.Machine[schedtest.ModelState], picks map[string]int, count int) error {
+func runCase(t *testing.T, m schedtest.Compiled, picks map[string]int, count int) error {
 	t.Helper()
 	state := m.Initial
 	for m.Check(state) == nil {

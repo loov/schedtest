@@ -46,7 +46,7 @@ func failWith(t *testing.T, a *schedtest.Actor, x failCase, args ...any) {
 
 // violation returns the text of a failed assertion and fails the test if
 // the search stopped at a model limitation instead.
-func violation(t *testing.T, x failCase, m schedtest.Machine[schedtest.ModelState], err error) string {
+func violation(t *testing.T, x failCase, m schedtest.Compiled, err error) string {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)

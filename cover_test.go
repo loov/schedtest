@@ -1,10 +1,11 @@
 package schedtest
 
 import (
-	"fmt"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/loov/schedtest/internal/search"
 )
 
 func coverExample(s *Scenario) {
@@ -34,8 +35,8 @@ func TestCover(t *testing.T) {
 				t.Fatal("independent witness paths share storage")
 			}
 			var found bool
-			_, err := m.Explore(Options{Schedule: Schedule(w.Reduced), OnCover: func(v Witness) { found = found || w.Name == v.Name }})
-			if err != nil || !found || len(w.Reduced) > len(w.Path) || Schedule(w.Reduced) == "" {
+			_, err := m.Explore(Options{Schedule: search.Schedule(w.Reduced), OnCover: func(v Witness) { found = found || w.Name == v.Name }})
+			if err != nil || !found || len(w.Reduced) > len(w.Path) || search.Schedule(w.Reduced) == "" {
 				t.Fatalf("%+v %v", w, err)
 			}
 		}
@@ -45,25 +46,6 @@ func TestCover(t *testing.T) {
 	}
 	if _, err := m.Explore(Options{Workers: 2}); err == nil {
 		t.Fatal("parallel coverage")
-	}
-}
-
-func TestModelOnly(t *testing.T) {
-	s := new(Scenario)
-	for name, call := range map[string]func(){
-		"Cover":   func() { s.Cover("goal", nil) },
-		"LeadsTo": func() { s.LeadsTo("response", nil, nil) },
-		"Can":     func() { s.Can(nil) },
-		"Waiters": func() { s.Waiters(nil) },
-	} {
-		t.Run(name, func(t *testing.T) {
-			defer func() {
-				if got := fmt.Sprint(recover()); got != "schedtest: "+name+" requires a compiled model" {
-					t.Fatalf("unexpected panic: %v", got)
-				}
-			}()
-			call()
-		})
 	}
 }
 
@@ -99,51 +81,18 @@ func TestCheckpointCover(t *testing.T) {
 	}
 	for _, w := range got {
 		// An empty schedule means a full search, not a zero-step replay.
-		if Schedule(w.Path) == "" || Schedule(w.Reduced) == "" {
+		if search.Schedule(w.Path) == "" || search.Schedule(w.Reduced) == "" {
 			t.Fatalf("witness %q lost its path: %#v", w.Name, w)
 		}
 		hit := false
-		_, err = m.Explore(Options{Schedule: Schedule(w.Path), OnCover: func(other Witness) { hit = hit || other.Name == w.Name }})
+		_, err = m.Explore(Options{Schedule: search.Schedule(w.Path), OnCover: func(other Witness) { hit = hit || other.Name == w.Name }})
 		if err != nil || !hit {
 			t.Fatal(w, err)
 		}
 	}
-	cp.data.Goals[0] = "changed"
+	cp.Data.Goals[0] = "changed"
 	if _, err := m.Explore(Options{Checkpoint: cp}); err == nil {
 		t.Fatal("accepted changed goals")
-	}
-}
-
-// DPOR can run the left writer first and skip the only state where
-// the right writer has started alone.
-func TestCoverageAfterReduction(t *testing.T) {
-	m := twoWriters()
-	m.Access = func(s [2]int, i int) Access { return Access{Write: 1 << i} }
-	var hits []Witness
-	o := Options{Reduction: ReductionDPOR, OnCover: func(w Witness) { hits = append(hits, w) }}
-	m.goals = []goal[[2]int]{{"left", func(s [2]int) bool { return s[0] > 0 }}}
-	quick, err := m.Explore(o)
-	if err != nil || len(hits) != 1 {
-		t.Fatal(quick, hits, err)
-	}
-	hits = nil
-	m.goals = append(m.goals, goal[[2]int]{"right alone", func(s [2]int) bool { return s[0] == 0 && s[1] > 0 }})
-	full, err := m.Explore(o)
-	if err != nil || len(hits) != 2 || full.Steps <= quick.Steps {
-		t.Fatal(quick, full, hits, err)
-	}
-	for _, hit := range hits {
-		var s [2]int
-		for _, c := range hit.Path {
-			s = m.Resume(s, c)
-		}
-		if hit.Name == "right alone" && s != [2]int{0, 1} {
-			t.Fatal(hit)
-		}
-	}
-	m.goals[1].holds = func([2]int) bool { return false }
-	if _, err := m.Explore(o); err == nil || !strings.Contains(err.Error(), "right alone") {
-		t.Fatal(err)
 	}
 }
 
@@ -178,7 +127,7 @@ func TestCheckpointFailedCoverage(t *testing.T) {
 	}
 	for _, hold := range []func(ModelState) bool{func(ModelState) bool { panic("goal") }, func(ModelState) bool { return false }} {
 		cp := &Checkpoint{ID: "failed"}
-		m.goals = []goal[ModelState]{{"never", hold}}
+		search.Bind(&m).Goals = []search.Goal[ModelState]{search.NewGoal("never", hold)}
 		if _, err := m.Explore(Options{Checkpoint: cp}); err == nil {
 			t.Fatal("missing failure")
 		}
@@ -212,7 +161,7 @@ func TestCoverStutter(t *testing.T) {
 		}
 		for _, p := range [][]Choice{hit.Path, hit.Reduced} {
 			found := false
-			o.Schedule = Schedule(p)
+			o.Schedule = search.Schedule(p)
 			o.OnCover = func(Witness) { found = true }
 			if _, err := m.Explore(o); err != nil || !found {
 				t.Errorf("%s became %s, covered %t, err %v", path, o.Schedule, found, err)

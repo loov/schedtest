@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/native"
 )
 
 // TestSeededCheckpoint compares the entire search order across restores.
@@ -60,7 +61,7 @@ func TestSeededCheckpoint(t *testing.T) {
 				}
 				// Group labels differ between runners. Replay numeric choices.
 				replay := schedtest.Options{Schedule: want}
-				_, err = schedtest.Explore(t, stepLostUpdate, replay)
+				_, err = native.Explore(t, stepLostUpdate, replay)
 				if got := lost(err); got != want {
 					t.Fatalf("native replay %s, want %s", got, want)
 				}

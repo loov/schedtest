@@ -52,7 +52,7 @@ func TestCaseIsolation(t *testing.T) {
 		}
 		x.Count = 0
 		for _, opts := range []st.Options{{}, {Compact: true, Audit: true}} {
-			for i, m := range []st.Machine[st.ModelState]{first, second, first} {
+			for i, m := range []st.Compiled{first, second, first} {
 				stats, err := m.Explore(opts)
 				if i == 1 {
 					if _, ok := errors.AsType[st.Violation](err); !ok {

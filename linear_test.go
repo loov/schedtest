@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/loov/schedtest/internal/search"
 )
 
 // TestLinearize checks that a sequential explanation respects both results and
@@ -166,7 +168,7 @@ func TestLinearizeDynamicState(t *testing.T) {
 			p := linearPrefix[any, int, int]{calls: []Operation[int, int]{{1, 2, 1, 0}, {3, 4, 2, 0}}[:n]}
 			_, err := Linearize(state(0), p.calls, step)
 			for _, e := range []error{err, p.check(0, state(0), step)} {
-				if (e != nil) != (bad >= 0) || has[Violation](e) {
+				if (e != nil) != (bad >= 0) || search.Has[Violation](e) {
 					t.Errorf("%d operations, bad state %d: %v", n, bad, e)
 				}
 			}
@@ -219,7 +221,7 @@ func TestHistoryMisuse(t *testing.T) {
 			}
 		},
 	} {
-		_, err := Explore(t, func(s *Scenario) {
+		_, err := search.Explore(t, func(s *Scenario) {
 			var h History[int, int]
 			s.Go("caller", func(*Actor) { bad(&h) })
 		}, Options{})

@@ -344,7 +344,7 @@ func (p laneProgram) check(t *testing.T) int {
 	snapshots, check := m, m.Check
 	snapshots.Check = func(s schedtest.ModelState) error { return check(s) }
 	saved := 0
-	for name, m := range map[string]schedtest.Machine[schedtest.ModelState]{"walk": m, "snapshots": snapshots} {
+	for name, m := range map[string]schedtest.Compiled{"walk": m, "snapshots": snapshots} {
 		got, err := m.Explore(schedtest.Options{Symmetry: true})
 		if e := checkSearch(m, got, err, full); e != nil {
 			t.Errorf("%+v %s: %v", p, name, e)

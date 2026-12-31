@@ -10,6 +10,7 @@ import (
 
 	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/linear"
+	"github.com/loov/schedtest/native"
 )
 
 func TestRegressionShadowedBuiltins(t *testing.T) {
@@ -24,7 +25,7 @@ func (plan) Replay(t *testing.T, opts schedtest.Options) {
 }
 `
 	var src bytes.Buffer
-	_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
+	_, err := native.Explore(t, func(s *schedtest.Scenario) {
 		s.Go("actor", func(*schedtest.Actor) { panic("fail") })
 	}, schedtest.Options{PreemptionBound: new(0)})
 	f, ok := errors.AsType[*schedtest.Failure](err)
@@ -48,10 +49,10 @@ func (plan) Replay(t *testing.T, opts schedtest.Options) {
 // Execute both generated tests so just preserving Audit in the options
 // cannot mask a change of runner.
 func TestNativeRegressionAudit(t *testing.T) {
-	_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
-		var f schedtest.Fragment
+	_, err := native.Explore(t, func(s *schedtest.Scenario) {
+		var f native.Fragment
 		n := 0
-		s.State = func(st *schedtest.State) { f.Append(st, func(st *schedtest.State) { st.Int(n) }) }
+		s.State = func(st *native.State) { f.Append(st, func(st *native.State) { st.Int(n) }) }
 		s.Go("write", func(*schedtest.Actor) { n++ })
 	}, schedtest.Options{Audit: true})
 	f, ok := errors.AsType[*schedtest.Failure](err)
@@ -60,24 +61,26 @@ func TestNativeRegressionAudit(t *testing.T) {
 	}
 	dir := docModule(t)
 	const pkg = `package demo
+import "github.com/loov/schedtest/native"
+import "github.com/loov/schedtest/machine"
 import "github.com/loov/schedtest"
-func audit(r *schedtest.Scheduler, n *int) {
-	var f schedtest.Fragment
-	r.State = func(st *schedtest.State) { f.Append(st, func(st *schedtest.State) { st.Int(*n) }) }
+func audit(r *native.Scheduler, n *int) {
+	var f native.Fragment
+	r.State = func(st *native.State) { f.Append(st, func(st *native.State) { st.Int(*n) }) }
 }
 func setup(s *schedtest.Scenario) {
 	n := 0
 	audit(s.Scheduler, &n)
 	s.Go("write", func(*schedtest.Actor) { n++ })
 }
-func plan() schedtest.Plan[int] {
-	return schedtest.Plan[int]{
-		Machine: schedtest.Machine[int]{
+func plan() machine.Plan[int] {
+	return machine.Plan[int]{
+		Machine: machine.Machine[int]{
 			Actors: 1,
 			Offer: func(n, id int) (string, int) { return "write", 1-n },
 			Resume: func(n int, c schedtest.Choice) int { return n+1 },
 		},
-		Setup: func(r *schedtest.Scheduler, n int, check func(int) error) {
+		Setup: func(r *native.Scheduler, n int, check func(int) error) {
 			audit(r, &n)
 			r.Go(func(a *schedtest.Actor) { if a.Step("write") { n++ } })
 		},

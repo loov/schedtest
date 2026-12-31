@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/loov/schedtest/internal/search"
 	"github.com/loov/schedtest/internal/statekey"
 )
 
@@ -44,7 +45,7 @@ func Linearize[Reference comparable, Input any, Output comparable](initial Refer
 		}
 		if a.Start != 0 && a.End == 0 {
 			// History leaves End zero until the call returns.
-			return nil, fmt.Errorf("schedtest: operation %d (%s) started but never ended", i, formatValue("%+v", a.Input))
+			return nil, fmt.Errorf("schedtest: operation %d (%s) started but never ended", i, search.FormatValue("%+v", a.Input))
 		}
 		if a.Start >= a.End {
 			return nil, fmt.Errorf("schedtest: invalid interval for operation %d", i)
@@ -127,7 +128,7 @@ func Linearize[Reference comparable, Input any, Output comparable](initial Refer
 			op := history[i]
 			_, want := step(stuck.state, op.Input)
 			fmt.Fprintf(&why, "\n  call %d (%s) returned %s, expected %s", i,
-				formatValue("%+v", op.Input), formatValue("%+v", op.Output), formatValue("%+v", want))
+				search.FormatValue("%+v", op.Input), search.FormatValue("%+v", op.Output), search.FormatValue("%+v", want))
 		}
 		return nil, fmt.Errorf("%w: %s", Violation("history is not linearizable"), why.String())
 	}

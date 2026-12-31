@@ -183,7 +183,7 @@ func TestSharedNoAccess(t *testing.T) {
 				if err != nil {
 					t.Fatal(cfg, err)
 				}
-				for _, machine := range []st.Machine[st.ModelState]{m, c} {
+				for _, machine := range []st.Compiled{m, c} {
 					got, err := machine.Explore(st.Options{Exhaustive: true})
 					if err != nil || !got.Complete || got.Runs != 1 || got.Steps != 2 {
 						t.Fatal(cfg, got, err)

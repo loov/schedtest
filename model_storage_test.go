@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/loov/schedtest/internal/search"
 )
 
 // Use the same named struct shapes on every target, including ones
@@ -44,7 +46,7 @@ func TestReadOnlyStoreFault(t *testing.T) {
 			func() {
 				defer func() {
 					got := recover()
-					_, misused := got.(misuse)
+					_, misused := got.(search.Misuse)
 					if addr == 0 && got != nilDereference || addr == 1 && !misused {
 						t.Errorf("%v at %d: %v", m, addr, got)
 					}

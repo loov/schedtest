@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/native"
 )
 
 // TestAssertions checks that actor failures retain their formatted arguments
@@ -24,7 +25,7 @@ func TestAssertions(t *testing.T) {
 			}
 		})
 	}
-	_, err := schedtest.Explore(t, setup, schedtest.Options{})
+	_, err := native.Explore(t, setup, schedtest.Options{})
 	if err == nil || !strings.Contains(err.Error(), "bad value 3") {
 		t.Fatal(err)
 	}
@@ -133,7 +134,7 @@ func TestMinimizeFault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, native := schedtest.Explore(t, setup, schedtest.Options{})
+	_, native := native.Explore(t, setup, schedtest.Options{})
 	_, copied := m.Explore(schedtest.Options{})
 	for _, err := range []error{native, copied} {
 		var f *schedtest.Failure

@@ -5,6 +5,7 @@ import (
 	"go/types"
 	"slices"
 
+	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -277,7 +278,7 @@ func (v *executor) compareInterface(x, y int64, mode comparisonMode) bool {
 				if mode == emptyMapKey {
 					panic(unhashablePanic{mode.prefix() + v.runtimeTypeName(t), a[0]})
 				}
-				panic(runtimeError(mode.prefix() + v.runtimeTypeName(t)))
+				panic(search.RuntimeError(mode.prefix() + v.runtimeTypeName(t)))
 			}
 			if needsGoEquality(t) {
 				n := width(t)

@@ -5,13 +5,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/loov/schedtest/internal/search"
 )
 
 // TestScriptEnd checks that Check reports a deadlock at the end of the
 // script and an Eventually condition that never held, including on a cycle.
 func TestScriptEnd(t *testing.T) {
-	m := Machine[ModelState]{
-		model:  &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"writer"}},
+	m := search.Machine[ModelState]{
+
 		Actors: 1,
 		Offer: func(s ModelState, i int) (string, int) {
 			if s == 0 {
@@ -22,20 +24,21 @@ func TestScriptEnd(t *testing.T) {
 		Resume:   func(s ModelState, c Choice) ModelState { return 1 },
 		Terminal: func(s ModelState) error { return Deadlock(0) },
 	}
+	search.Bind(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"writer"}}
 	var script Script
 	script.Run("writer")
-	if _, err := script.execute(m, true); !errors.Is(err, Deadlock(0)) {
+	if _, err := script.Execute(m, true); !errors.Is(err, Deadlock(0)) {
 		t.Fatal(err)
 	}
 	m.Terminal = nil
 	m.Eventually = func(s ModelState) bool { return false }
-	if _, err := script.execute(m, true); !errors.Is(err, ProgressError{-1}) {
+	if _, err := script.Execute(m, true); !errors.Is(err, ProgressError{-1}) {
 		t.Fatal(err)
 	}
 	m.Resume = func(s ModelState, c Choice) ModelState { return 0 }
 	var cycle Script
 	cycle.Through("writer", "write")
-	if _, err := cycle.execute(m, true); !errors.Is(err, ProgressError{0}) {
+	if _, err := cycle.Execute(m, true); !errors.Is(err, ProgressError{0}) {
 		t.Fatal(err)
 	}
 }
@@ -43,8 +46,8 @@ func TestScriptEnd(t *testing.T) {
 // TestScriptLimitsAndFairness checks MaxSteps and that a fair cycle still
 // fails Eventually, and that invalid fairness options are rejected.
 func TestScriptLimitsAndFairness(t *testing.T) {
-	m := Machine[ModelState]{
-		model: &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"work", "exit"}}, Actors: 2,
+	m := search.Machine[ModelState]{
+		Actors: 2,
 		Offer: func(s ModelState, i int) (string, int) {
 			if s > 1000 {
 				return "", 0
@@ -53,6 +56,7 @@ func TestScriptLimitsAndFairness(t *testing.T) {
 		},
 		Resume: func(s ModelState, c Choice) ModelState { return s + 1 },
 	}
+	search.Bind(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"work", "exit"}}
 	var script Script
 	script.Run("work")
 	script.MaxSteps = -1
@@ -71,7 +75,7 @@ func TestScriptLimitsAndFairness(t *testing.T) {
 	m.Resume = func(s ModelState, c Choice) ModelState { return s }
 	for _, s := range []Script{{WeakFair: true}, {FairActions: []Action{func(c Choice) bool { return c.Actor == 1 }}}} {
 		s.Through("work", "step")
-		if _, err := s.execute(m, true); err != nil {
+		if _, err := s.Execute(m, true); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -80,15 +84,15 @@ func TestScriptLimitsAndFairness(t *testing.T) {
 	for _, s := range []Script{{WeakFair: true}, {FairActions: []Action{func(c Choice) bool { return c.Actor == 1 }}}} {
 		s.Through("work", "step")
 		s.Through("exit", "step")
-		if _, err := s.execute(m, true); !errors.Is(err, ProgressError{0}) {
+		if _, err := s.Execute(m, true); !errors.Is(err, ProgressError{0}) {
 			t.Fatalf("fair cycle: %v", err)
 		}
 	}
 	panics := Script{FairActions: []Action{func(Choice) bool { panic("fair") }}}
 	panics.Through("work", "step")
-	_, err := panics.execute(m, true)
-	f, ok := find[*Failure](err)
-	if !ok || !has[*panicFailure](err) {
+	_, err := panics.Execute(m, true)
+	f, ok := search.Find[*Failure](err)
+	if !ok || !search.Has[*search.PanicFailure](err) {
 		t.Fatal(err)
 	}
 	if err := f.WriteScenario(new(strings.Builder), "demo", "TestX", "setup", ModelConfig{}); err == nil {
@@ -96,13 +100,13 @@ func TestScriptLimitsAndFairness(t *testing.T) {
 	}
 	invalid := Script{FairActions: []Action{nil}}
 	invalid.Through("work", "step")
-	if _, err := invalid.execute(m, true); err == nil || err.Error() != "schedtest: nil fair action" {
+	if _, err := invalid.Execute(m, true); err == nil || err.Error() != "schedtest: nil fair action" {
 		t.Fatal(err)
 	}
 	m.Eventually = nil
 	invalid.FairActions = nil
 	invalid.WeakFair = true
-	if _, err := invalid.execute(m, true); err == nil || err.Error() != "schedtest: weak fairness requires Eventually or Responses" {
+	if _, err := invalid.Execute(m, true); err == nil || err.Error() != "schedtest: weak fairness requires Eventually or Responses" {
 		t.Fatal(err)
 	}
 }
@@ -110,10 +114,10 @@ func TestScriptLimitsAndFairness(t *testing.T) {
 // TestScriptReplay checks that a script under -schedtest.replay accepts only
 // a replay that matches its steps exactly.
 func TestScriptReplay(t *testing.T) {
-	previous := *replayFlag
-	t.Cleanup(func() { *replayFlag = previous })
-	m := Machine[ModelState]{
-		model: &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"writer"}}, Actors: 1,
+	previous := *search.ReplayFlag
+	t.Cleanup(func() { *search.ReplayFlag = previous })
+	m := search.Machine[ModelState]{
+		Actors: 1,
 		Offer: func(s ModelState, i int) (string, int) {
 			if s != 0 {
 				return "", 0
@@ -122,11 +126,12 @@ func TestScriptReplay(t *testing.T) {
 		},
 		Resume: func(s ModelState, c Choice) ModelState { return 1 },
 	}
+	search.Bind(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"writer"}}
 	var script Script
 	script.Run("writer")
 	for _, raw := range []string{"invalid", "[]", "0,0", "1", "0.1", "@1s", "0"} {
-		*replayFlag = raw
-		if _, err := script.execute(m, true); (err == nil) != (raw == "0") {
+		*search.ReplayFlag = raw
+		if _, err := script.Execute(m, true); (err == nil) != (raw == "0") {
 			t.Errorf("replay %q: %v", raw, err)
 		}
 	}
@@ -135,14 +140,15 @@ func TestScriptReplay(t *testing.T) {
 // TestScriptReplayClock checks that a replayed clock step must have the
 // scripted delay.
 func TestScriptReplayClock(t *testing.T) {
-	previous := *replayFlag
-	t.Cleanup(func() { *replayFlag = previous })
-	m := Machine[ModelState]{model: &modelExecution{compiledProgram: new(compiledProgram)}, Delay: func(ModelState) time.Duration { return time.Second }, Resume: func(s ModelState, c Choice) ModelState { return s + 1 }}
+	previous := *search.ReplayFlag
+	t.Cleanup(func() { *search.ReplayFlag = previous })
+	m := search.Machine[ModelState]{Delay: func(ModelState) time.Duration { return time.Second }, Resume: func(s ModelState, c Choice) ModelState { return s + 1 }}
+	search.Bind(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram)}
 	var script Script
 	script.Advance(time.Second)
 	for _, raw := range []string{"@1s", "@2s"} {
-		*replayFlag = raw
-		if _, err := script.execute(m, true); (err == nil) != (raw == "@1s") {
+		*search.ReplayFlag = raw
+		if _, err := script.Execute(m, true); (err == nil) != (raw == "@1s") {
 			t.Errorf("replay %q: %v", raw, err)
 		}
 	}
@@ -151,31 +157,32 @@ func TestScriptReplayClock(t *testing.T) {
 // TestScriptFailureContext checks that a failure names the script command
 // and the unfinished replay, and that an initial fault names no command.
 func TestScriptFailureContext(t *testing.T) {
-	previous := *replayFlag
-	t.Cleanup(func() { *replayFlag = previous })
-	m := Machine[ModelState]{model: &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"write"}}, Actors: 1,
+	previous := *search.ReplayFlag
+	t.Cleanup(func() { *search.ReplayFlag = previous })
+	m := search.Machine[ModelState]{Actors: 1,
 		Offer:  func(ModelState, int) (string, int) { return "work", 1 },
 		Resume: func(s ModelState, c Choice) ModelState { return s + 1 },
 	}
+	search.Bind(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"write"}}
 	var script Script
 	script.Through("write", "work")
-	*replayFlag = "0,0"
+	*search.ReplayFlag = "0,0"
 	check := func(cause error) *Failure {
 		t.Helper()
 		m.Check = func(s ModelState) error { return cause }
-		_, err := script.execute(m, true)
+		_, err := script.Execute(m, true)
 		f, ok := errors.AsType[*Failure](err)
 		if !ok || f.Cause != cause || !strings.Contains(err.Error(), "script command 1") || !strings.Contains(err.Error(), "executed 1 of 2") {
 			t.Fatal(err)
 		}
 		return f
 	}
-	if failureSignature(check(Fault("x")).Cause) == failureSignature(check(errors.New("x")).Cause) {
+	if search.FailureSignature(check(Fault("x")).Cause) == search.FailureSignature(check(errors.New("x")).Cause) {
 		t.Fatal("different errors have identical signatures")
 	}
-	*replayFlag = ""
+	*search.ReplayFlag = ""
 	m.Eventually = func(ModelState) bool { panic("initial fault") }
-	_, err := script.execute(m, true)
+	_, err := script.Execute(m, true)
 	if err == nil || !strings.Contains(err.Error(), "script initial state") || strings.Contains(err.Error(), "Through(") {
 		t.Fatal(err)
 	}
@@ -186,8 +193,8 @@ func TestScriptFailureContext(t *testing.T) {
 // a failing check.
 func TestScriptCommandErrors(t *testing.T) {
 	variants := 1
-	m := Machine[ModelState]{
-		model: &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"writer"}}, Actors: 1,
+	m := search.Machine[ModelState]{
+		Actors: 1,
 		Offer: func(s ModelState, i int) (string, int) {
 			if s != 0 {
 				return "", 0
@@ -196,6 +203,7 @@ func TestScriptCommandErrors(t *testing.T) {
 		},
 		Resume: func(s ModelState, c Choice) ModelState { return 1 },
 	}
+	search.Bind(&m).Managed = &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"writer"}}
 	var twice Script
 	twice.Run("writer")
 	twice.Run("writer")

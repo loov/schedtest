@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/machine"
 )
 
 // state records whether a philosopher has asked for or received both forks.
@@ -67,7 +68,7 @@ func (s table) check() error {
 // TestStarvation finds a cycle in which philosopher 0 stays hungry even
 // though every continuously runnable philosopher gets a turn.
 func TestStarvation(t *testing.T) {
-	m := schedtest.Machine[table]{
+	m := machine.Machine[table]{
 		Actors:     diners,
 		Offer:      table.offer,
 		Resume:     table.resume,

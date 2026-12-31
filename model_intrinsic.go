@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"github.com/loov/schedtest/internal/contract"
+	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -291,13 +292,13 @@ func init() {
 
 		"schedtest.Scenario.Waiters": {run: compute(func(v *executor, a words) int64 {
 			if a[1] == 0 {
-				panic(misuse("nil condition variable"))
+				panic(search.Misuse("nil condition variable"))
 			}
 			return v.waiters(a[1])
 		}), use: writesNone | unordered | needsWaiters | quiet | comparesNone, gap: noGap, in: anywhere},
 		"schedtest.Scenario.Can": {run: compute(func(v *executor, a words) int64 {
 			if a[1] == 0 {
-				panic(misuse("invalid Can probe"))
+				panic(search.Misuse("invalid Can probe"))
 			}
 			if len(v.mapEdits) != 0 {
 				v.publishMaps()
@@ -466,13 +467,13 @@ func init() {
 		})),
 		"schedtest.Scenario.Eventually": register(effect(func(v *executor, a words) {
 			if v.eventually != 0 || a[1] == 0 {
-				panic(misuse("register one eventual condition during setup"))
+				panic(search.Misuse("register one eventual condition during setup"))
 			}
 			v.eventually = a[1]
 		})),
 		"schedtest.Scenario.LeadsTo": register(effect(func(v *executor, a words) {
 			if a[2] == 0 || a[3] == 0 {
-				panic(misuse("register response conditions during setup"))
+				panic(search.Misuse("register response conditions during setup"))
 			}
 			v.responses = append(v.responses, responseCheck{v.text[a[1]], a[2], a[3]})
 		})),
@@ -672,8 +673,20 @@ func intrinsicName(fn *ssa.Function) string {
 		return ""
 	}
 	base := cmp.Or(fn.Origin(), fn)
-	if base.Pkg != nil {
-		switch base.Pkg.Pkg.Path() {
+	// Methods on aliases such as Scenario may come from an indirect
+	// import with no SSA package. The object still names the receiver.
+	if obj := base.Object(); obj != nil && obj.Pkg() != nil {
+		switch obj.Pkg().Path() {
+		case "github.com/loov/schedtest/internal/search":
+			if recv := base.Signature.Recv(); recv != nil {
+				if ptr, ok := recv.Type().(*types.Pointer); ok {
+					for _, name := range []string{"Actor", "Scenario"} {
+						if isSpecial(ptr.Elem(), obj.Pkg().Path(), name) {
+							return "schedtest." + name + "." + obj.Name()
+						}
+					}
+				}
+			}
 		case "github.com/loov/schedtest":
 			if recv := base.Signature.Recv(); recv != nil {
 				if ptr, ok := recv.Type().(*types.Pointer); ok && isSpecial(ptr.Elem(), "github.com/loov/schedtest", "History") {

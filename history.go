@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/loov/schedtest/internal/search"
 	"github.com/loov/schedtest/internal/statekey"
 )
 
@@ -29,7 +30,7 @@ func (h *History[Input, Output]) Begin(input Input) int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.calls) == 64 {
-		panic(misuse("schedtest: history exceeds 64 calls"))
+		panic(search.Misuse("schedtest: history exceeds 64 calls"))
 	}
 	h.clock++
 	h.calls = append(h.calls, Operation[Input, Output]{Start: h.clock, Input: input})
@@ -41,7 +42,7 @@ func (h *History[Input, Output]) End(id int, output Output) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if id < 0 || id >= len(h.calls) || h.calls[id].End != 0 {
-		panic(misuse("schedtest: invalid history index"))
+		panic(search.Misuse("schedtest: invalid history index"))
 	}
 	h.clock++
 	h.calls[id].End = h.clock
@@ -60,13 +61,13 @@ func (h *History[Input, Output]) Operations() []Operation[Input, Output] {
 // sequential specification. Inputs and outputs may be booleans, integers,
 // strings, arrays or structs of those values with exported fields.
 // Like [Compile], it requires a compiled test binary.
-func CompileLinear[Reference comparable, Input any, Output comparable](cfg ModelConfig, initial Reference, step func(Reference, Input) (Reference, Output), setup func(*Scenario, *History[Input, Output])) (Machine[ModelState], error) {
+func CompileLinear[Reference comparable, Input any, Output comparable](cfg ModelConfig, initial Reference, step func(Reference, Input) (Reference, Output), setup func(*Scenario, *History[Input, Output])) (search.Machine[ModelState], error) {
 	return compileLinear(cfg, initial, step, setup, setup, nil)
 }
 
 // CompileLinearCase supplies a fresh copy of input to each execution.
 // Case follows the same restrictions as a non-pointer CompileCase input.
-func CompileLinearCase[Reference comparable, Input any, Output comparable, Case any](cfg ModelConfig, initial Reference, step func(Reference, Input) (Reference, Output), input Case, setup func(*Scenario, *History[Input, Output], *Case)) (Machine[ModelState], error) {
+func CompileLinearCase[Reference comparable, Input any, Output comparable, Case any](cfg ModelConfig, initial Reference, step func(Reference, Input) (Reference, Output), input Case, setup func(*Scenario, *History[Input, Output], *Case)) (search.Machine[ModelState], error) {
 	saved := input
 	return compileLinear(cfg, initial, step, setup, func(s *Scenario, h *History[Input, Output]) {
 		x := input
@@ -76,24 +77,24 @@ func CompileLinearCase[Reference comparable, Input any, Output comparable, Case 
 
 // compileLinear checks recorded calls against the same sequential
 // specification during model search and native replay.
-func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S, step func(S, I) (S, O), source any, setup func(*Scenario, *History[I, O]), input any) (Machine[ModelState], error) {
+func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S, step func(S, I) (S, O), source any, setup func(*Scenario, *History[I, O]), input any) (search.Machine[ModelState], error) {
 	if step == nil {
-		return Machine[ModelState]{}, fmt.Errorf("schedtest: missing reference step")
+		return search.Machine[ModelState]{}, fmt.Errorf("schedtest: missing reference step")
 	}
-	terminal := func(m Machine[ModelState], reference bool) func(ModelState) error {
+	terminal := func(m search.Machine[ModelState], reference bool) func(ModelState) error {
 		return linearTerminal(m, initial, step, reference)
 	}
 	m, err := cfg.compileScenario(source, &compiledCase{value: input, history: []reflect.Type{reflect.TypeFor[I](), reflect.TypeFor[O]()}, terminal: terminal}, crossCheck())
 	if err != nil {
-		return Machine[ModelState]{}, err
+		return search.Machine[ModelState]{}, err
 	}
 	check := func(calls []Operation[I, O]) error {
 		_, err := Linearize(initial, calls, step)
 		return historyError(err, calls)
 	}
-	p := m.model
+	p := managed(m)
 	names := cfg.replacementNames()
-	m.native = func(t *testing.T, f *Failure) (NativeReplay, error) {
+	search.Bind(&m).Native = func(t *testing.T, f *Failure) (NativeReplay, error) {
 		h := new(History[I, O])
 		return nativeRunner(p, names, func(s *Scenario) { setup(s, h) }, func() error { return check(h.Operations()) })(t, f)
 	}
@@ -145,7 +146,7 @@ func (p *linearPrefix[S, I, O]) check(common int, initial S, step func(S, I) (S,
 
 // linearTerminal checks completed histories and reruns a failed prefix check
 // from the start to report full call positions.
-func linearTerminal[S comparable, I any, O comparable](plan Machine[ModelState], initial S, step func(S, I) (S, O), reference bool) func(ModelState) error {
+func linearTerminal[S comparable, I any, O comparable](plan search.Machine[ModelState], initial S, step func(S, I) (S, O), reference bool) func(ModelState) error {
 	pool := sync.Pool{New: func() any { return new(linearPrefix[S, I, O]) }}
 	return func(state ModelState) error {
 		if err := plan.Terminal(state); err != nil {
@@ -153,7 +154,7 @@ func linearTerminal[S comparable, I any, O comparable](plan Machine[ModelState],
 		}
 		p := pool.Get().(*linearPrefix[S, I, O])
 		defer pool.Put(p)
-		common := p.decode(plan.model, state)
+		common := p.decode(managed(plan), state)
 		var err error
 		if reference {
 			_, err = Linearize(initial, p.calls, step)
@@ -174,5 +175,5 @@ func historyError[I any, O comparable](err error, calls []Operation[I, O]) error
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("%w: %s", err, formatValue("%+v", calls))
+	return fmt.Errorf("%w: %s", err, search.FormatValue("%+v", calls))
 }

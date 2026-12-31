@@ -2,6 +2,8 @@ package schedtest
 
 import (
 	"go/types"
+
+	"github.com/loov/schedtest/internal/search"
 )
 
 // Contexts live in the copied heap. Parents precede children in
@@ -151,7 +153,7 @@ func (v *executor) newContext(parent, kind, due, timeoutCause int64) int64 {
 	// Contracts cannot register a cancellation source, including one
 	// whose deadline has already passed and would skip the list.
 	if v.mode == inContract {
-		panic(misuse(v.mode.String() + " changed shared state"))
+		panic(search.Misuse(v.mode.String() + " changed shared state"))
 	}
 	a := v.backingStore(ctxWords, contextStorage, nil)
 	v.Store(a+ctxParent, parent)

@@ -42,7 +42,7 @@ func (r Regression) WriteBody(w io.Writer) error {
 	}
 	// We have a package name but no destination path. Refuse ambiguous
 	// targets before emitting a test that could import its own package.
-	if r.Package == "schedtest" || r.Package == "linear" && r.Import == "github.com/loov/schedtest/linear" {
+	if r.Package == "schedtest" || r.Import == "github.com/loov/schedtest/"+r.Package {
 		return fmt.Errorf("cannot rule out a self-import in package %s, use an external test package", r.Package)
 	}
 	suffix, ok := strings.CutPrefix(r.Test, "Test")

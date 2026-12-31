@@ -2,10 +2,14 @@
 
 package schedtest
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/loov/schedtest/internal/search"
+)
 
 // BindWaitGroupHistory reports waits on counters still above zero.
-func BindWaitGroupHistory[S comparable](m *Machine[S], wait func(*S, int) (string, int32)) {
+func BindWaitGroupHistory[S comparable](m *search.Machine[S], wait func(*S, int) (string, int32)) {
 	initial, actors, resume := m.Initial, m.Actors, m.Resume
 	m.History = func(events []Event) []WaitEdge {
 		s := initial
@@ -34,7 +38,7 @@ type ChannelStep struct {
 
 // BindChannelHistory tracks writers during failure replay. The writer
 // list belongs to that replay so concurrent searches stay independent.
-func BindChannelHistory[S comparable](m *Machine[S], step func(*S, Choice) ChannelStep) {
+func BindChannelHistory[S comparable](m *search.Machine[S], step func(*S, Choice) ChannelStep) {
 	initial, actors, offer, resume := m.Initial, m.Actors, m.Offer, m.Resume
 	m.History = func(events []Event) []WaitEdge {
 		s := initial

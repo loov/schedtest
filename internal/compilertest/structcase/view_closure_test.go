@@ -99,7 +99,7 @@ func TestViewCallbacks(t *testing.T) {
 
 // Compare both directions of the state mapping. A lost merge and an
 // extra merge could otherwise cancel in the total state count.
-func compareViews(t *testing.T, fixed, managed st.Machine[st.ModelState]) {
+func compareViews(t *testing.T, fixed, managed st.Compiled) {
 	t.Helper()
 	if fixed.Actors != 2 || managed.Actors != 2 {
 		t.Fatal(fixed.Actors, managed.Actors)
@@ -153,7 +153,7 @@ func compareViews(t *testing.T, fixed, managed st.Machine[st.ModelState]) {
 	}
 }
 
-func replayViews(t *testing.T, m st.Machine[st.ModelState]) {
+func replayViews(t *testing.T, m st.Compiled) {
 	t.Helper()
 	step := func(s st.ModelState, id, variant int) st.ModelState {
 		t.Helper()

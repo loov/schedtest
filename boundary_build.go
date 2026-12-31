@@ -15,6 +15,7 @@ import (
 	"github.com/loov/schedtest/internal/contract"
 	"github.com/loov/schedtest/internal/gosource"
 
+	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -36,7 +37,7 @@ func (a *analysis) sameGlobalError(left, right *ssa.Global) (bool, bool) {
 		if !v.fresh || v.typ != stringError {
 			return nil, false
 		}
-		if host := hostSentinels[v.root.Pkg.Pkg.Path()+"."+v.root.Name()]; host != nil {
+		if host := search.HostSentinels[v.root.Pkg.Pkg.Path()+"."+v.root.Name()]; host != nil {
 			return host, true
 		}
 		return v.root, true
@@ -147,7 +148,7 @@ const boundaryTag = "schedtest_ssa"
 // Keep the most recent successful build independent of the first
 // test's TempDir so its cleanup cannot race another test.
 func buildChild(b gosource.Build, dir string, sources sourceVariants) ([]byte, error) {
-	meta, err := b.List(startDir)
+	meta, err := b.List(search.StartDir)
 	if err != nil {
 		return nil, err
 	}

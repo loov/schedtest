@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/loov/schedtest/internal/gosource"
+	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -122,7 +123,7 @@ func staleScenario(source string) error {
 func (cache *graphCache) analyze(site scenarioOffset, cfg ModelConfig) (*managedGraph, error) {
 	source := site.file
 	if !filepath.IsAbs(source) {
-		meta, err := gosource.Resolve(startDir, trimmedPackage(source))
+		meta, err := gosource.Resolve(search.StartDir, trimmedPackage(source))
 		if err != nil {
 			return nil, fmt.Errorf("model: locating %s: %w", source, err)
 		}

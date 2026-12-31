@@ -405,7 +405,7 @@ func TestReplayPanicType(t *testing.T) {
 		"panic_test.go": `package payload
 import("os";"testing"; "github.com/loov/schedtest"; a "example.test/payload/a"; b "example.test/payload/b")
 func TestBoom(t *testing.T) {
- schedtest.Test(t, func(s *schedtest.Scenario) {
+ native.Check(t, func(s *schedtest.Scenario) {
   s.Go("boom", func(*schedtest.Actor) {
    switch os.Getenv("PAYLOAD") {
    case "a": panic([]a.Code{1})

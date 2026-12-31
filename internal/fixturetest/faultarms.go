@@ -7,16 +7,18 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/loov/schedtest/machine"
+
 	st "github.com/loov/schedtest"
 )
 
 // CheckFault follows both arms of a binary choice and replays the
 // failing schedule. If held is supplied, both exits must release the lock.
-func CheckFault[S comparable](t *testing.T, setup Setup, snapshot func() st.Machine[S], bad int, held func(S) bool) {
+func CheckFault[S comparable](t *testing.T, setup Setup, snapshot func() machine.Machine[S], bad int, held func(S) bool) {
 	t.Helper()
 	m := Machine[S]{
 		Snapshot: snapshot,
-		Managed: func(cfg st.ModelConfig) (st.Machine[st.ModelState], error) {
+		Managed: func(cfg st.ModelConfig) (st.Compiled, error) {
 			return st.ManagedFixture(cfg, setup)
 		},
 	}
@@ -31,7 +33,7 @@ type Fault[S comparable] struct {
 	Held func(S) bool
 }
 
-func faultArms[S comparable](t *testing.T, m st.Machine[S], bad int, held func(S) bool) *st.Failure {
+func faultArms[S comparable](t *testing.T, m machine.Machine[S], bad int, held func(S) bool) *st.Failure {
 	t.Helper()
 	var failure *st.Failure
 	for arm := range 2 {

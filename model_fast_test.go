@@ -49,12 +49,12 @@ func TestBlockAfterFieldLoad(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if m.model.compiledBlocks == nil {
+		if managed(m).compiledBlocks == nil {
 			t.Fatal("missing compiled graph")
 		}
 		// The package compiler binds the callees before the first step.
 		long := false
-		for _, f := range m.model.funcs {
+		for _, f := range managed(m).funcs {
 			long = long || len(f.code) > frameSpan
 			if len(f.bodies) != len(f.code) {
 				t.Fatal("unbound instructions", f.fn)
@@ -86,7 +86,7 @@ func TestInstructionBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	for left := 0; left <= 4; left++ {
-		s := m.model.view(m.Initial).fork(0)
+		s := managed(m).view(m.Initial).fork(0)
 		v := executor{image: s, t: &s.actors[0]}
 		f := v.t.top()
 		v.compiledPrefix = instructionLimit - left
@@ -113,7 +113,7 @@ func TestBranchBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := m.model.view(m.Initial).fork(0)
+	s := managed(m).view(m.Initial).fork(0)
 	v := executor{image: s, t: &s.actors[0]}
 	f := v.t.top()
 	var branch int

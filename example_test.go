@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/native"
 )
 
 // ExampleCheck explores both orders in which two callers can claim a job.
@@ -36,7 +37,7 @@ func ExampleCheck() {
 // Removing Signal leaves a receiver asleep when the send happens second.
 func TestMailbox(t *testing.T) {
 	delivered := 0
-	stats := schedtest.Search(t, func(r *schedtest.Scheduler) {
+	stats := native.Search(t, func(r *native.Scheduler) {
 		cond := sync.NewCond(new(sync.Mutex))
 		var sent, received, stopped bool
 
@@ -63,7 +64,7 @@ func TestMailbox(t *testing.T) {
 			}
 		})
 
-		r.State = func(s *schedtest.State) {
+		r.State = func(s *native.State) {
 			s.Add("sent", sent)
 			s.Add("received", received)
 		}

@@ -7,10 +7,12 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/loov/schedtest/machine"
+
 	st "github.com/loov/schedtest"
 )
 
-func checkMutation[S comparable](t *testing.T, m st.Machine[S], broken, model, deadlock bool) {
+func checkMutation[S comparable](t *testing.T, m machine.Machine[S], broken, model, deadlock bool) {
 	t.Helper()
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionEntry, Verify: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 		if opts.Compact && model {
@@ -36,7 +38,7 @@ func checkMutation[S comparable](t *testing.T, m st.Machine[S], broken, model, d
 	}
 }
 
-func probePublication[S comparable](fixed func(bool) (st.Machine[S], error), setup func(*st.Scenario, bool), deadlock bool) probeChecks {
+func probePublication[S comparable](fixed func(bool) (machine.Machine[S], error), setup func(*st.Scenario, bool), deadlock bool) probeChecks {
 	check := func(t *testing.T) {
 		for _, broken := range []bool{false, true} {
 			m, err := fixed(broken)

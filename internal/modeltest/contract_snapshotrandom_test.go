@@ -10,6 +10,7 @@ import (
 
 	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/modeltest/testdata/snapshotprogram"
+	"github.com/loov/schedtest/machine"
 )
 
 // snapshotWorld declares what the random programs share. N stands for the
@@ -335,7 +336,7 @@ func TestSnapshotRandom(t *testing.T) {
 	}
 }
 
-func checkSnapshotSearch(m schedtest.Machine[schedtest.ModelState], stats schedtest.Stats, err, want error, workers int) error {
+func checkSnapshotSearch(m schedtest.Compiled, stats schedtest.Stats, err, want error, workers int) error {
 	// Two workers can stop at different assertion sites. Require both
 	// schedules to reproduce their own failure on the same machine.
 	if workers > 1 && snapshotOutcome(err) == "assert" && snapshotOutcome(want) == "assert" {
@@ -398,7 +399,7 @@ func randomSnapshot(part, i int) (*snapshotProgram, bool, bool) {
 // by replaying the schedule on which each one wins.
 func TestSnapshotWorkers(t *testing.T) {
 	type state = schedtest.ModelState
-	m := schedtest.Machine[state]{
+	m := machine.Machine[state]{
 		Actors: 2,
 		Offer:  func(state, int) (string, int) { return "step", 1 },
 		Resume: func(s state, c schedtest.Choice) state { return state(c.Actor + 1) },

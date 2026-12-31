@@ -10,13 +10,14 @@ import (
 	"time"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/native"
 )
 
 // TestPendingCallback covers a timer that has fired but still needs the lock
 // when the operation it would cancel finishes.
 func TestPendingCallback(t *testing.T) {
 	var outcomes [3]bool
-	schedtest.Search(t, func(r *schedtest.Scheduler) {
+	native.Search(t, func(r *native.Scheduler) {
 		mu := r.NewMutex("job")
 		retired := false
 		timer := r.AfterFunc("timeout", time.Hour, func(a *schedtest.Actor) {
@@ -36,7 +37,7 @@ func TestPendingCallback(t *testing.T) {
 			}
 			retired = true
 		})
-		r.State = func(s *schedtest.State) { s.Bool(retired) }
+		r.State = func(s *native.State) { s.Bool(retired) }
 	}, schedtest.Options{})
 	if outcomes != [3]bool{true, true, true} {
 		t.Fatal(outcomes)
@@ -48,13 +49,13 @@ func TestPendingCallback(t *testing.T) {
 func TestSimultaneousCallbacks(t *testing.T) {
 	orders := map[string]bool{}
 	var order string
-	schedtest.Search(t, func(r *schedtest.Scheduler) {
+	native.Search(t, func(r *native.Scheduler) {
 		order = ""
 		for _, label := range []string{"a", "b"} {
 			r.AfterFunc(label, time.Second, func(*schedtest.Actor) { order += label })
 		}
 		r.AfterFunc("c", 2*time.Second, func(*schedtest.Actor) { order += "c" })
-		r.State = func(s *schedtest.State) { s.String(order) }
+		r.State = func(s *native.State) { s.String(order) }
 	}, schedtest.Options{Trace: func(_ []schedtest.Choice) { orders[order] = true }})
 	if !orders["abc"] || !orders["bac"] {
 		t.Fatal(orders)
@@ -73,7 +74,7 @@ func TestNativeClockLimit(t *testing.T) {
 		return
 	}
 
-	_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
+	_, err := native.Explore(t, func(s *schedtest.Scenario) {
 		last := time.Duration(1<<63 - 1 - time.Now().UnixNano())
 		s.AfterFunc("last tick", last, func(*schedtest.Actor) {
 			if time.Now().UnixNano() != 1<<63-1 {
@@ -86,7 +87,7 @@ func TestNativeClockLimit(t *testing.T) {
 	}
 
 	for _, delay := range []bool{false, true} {
-		_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
+		_, err := native.Explore(t, func(s *schedtest.Scenario) {
 			if delay {
 				s.Delay = func() time.Duration { return 1 << 62 }
 				s.Go("waiting", func(a *schedtest.Actor) {
@@ -105,7 +106,7 @@ func TestNativeClockLimit(t *testing.T) {
 // A truncated schedule releases both actors into deferred cleanup.
 func TestConcurrentTimerStop(t *testing.T) {
 	var wins atomic.Int32
-	_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
+	_, err := native.Explore(t, func(s *schedtest.Scenario) {
 		tm := s.AfterFunc("alarm", time.Hour, func(*schedtest.Actor) {})
 		s.Group("pair", 2, func(a *schedtest.Actor) {
 			defer func() {
@@ -122,7 +123,7 @@ func TestConcurrentTimerStop(t *testing.T) {
 }
 
 func TestTimerEntrySite(t *testing.T) {
-	_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
+	_, err := native.Explore(t, func(s *schedtest.Scenario) {
 		s.AfterFunc("alarm", time.Second, func(a *schedtest.Actor) { a.Fatal("failed timer") })
 	}, schedtest.Options{})
 	f, ok := errors.AsType[*schedtest.Failure](err)
@@ -132,11 +133,11 @@ func TestTimerEntrySite(t *testing.T) {
 }
 
 func TestNilRegistration(t *testing.T) {
-	for _, register := range []func(*schedtest.Scheduler){
-		func(r *schedtest.Scheduler) { r.Go(nil) },
-		func(r *schedtest.Scheduler) { r.AfterFunc("timer", time.Hour, nil).Stop() },
+	for _, register := range []func(*native.Scheduler){
+		func(r *native.Scheduler) { r.Go(nil) },
+		func(r *native.Scheduler) { r.AfterFunc("timer", time.Hour, nil).Stop() },
 	} {
-		_, err := schedtest.Explore(t, func(s *schedtest.Scenario) { register(s.Scheduler) }, schedtest.Options{})
+		_, err := native.Explore(t, func(s *schedtest.Scenario) { register(s.Scheduler) }, schedtest.Options{})
 		if err == nil || !strings.Contains(err.Error(), "nil actor") {
 			t.Error(err)
 		}

@@ -8,12 +8,13 @@ import (
 
 func TestReplayLocalPanicType(t *testing.T) {
 	const source = `package localpanic
+import "github.com/loov/schedtest/native"
 import ("os"; "testing"; st "github.com/loov/schedtest")
 type Global int
 func first() any { type Code int; type alias = Code; return []alias{1} }
 func second() any { type Code int; return []Code{1} }
 func TestBoom(t *testing.T) {
- st.Test(t, func(s *st.Scenario) {
+ native.Check(t, func(s *st.Scenario) {
   s.Go("panic",func(a *st.Actor){
    switch os.Getenv("PAYLOAD") {
    case "assert": a.Fatal("x")

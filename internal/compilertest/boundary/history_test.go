@@ -16,7 +16,7 @@ func TestCaseStorageHistory(t *testing.T) {
 			t.Fatal(err)
 		}
 		const path = "0,0,1,2,2"
-		replay := func(t *testing.T, machine st.Machine[st.ModelState], schedule string) *st.Failure {
+		replay := func(t *testing.T, machine st.Compiled, schedule string) *st.Failure {
 			t.Helper()
 			_, err := machine.Explore(st.Options{Schedule: schedule, Storage: func(st.StorageStats) {}})
 			f, ok := errors.AsType[*st.Failure](err)

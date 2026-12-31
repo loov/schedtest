@@ -12,6 +12,8 @@ import (
 	"runtime/debug"
 	"strings"
 	"testing"
+
+	"github.com/loov/schedtest/internal/search"
 )
 
 // brokenMethod is an error with one method that panics.
@@ -69,20 +71,20 @@ func (e delegate) As(target any) bool { return errors.As(e.inner, target) }
 // TestFindZero checks that find accepts a zero value that an As method
 // sets, and still skips an As method that sets nothing.
 func TestFindZero(t *testing.T) {
-	if v, ok := find[Deadlock](delegate{Deadlock(0)}); !ok || v != 0 {
+	if v, ok := search.Find[Deadlock](delegate{Deadlock(0)}); !ok || v != 0 {
 		t.Errorf("Deadlock(0): %v %v", v, ok)
 	}
-	if v, ok := find[ProgressError](delegate{ProgressError{}}); !ok || v != (ProgressError{}) {
+	if v, ok := search.Find[ProgressError](delegate{ProgressError{}}); !ok || v != (ProgressError{}) {
 		t.Errorf("ProgressError{}: %v %v", v, ok)
 	}
-	if v, ok := find[Violation](delegate{Violation("")}); !ok || v != "" {
+	if v, ok := search.Find[Violation](delegate{Violation("")}); !ok || v != "" {
 		t.Errorf("Violation(\"\"): %q %v", v, ok)
 	}
-	if has[Deadlock](eager{io.EOF}) || has[ProgressError](eager{io.EOF}) || has[Violation](eager{io.EOF}) {
+	if search.Has[Deadlock](eager{io.EOF}) || search.Has[ProgressError](eager{io.EOF}) || search.Has[Violation](eager{io.EOF}) {
 		t.Error("found a value that As did not set")
 	}
 	// The same failure matches itself.
-	m := Machine[int]{Actors: 2,
+	m := search.Machine[int]{Actors: 2,
 		Offer: func(s int, _ int) (string, int) {
 			if s == 0 {
 				return "x", 1
@@ -120,7 +122,7 @@ func TestSoundErrors(t *testing.T) {
 			t.Errorf("%v: got %v", tt.err, err)
 			continue
 		}
-		if got := failureSignature(f.Cause); got != tt.signature {
+		if got := search.FailureSignature(f.Cause); got != tt.signature {
 			t.Errorf("%v: signature %q", tt.err, got)
 		}
 	}
@@ -134,11 +136,11 @@ func TestSoundErrors(t *testing.T) {
 	}
 	// A saved failure names the type of the original error.
 	var none *fs.PathError
-	if got, want := failureSignature(sound(none)), "*fs.PathError <nil>"; got != want {
+	if got, want := search.FailureSignature(search.Sound(none)), "*fs.PathError <nil>"; got != want {
 		t.Errorf("signature %q, want %q", got, want)
 	}
 	// The outer error must not hide the nil below it.
-	if _, ok := sound(eager{none}).(*brokenError); !ok {
+	if _, ok := search.Sound(eager{none}).(*search.BrokenError); !ok {
 		t.Error("missed a nil pointer below an error that matches everything")
 	}
 }
@@ -156,10 +158,10 @@ func TestBrokenErrors(t *testing.T) {
 	} {
 		returns := func([2]int) error { return bad }
 		panics := func([2]int) error { panic(bad) }
-		explore := func(setup func(*Scheduler)) func(Options) (Stats, error) {
-			return func(o Options) (Stats, error) { return runScenario(t, setup, o) }
+		explore := func(setup func(*search.Scheduler)) func(Options) (Stats, error) {
+			return func(o Options) (Stats, error) { return search.RunScenario(t, setup, o) }
 		}
-		machine := func(edit func(*Machine[[2]int])) func(Options) (Stats, error) {
+		machine := func(edit func(*search.Machine[[2]int])) func(Options) (Stats, error) {
 			m := twoWriters()
 			// A site makes Explore minimize and replay the failure.
 			m.Site = func([2]int, int) string { return "site" }
@@ -172,30 +174,30 @@ func TestBrokenErrors(t *testing.T) {
 			explore func(Options) (Stats, error)
 			o       Options
 		}{
-			{"actor panic", true, explore(func(r *Scheduler) { r.Go(func(a *Actor) { a.Step("x"); panic(bad) }) }), Options{}},
-			{"native check", false, explore(func(r *Scheduler) {
+			{"actor panic", true, explore(func(r *search.Scheduler) { r.Go(func(a *Actor) { a.Step("x"); panic(bad) }) }), Options{}},
+			{"native check", false, explore(func(r *search.Scheduler) {
 				r.Go(func(a *Actor) { a.Step("x") })
 				r.Check = func() error { return bad }
 			}), Options{}},
-			{"blocked", false, explore(func(r *Scheduler) {
+			{"blocked", false, explore(func(r *search.Scheduler) {
 				r.Go(func(a *Actor) { a.Await("x", func() int { return 0 }) })
 				r.Blocked = func() error { return bad }
 			}), Options{}},
-			{"stop panic", true, explore(func(r *Scheduler) { r.Stop = func() { panic(bad) } }), Options{}},
-			{"resume panic", true, machine(func(m *Machine[[2]int]) {
+			{"stop panic", true, explore(func(r *search.Scheduler) { r.Stop = func() { panic(bad) } }), Options{}},
+			{"resume panic", true, machine(func(m *search.Machine[[2]int]) {
 				m.Resume = func([2]int, Choice) [2]int { panic(bad) }
 			}), Options{}},
-			{"check panic", true, machine(func(m *Machine[[2]int]) { m.Check = panics }), Options{}},
-			{"check", false, machine(func(m *Machine[[2]int]) { m.Check = returns }), Options{}},
-			{"terminal", false, machine(func(m *Machine[[2]int]) { m.Terminal = returns }), Options{}},
-			{"checkpoint", false, machine(func(m *Machine[[2]int]) { m.Check = returns }), Options{Checkpoint: &Checkpoint{ID: "x"}}},
-			{"workers", false, machine(func(m *Machine[[2]int]) { m.Check = returns }), Options{Workers: 2}},
-			{"storage", false, machine(func(m *Machine[[2]int]) {
+			{"check panic", true, machine(func(m *search.Machine[[2]int]) { m.Check = panics }), Options{}},
+			{"check", false, machine(func(m *search.Machine[[2]int]) { m.Check = returns }), Options{}},
+			{"terminal", false, machine(func(m *search.Machine[[2]int]) { m.Terminal = returns }), Options{}},
+			{"checkpoint", false, machine(func(m *search.Machine[[2]int]) { m.Check = returns }), Options{Checkpoint: &Checkpoint{ID: "x"}}},
+			{"workers", false, machine(func(m *search.Machine[[2]int]) { m.Check = returns }), Options{Workers: 2}},
+			{"storage", false, machine(func(m *search.Machine[[2]int]) {
 				m.Check = returns
 				m.StorageBytes = func() int64 { return 0 }
 			}), Options{MaxBytes: 1}},
-			{"verify", false, machine(func(m *Machine[[2]int]) { m.Check = returns }), Options{Verify: true}},
-			{"verify panic", true, machine(func(m *Machine[[2]int]) { m.Check = panics }), Options{Verify: true}},
+			{"verify", false, machine(func(m *search.Machine[[2]int]) { m.Check = returns }), Options{Verify: true}},
+			{"verify panic", true, machine(func(m *search.Machine[[2]int]) { m.Check = panics }), Options{Verify: true}},
 		} {
 			t.Run(name+"/"+tt.name, func(t *testing.T) {
 				_, err := tt.explore(tt.o)
@@ -209,8 +211,8 @@ func TestBrokenErrors(t *testing.T) {
 				if f.Matches(err) != tt.panics {
 					t.Errorf("matches %v, want %v", !tt.panics, tt.panics)
 				}
-				failureSignature(f.Cause)
-				tt.o.Schedule, tt.o.Checkpoint = Schedule(f.Reproducer()), nil
+				search.FailureSignature(f.Cause)
+				tt.o.Schedule, tt.o.Checkpoint = search.Schedule(f.Reproducer()), nil
 				if _, again := tt.explore(tt.o); f.Matches(again) != tt.panics {
 					t.Errorf("replay: %v", again)
 				}
@@ -249,7 +251,7 @@ func TestBrokenReplay(t *testing.T) {
 		t.Error(err)
 	}
 	// Actor 1 stops actor 0, so the last step alone ends at Terminal.
-	m = Machine[[2]int]{Actors: 2, Site: m.Site,
+	m = search.Machine[[2]int]{Actors: 2, Site: m.Site,
 		Offer: func(s [2]int, i int) (string, int) {
 			if s[1] == 0 && s[i] == 0 {
 				return "step", 1
@@ -277,12 +279,12 @@ func TestBrokenReplay(t *testing.T) {
 	if _, err := script.Resolve(model); !errors.Is(err, bad) {
 		t.Error(err)
 	}
-	if _, err := MinimizeInputs(1, func(int) []int { return nil }, func(int) error { return bad }); err == nil {
+	if _, err := search.MinimizeInputs(1, func(int) []int { return nil }, func(int) error { return bad }); err == nil {
 		t.Error("lost the error")
 	}
 	// A nil *Failure is not a failure.
 	none := func(int) error { return (*Failure)(nil) }
-	if x, _ := MinimizeInputs(1, func(int) []int { return []int{0} }, none); x != 1 {
+	if x, _ := search.MinimizeInputs(1, func(int) []int { return []int{0} }, none); x != 1 {
 		t.Error("minimized without a failure")
 	}
 	if (&Failure{Cause: Violation("x")}).Matches(none(1)) {
@@ -300,8 +302,8 @@ func TestBrokenReplay(t *testing.T) {
 func TestBrokenSibling(t *testing.T) {
 	for _, name := range []string{"Unwrap", "Is", "As"} {
 		bad := errors.Join(brokenMethod{name}.wrapped(), Violation("x"))
-		e := sound(bad)
-		if !has[Violation](bad) || !wraps(e, Violation("x")) || !errors.Is(e, Violation("x")) || !errors.As(e, new(Violation)) {
+		e := search.Sound(bad)
+		if !search.Has[Violation](bad) || !search.Wraps(e, Violation("x")) || !errors.Is(e, Violation("x")) || !errors.As(e, new(Violation)) {
 			t.Error(name, e)
 		}
 	}
@@ -319,15 +321,15 @@ func (c cyclicSlices) Unwrap() []error { return []error{c, c} }
 func TestCyclicSibling(t *testing.T) {
 	for _, first := range []error{cyclic{}, cyclicList{}, cyclicSlice{1}, cyclicSlices{1}, errors.Join(cyclic{}, cyclicList{})} {
 		bad := errors.Join(first, errors.Join(Violation("x")))
-		e := sound(bad)
+		e := search.Sound(bad)
 		f := &Failure{Cause: e}
-		if !has[Violation](bad) || !wraps(e, Violation("x")) || !errors.Is(e, Violation("x")) || !errors.As(e, new(Violation)) || !f.Matches(f) {
+		if !search.Has[Violation](bad) || !search.Wraps(e, Violation("x")) || !errors.Is(e, Violation("x")) || !errors.As(e, new(Violation)) || !f.Matches(f) {
 			t.Errorf("lost violation after %T", first)
 		}
 	}
 	shared := errors.New("shared")
 	both := errors.Join(shared, shared)
-	if sound(both) != both {
+	if search.Sound(both) != both {
 		t.Fatal("shared sibling mistaken for cycle")
 	}
 }
@@ -354,7 +356,7 @@ func TestCyclicJoin(t *testing.T) {
 		row[0] = row
 		for _, input := range []any{m, row, &m} {
 			_, err := Linearize(0, []Operation[any, int]{{1, 2, input, 1}}, func(int, any) (int, int) { return 0, 0 })
-			if !has[Violation](err) || !strings.Contains(err.Error(), "containing a cycle") {
+			if !search.Has[Violation](err) || !strings.Contains(err.Error(), "containing a cycle") {
 				t.Fatalf("expected a violation with cycle information, got %v", err)
 			}
 		}
@@ -396,8 +398,8 @@ func TestCyclicListSibling(t *testing.T) {
 	last := errorList{Violation("x")}
 	for _, first := range []error{cycle, cyclicSlice{1}, cyclicSlices{1}, cyclicFloat(math.NaN())} {
 		for _, bad := range []error{errors.Join(first, last), errorList{first, last}} {
-			e := sound(bad)
-			if !has[Violation](bad) || !wraps(e, Violation("x")) || !errors.Is(e, Violation("x")) || !errors.As(e, new(Violation)) {
+			e := search.Sound(bad)
+			if !search.Has[Violation](bad) || !search.Wraps(e, Violation("x")) || !errors.Is(e, Violation("x")) || !errors.As(e, new(Violation)) {
 				t.Errorf("lost violation after %T in %T", first, bad)
 			}
 		}
@@ -418,8 +420,8 @@ func TestWideErrorSiblings(t *testing.T) {
 			list = append(list, io.EOF)
 		}
 		list = append(list, fmt.Errorf("last: %w", Violation("x")))
-		e := sound(errors.Join(list...))
-		if !errors.Is(e, Violation("x")) || !has[Violation](e) {
+		e := search.Sound(errors.Join(list...))
+		if !errors.Is(e, Violation("x")) || !search.Has[Violation](e) {
 			t.Errorf("lost last sibling after %T", first)
 		}
 	}
@@ -432,11 +434,11 @@ func (m mapErrors) Unwrap() []error { return []error{cyclicMap(m)} }
 
 func TestMapErrorMethods(t *testing.T) {
 	m := mapErrors{0: Violation("x")}
-	if !has[Violation](m) || !errors.Is(sound(m), Violation("x")) {
+	if !search.Has[Violation](m) || !errors.Is(search.Sound(m), Violation("x")) {
 		t.Fatal("lost the error returned by the second map type")
 	}
 	m[0] = m
-	if _, broken := sound(m).(*brokenError); !broken || has[Violation](m) {
+	if _, broken := search.Sound(m).(*search.BrokenError); !broken || search.Has[Violation](m) {
 		t.Fatal("missed a cycle through both map types")
 	}
 }
@@ -467,10 +469,10 @@ func (e boxedSign) Unwrap() []error {
 func TestSignedErrorCycle(t *testing.T) {
 	leaf := Violation("leaf")
 	for _, err := range []error{signedWrap(0), boxedSign{[1]any{complex128(0)}}} {
-		if !errors.Is(err, leaf) || !errors.Is(sound(err), leaf) || !wraps(err, leaf) || !has[Violation](err) {
+		if !errors.Is(err, leaf) || !errors.Is(search.Sound(err), leaf) || !search.Wraps(err, leaf) || !search.Has[Violation](err) {
 			t.Errorf("%T lost its leaf", err)
 		}
-		if !errors.Is(sound(errors.Join(cyclic{}, err)), leaf) {
+		if !errors.Is(search.Sound(errors.Join(cyclic{}, err)), leaf) {
 			t.Errorf("%T lost its leaf after a cycle", err)
 		}
 	}
@@ -491,7 +493,7 @@ func (invent[T]) As(target any) bool {
 }
 
 func TestPrivateSearchErrors(t *testing.T) {
-	for _, err := range []error{invent[planError]{}, invent[asymmetry]{}} {
+	for _, err := range []error{invent[search.PlanError]{}, invent[search.Asymmetry]{}} {
 		for _, cause := range []error{err, fmt.Errorf("wrapped: %w", err), errors.Join(err, io.EOF)} {
 			for _, symmetry := range []bool{false, true} {
 				m := chainMachine()
@@ -514,8 +516,8 @@ func TestPrivateSearchErrors(t *testing.T) {
 			}
 		}
 	}
-	plan := new(planError)
-	if !planIssue(fmt.Errorf("plan: %w", plan)) || !has[*asymmetry](errors.Join(io.EOF, new(asymmetry))) {
+	plan := new(search.PlanError)
+	if !search.PlanIssue(fmt.Errorf("plan: %w", plan)) || !search.Has[*search.Asymmetry](errors.Join(io.EOF, new(search.Asymmetry))) {
 		t.Error("missed a wrapped internal error")
 	}
 }

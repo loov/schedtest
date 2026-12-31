@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/native"
 )
 
 func TestModelFormatWidth(t *testing.T) {
@@ -47,6 +48,6 @@ func TestFormatWrapPosition(t *testing.T) {
 			check("%*%", 2)
 		})
 	}
-	schedtest.Test(t, setup, schedtest.Options{})
+	native.Check(t, setup, schedtest.Options{})
 	schedtest.Check(t, setup, schedtest.Options{})
 }

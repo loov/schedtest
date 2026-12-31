@@ -13,6 +13,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 
 	"github.com/loov/schedtest/internal/runtime/memory"
+	"github.com/loov/schedtest/internal/search"
 	"github.com/loov/schedtest/internal/symcheck"
 )
 
@@ -20,17 +21,6 @@ import (
 // tries for each step, enough for all orders of three lanes and for every pair
 // of four.
 const laneCheckOrders = 6
-
-// asymmetry stops a walk that could miss a failure, because renaming the
-// workers changes what the program does or the search skipped too much.
-// Explore then searches without merging. An error would reject programs that
-// never look at the difference.
-type asymmetry struct {
-	what string
-	cut  bool // a limit ended the test, which found nothing
-}
-
-func (e *asymmetry) Error() string { return e.what }
 
 // unnamed is what the checker reports if it cannot rename the lanes of a state,
 // so that a state that it cannot test never counts as a good one.
@@ -77,7 +67,7 @@ type laneChecker struct {
 	next   image
 	steps  [2]image
 	work   workspace
-	err    *asymmetry
+	err    *search.Asymmetry
 }
 
 // newLaneChecker returns nil if no lanes trade places or the test is off.
@@ -340,7 +330,7 @@ func (k *laneChecker) checkKey(s *image, key []int64, known bool) {
 		k.fail(unnamed)
 		return
 	}
-	sum := maphash.Bytes(seed, n.snapshotKey(n.lastLayout))
+	sum := maphash.Bytes(search.Seed, n.snapshotKey(n.lastLayout))
 	if !seen {
 		k.sorted[id] = sum
 	} else if was != sum {
@@ -357,8 +347,8 @@ func (k *laneChecker) mirror(s, next *image, c Choice) {
 	l := k.l
 	for range min(k.count, laneCheckOrders) {
 		// All orders for all steps of one state can take long.
-		if past(k.deadline) {
-			k.err = &asymmetry{outOfTime, true}
+		if search.Past(k.deadline) {
+			k.err = &search.Asymmetry{search.OutOfTime, true}
 			return
 		}
 		to := k.order(k.turn)
@@ -383,14 +373,14 @@ func (k *laneChecker) mirror(s, next *image, c Choice) {
 			}
 		}
 		if k.match(s, m, next, c, d, n, to); k.err != nil {
-			if k.err.cut {
+			if k.err.Cut {
 				return
 			}
 			i := 0
 			for to[i] == i {
 				i++
 			}
-			k.err.what = fmt.Sprintf("the last step %s after actor %d takes the place of actor %d", k.err.what, l.first+i, l.first+to[i])
+			k.err.What = fmt.Sprintf("the last step %s after actor %d takes the place of actor %d", k.err.What, l.first+i, l.first+to[i])
 			return
 		}
 	}
@@ -402,7 +392,7 @@ func (k *laneChecker) mirror(s, next *image, c Choice) {
 func (k *laneChecker) match(s, m, next *image, c, d Choice, n int, to []int) {
 	// A single choice can be wider than a bounded search will ever
 	// explore. Fall back to the full search if we cannot test the set.
-	if n > sampleFloor {
+	if n > search.SampleFloor {
 		k.fail("has too many variants to test for symmetry")
 		return
 	}
@@ -413,8 +403,8 @@ func (k *laneChecker) match(s, m, next *image, c, d Choice, n int, to []int) {
 	named := true
 	var failure string
 	for v := range n {
-		if past(k.deadline) {
-			k.err = &asymmetry{outOfTime, true}
+		if search.Past(k.deadline) {
+			k.err = &search.Asymmetry{search.OutOfTime, true}
 			return
 		}
 		if d.Variant = v; !k.step(got, m, d) {
@@ -470,7 +460,7 @@ func (k *laneChecker) step(n, s *image, c Choice) bool {
 	return !n.limited
 }
 
-func (k *laneChecker) fail(what string) { k.err = &asymmetry{what: what} }
+func (k *laneChecker) fail(what string) { k.err = &search.Asymmetry{What: what} }
 
 // sameImage compares two sealed images of one program. TestSameImage lists the
 // fields that it leaves out.

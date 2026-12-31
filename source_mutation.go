@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/loov/schedtest/internal/gosource"
+	"github.com/loov/schedtest/internal/search"
 )
 
 // SourceMutation changes one unambiguous occurrence in an existing Go file.
@@ -55,18 +56,18 @@ type MutationResult struct {
 // script expectation counts as detection. Compile errors, invalid search
 // options, exceeded step limits, model limitations and script mistakes
 // such as an unknown predicate are returned as errors.
-func (m SourceMutation) Run(search func(ModelConfig) (Stats, error)) (MutationResult, error) {
+func (m SourceMutation) Run(run func(ModelConfig) (Stats, error)) (MutationResult, error) {
 	cfg, err := m.Config()
 	if err != nil {
 		return MutationResult{}, err
 	}
-	stats, err := search(cfg)
+	stats, err := run(cfg)
 	r := MutationResult{Stats: stats}
 	if err == nil {
 		return r, nil
 	}
 	// A script's unmet expectation is a detection too.
-	if f, ok := searchFailure(err); ok && (modelFailure(f.Cause) || f.script != nil && f.script.missed) {
+	if f, ok := search.SearchFailure(err); ok && (search.ModelFailure(f.Cause) || f.Script != nil && f.Script.Missed) {
 		r.Failure = f
 		return r, nil
 	}

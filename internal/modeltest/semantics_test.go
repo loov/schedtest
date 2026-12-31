@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/native"
 )
 
 // outcomes collects the out/ step labels of every complete interpreted path
@@ -16,7 +17,7 @@ import (
 // Native runs switch goroutines only at steps, so they can reach fewer
 // outcomes. A native goroutine must not step while it holds a sync lock,
 // because synctest cannot tell when the others are blocked on it.
-func outcomes(t *testing.T, setup func(*schedtest.Scenario), native bool) map[string]bool {
+func outcomes(t *testing.T, setup func(*schedtest.Scenario), runNative bool) map[string]bool {
 	t.Helper()
 	m, err := schedtest.Compile(setup)
 	if err != nil {
@@ -33,8 +34,8 @@ func outcomes(t *testing.T, setup func(*schedtest.Scenario), native bool) map[st
 		seen[trace] = true
 	}}
 	seen = map[string]bool{}
-	if native {
-		if _, err := schedtest.Explore(t, setup, opts); err != nil {
+	if runNative {
+		if _, err := native.Explore(t, setup, opts); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/native"
 )
 
 // compare matches visible steps across runners. The model also schedules
@@ -32,7 +33,7 @@ func compare(t *testing.T, setup func(*schedtest.Scenario), want string, deadlin
 		traces[trace] = true
 	}}
 	traces = map[string]bool{}
-	_, nativeErr := schedtest.Explore(t, func(s *schedtest.Scenario) {
+	_, nativeErr := native.Explore(t, func(s *schedtest.Scenario) {
 		setup(s)
 		if deadline > 0 {
 			start := time.Now()
@@ -201,6 +202,7 @@ func FuzzIntegerSchedules(f *testing.F) {
 }
 
 const probe = `package probe
+import "github.com/loov/schedtest/native"
 import ("testing";"maps";"strconv";"sync";"time";"github.com/loov/schedtest")
 type T = %s
 func calc(x T)(y T){
@@ -266,7 +268,7 @@ func checkProbe(t *testing.T){
   for _,c:=range path{if c.Label=="read"||c.Label=="write"||c.Label=="sample" {key+=string(rune('a'+c.Actor*2+c.Variant))}else if len(c.Label)==8{key+=c.Label}}
   traces[key]=true
  }}
- if st,err:=schedtest.Explore(t,setup,opts);err!=nil||!st.Complete||len(traces)==0||traces[""]{t.Fatal("native",st,err,traces)}
+ if st,err:=native.Explore(t,setup,opts);err!=nil||!st.Complete||len(traces)==0||traces[""]{t.Fatal("native",st,err,traces)}
  want:=traces;traces=map[string]bool{}
  if st,err:=m.Explore(opts);err!=nil||!st.Complete||len(traces)==0||traces[""]{t.Fatal("model",st,err,traces)}
  if !maps.Equal(want,traces){t.Fatalf("native %%d, model %%d",len(want),len(traces))}
@@ -291,7 +293,7 @@ func TestPlainActors(t *testing.T) {
 			}
 		})
 	}
-	native := schedtest.Test(t, setup, schedtest.Options{})
+	native := native.Check(t, setup, schedtest.Options{})
 	if native.Runs != 6 {
 		t.Fatal(native)
 	}
@@ -308,7 +310,7 @@ func TestUnnamed(t *testing.T) {
 		s.Go("", func(*schedtest.Actor) {})
 		s.Go("", func(a *schedtest.Actor) { a.Step("write") })
 	}
-	if got := schedtest.Test(t, setup, schedtest.Options{}); got.Runs != 3 {
+	if got := native.Check(t, setup, schedtest.Options{}); got.Runs != 3 {
 		t.Fatal(got)
 	}
 	m, err := schedtest.Compile(setup)

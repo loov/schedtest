@@ -3,6 +3,8 @@ package setupcallback
 import (
 	"testing"
 
+	"github.com/loov/schedtest/machine"
+
 	st "github.com/loov/schedtest"
 )
 
@@ -26,7 +28,7 @@ func TestCaseCallbacks(t *testing.T) {
 	})
 }
 
-func checkWidths[S comparable](t *testing.T, m st.Machine[S], widths ...int) {
+func checkWidths[S comparable](t *testing.T, m machine.Machine[S], widths ...int) {
 	t.Helper()
 	for actor, width := range widths {
 		label, n := m.Offer(m.Initial, actor)

@@ -38,7 +38,7 @@ func checkReach(t *testing.T, imports string, rows []reachRow) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	for i, row := range rows {
-		_, err := rewriteNative("package box\n" + fmt.Sprintf(header, "; \"testing\"; st \"github.com/loov/schedtest\"") + "func hit() {}\n" + row.decl + `
+		_, err := rewriteNative("package box\n" + fmt.Sprintf(header, "; \"testing\"; st \"github.com/loov/schedtest/native\"") + "func hit() {}\n" + row.decl + `
 //schedtest:native
 func TestX(t *testing.T) {
 	st.Search(t, func(r *st.Scheduler) {
@@ -172,7 +172,7 @@ func Names(xs []Namer) {}
 func Ints(xs []int) {}
 `,
 			"box_test.go": `package box
-import ("testing";"example.test/overlay/other";st "github.com/loov/schedtest")
+import ("testing";"example.test/overlay/other";st "github.com/loov/schedtest/native")
 //schedtest:native
 func TestX(t *testing.T) {
 	st.Search(t, func(r *st.Scheduler) {

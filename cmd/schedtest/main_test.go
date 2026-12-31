@@ -72,8 +72,8 @@ func TestWorkflow(t *testing.T) {
  s.Invariant(func()bool{return !(done && x==1)})
  }
  func TestLost(t *testing.T){schedtest.Run(t, func(t *testing.T){schedtest.Check(t, Lost, schedtest.Options{})})}
- func TestPanics(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){panic("broken")})},schedtest.Options{})}
- func TestOther(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("ok",func(a *schedtest.Actor){})},schedtest.Options{})}
+ func TestPanics(t *testing.T){native.Check(t,func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){panic("broken")})},schedtest.Options{})}
+ func TestOther(t *testing.T){native.Check(t,func(s *schedtest.Scenario){s.Go("ok",func(a *schedtest.Actor){})},schedtest.Options{})}
  func TestShort(t *testing.T){if testing.Short(){t.Fatal("short")}}`,
 	})
 	// TestLost and TestPanics both fail. The saved record must not depend
@@ -267,8 +267,9 @@ func TestGoTestFlags(t *testing.T) {
 func TestProfile(t *testing.T) {
 	module(t, "profile", map[string]string{
 		"p_test.go": `package p
+import "github.com/loov/schedtest/native"
 import ("testing";"github.com/loov/schedtest")
-func TestPass(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("ok",func(a *schedtest.Actor){})},schedtest.Options{})}`,
+func TestPass(t *testing.T){native.Check(t,func(s *schedtest.Scenario){s.Go("ok",func(a *schedtest.Actor){})},schedtest.Options{})}`,
 	})
 	if err := run([]string{"profile", "-cpu", "p.cpu", "."}); err != nil {
 		t.Fatal(err)
@@ -296,13 +297,14 @@ func TestPass(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("o
 // once and exposes the expected gates.
 func TestNativeOverlay(t *testing.T) {
 	const source = `package box
+import "github.com/loov/schedtest/native"
 import ("testing"; st "github.com/loov/schedtest")
 //schedtest:native
 func TestBox(t *testing.T) {
 	var seen, gates int
-	st.Search(t, func(r *st.Scheduler) {
+	native.Search(t, func(r *native.Scheduler) {
 		var b Box
-		r.State = func(s *st.State){s.Int(b.n)}
+		r.State = func(s *native.State){s.Int(b.n)}
 		r.Before = func(c st.Choice){if c.Label=="Box.Add"{gates++}}
 		r.Go(func(a *st.Actor){
 			v:=a.Choose("pick",2)
@@ -513,7 +515,7 @@ func TestRecordDirectory(t *testing.T) {
 		"moved_test.go": `package moved
 import("testing";"github.com/loov/schedtest")
 func setup(s *schedtest.Scenario){s.Go("a",func(*schedtest.Actor){panic("bad")})}
-func TestA(t *testing.T){t.Chdir("other");schedtest.Test(t,setup,schedtest.Options{})}
+func TestA(t *testing.T){t.Chdir("other");native.Check(t,setup,schedtest.Options{})}
 func TestB(t *testing.T){schedtest.Run(t, func(t *testing.T){t.Chdir(t.TempDir());schedtest.Check(t,setup,schedtest.Options{})})}`,
 		"other/other.go": "package other\n",
 	})
@@ -729,6 +731,7 @@ func TestOwnFlags(t *testing.T) {
 	module(t, "own", map[string]string{
 		"own.go": "package own\n",
 		"sub/sub_test.go": `package sub
+import "github.com/loov/schedtest/native"
 import ("flag";"os";"strings";"testing";"github.com/loov/schedtest")
 var mine = flag.String("myflag","","")
 var bad = flag.Bool("bad",false,"")
@@ -741,7 +744,7 @@ func TestMine(t *testing.T){
   if runs!=1 {panic("searched")}
   if err:=os.WriteFile("replayed",nil,0600);err!=nil{panic(err)}
  }()
- schedtest.Test(t,func(s *schedtest.Scenario){
+ native.Check(t,func(s *schedtest.Scenario){
   runs++
   s.Go("one",func(a *schedtest.Actor){a.Step("x");a.Fatal("bad")})
  },schedtest.Options{})
@@ -838,13 +841,14 @@ func TestInner(t *testing.T){schedtest.Run(t, func(t *testing.T){schedtest.Check
 func TestNativeAndCompiled(t *testing.T) {
 	module(t, "mixed", map[string]string{
 		"mixed_test.go": `package mixed
+import "github.com/loov/schedtest/native"
 import ("sync";"testing";"github.com/loov/schedtest")
 //schedtest:native
 type box struct{mu sync.Mutex; n int}
 func (b *box) put(){b.mu.Lock();b.n++;b.mu.Unlock()}
 func TestNative(t *testing.T){
  gates:=0
- schedtest.Search(t,func(r *schedtest.Scheduler){
+ native.Search(t,func(r *native.Scheduler){
   var b box
   r.Before=func(c schedtest.Choice){if c.Label=="box.put"{gates++}}
   r.Go(func(a *schedtest.Actor){b.put()})

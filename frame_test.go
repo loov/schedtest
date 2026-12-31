@@ -7,19 +7,20 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/native"
 )
 
 // local keeps the actor's choice across a suspension.
 type local struct{ value int }
 
 // EncodeState includes the pending choice in the state key.
-func (f *local) EncodeState(s *schedtest.State) { s.Int(f.value) }
+func (f *local) EncodeState(s *native.State) { s.Int(f.value) }
 
 // TestLocalSurvivesPruning checks that different saved choices reach the same
 // gate without merging.
 func TestLocalSurvivesPruning(t *testing.T) {
 	var got []int
-	schedtest.Search(t, func(r *schedtest.Scheduler) {
+	native.Search(t, func(r *native.Scheduler) {
 		r.Go(func(a *schedtest.Actor) {
 			var f local
 			a.Track(&f)
@@ -28,7 +29,7 @@ func TestLocalSurvivesPruning(t *testing.T) {
 				got = append(got, f.value)
 			}
 		})
-		r.State = func(*schedtest.State) {}
+		r.State = func(*native.State) {}
 	}, schedtest.Options{})
 	if fmt.Sprint(got) != "[0 1]" {
 		t.Fatal(got)
@@ -39,7 +40,7 @@ func TestLocalSurvivesPruning(t *testing.T) {
 // wait.
 func TestTrackedNativeWait(t *testing.T) {
 	var releasedValues []int
-	schedtest.Search(t, func(r *schedtest.Scheduler) {
+	native.Search(t, func(r *native.Scheduler) {
 		ready, done := make(chan struct{}), make(chan struct{})
 		released := false
 		r.Go(func(a *schedtest.Actor) {
@@ -62,7 +63,7 @@ func TestTrackedNativeWait(t *testing.T) {
 				close(done)
 			}
 		})
-		r.State = func(s *schedtest.State) { s.Bool(released) }
+		r.State = func(s *native.State) { s.Bool(released) }
 		r.Stop = func() {
 			if !released {
 				close(done)
@@ -77,10 +78,10 @@ func TestTrackedNativeWait(t *testing.T) {
 // TestFragment checks that an encoded fragment stays cached until
 // invalidation.
 func TestFragment(t *testing.T) {
-	var f schedtest.Fragment
-	var h schedtest.State
+	var f native.Fragment
+	var h native.State
 	calls := 0
-	encode := func(s *schedtest.State) { calls++; s.Int(calls) }
+	encode := func(s *native.State) { calls++; s.Int(calls) }
 	f.Append(&h, encode)
 	f.Append(&h, encode)
 	f.Invalidate()
@@ -94,7 +95,7 @@ func TestFragment(t *testing.T) {
 // native method waits.
 func TestNativeArguments(t *testing.T) {
 	var seen [2]bool
-	schedtest.Search(t, func(r *schedtest.Scheduler) {
+	native.Search(t, func(r *native.Scheduler) {
 		ready, wake := make(chan struct{}), make(chan struct{})
 		released := false
 		r.Go(func(a *schedtest.Actor) {
@@ -102,7 +103,7 @@ func TestNativeArguments(t *testing.T) {
 			if id < 0 {
 				return
 			}
-			defer a.Enter("Next", func(s *schedtest.State) { s.Int(id) })()
+			defer a.Enter("Next", func(s *native.State) { s.Int(id) })()
 			close(ready)
 			<-wake
 			if released {
@@ -116,7 +117,7 @@ func TestNativeArguments(t *testing.T) {
 				close(wake)
 			}
 		})
-		r.State = func(s *schedtest.State) { s.Bool(released) }
+		r.State = func(s *native.State) { s.Bool(released) }
 		r.Stop = func() {
 			if !released {
 				close(wake)
@@ -131,7 +132,7 @@ func TestNativeArguments(t *testing.T) {
 // TestEnterSite checks that a step taken by Enter reports the wrapper's
 // line, so wrappers with equal labels keep distinct sites.
 func TestEnterSite(t *testing.T) {
-	_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
+	_, err := native.Explore(t, func(s *schedtest.Scenario) {
 		s.Go("a", func(a *schedtest.Actor) {
 			defer a.Enter("call", nil)()
 			panic("boom")
@@ -148,16 +149,16 @@ func TestEnterSite(t *testing.T) {
 func TestEnterExactIDs(t *testing.T) {
 	for _, opts := range []schedtest.Options{{Exact: true}, {Audit: true}} {
 		opts.MaxRuns = 20
-		schedtest.Search(t, func(r *schedtest.Scheduler) {
-			var parts [4]schedtest.Fragment
+		native.Search(t, func(r *native.Scheduler) {
+			var parts [4]native.Fragment
 			for i := range parts {
 				r.Go(func(a *schedtest.Actor) {
-					defer a.Enter("call", func(s *schedtest.State) {
-						parts[i].Append(s, func(s *schedtest.State) { s.Int(i) })
+					defer a.Enter("call", func(s *native.State) {
+						parts[i].Append(s, func(s *native.State) { s.Int(i) })
 					})()
 				})
 			}
-			r.State = func(*schedtest.State) {}
+			r.State = func(*native.State) {}
 		}, opts)
 	}
 }
@@ -169,7 +170,7 @@ func TestNativeWaitSites(t *testing.T) {
 		for _, track := range []bool{false, true} {
 			for _, opts := range []schedtest.Options{{Exhaustive: true}, {}, {Exact: true}, {Audit: true}} {
 				var seen [2]bool
-				schedtest.Search(t, func(r *schedtest.Scheduler) {
+				native.Search(t, func(r *native.Scheduler) {
 					ready, wake := make(chan struct{}), make(chan struct{})
 					released := false
 					r.Go(func(a *schedtest.Actor) {
@@ -208,7 +209,7 @@ func TestNativeWaitSites(t *testing.T) {
 							close(wake)
 						}
 					})
-					r.State = func(s *schedtest.State) { s.Bool(released) }
+					r.State = func(s *native.State) { s.Bool(released) }
 					r.Stop = func() {
 						if !released {
 							close(wake)

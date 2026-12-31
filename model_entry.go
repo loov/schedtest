@@ -1,11 +1,13 @@
 package schedtest
 
+import "github.com/loov/schedtest/internal/search"
+
 // bindEntry keeps the proof about entry steps local to the model that
 // provided them, see machineHooks.
-func (p *modelExecution) bindEntry(m *Machine[ModelState]) {
+func (p *modelExecution) bindEntry(m *search.Machine[ModelState]) {
 	original := *m
-	m.entry = func(current Machine[ModelState]) ([]Choice, func(ModelState) bool) {
-		if !current.unchanged(&original, inEntry) {
+	search.Bind(m).Entry = func(current search.Machine[ModelState]) ([]Choice, func(ModelState) bool) {
+		if !search.Unchanged(&current, &original, search.InEntry) {
 			return nil, nil
 		}
 		p.mu.Lock()
@@ -27,7 +29,7 @@ func (p *modelExecution) entryPlan(root *image) ([]Choice, func(ModelState) bool
 	for id, label := range p.entryLabels {
 		c := Choice{Actor: id, Label: label}
 		n := root.fork(id)
-		var a Access
+		var a search.Access
 		n.tracking = &a
 		w := new(workspace)
 		w.record = &w.cache

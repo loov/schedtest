@@ -36,7 +36,7 @@ func TestCaseNativeReplay(t *testing.T) {
 			}
 		}
 
-		refuse := func(machine st.Machine[st.ModelState], failure error) {
+		refuse := func(machine st.Compiled, failure error) {
 			t.Helper()
 			if r, err := machine.ReplayNative(t, failure); err == nil || r.Native != nil || r.Reproduced || r.Schedule != "" {
 				t.Fatal("ran an invalid route", r, err)
@@ -309,7 +309,7 @@ func TestEditedNativeReplay(t *testing.T) {
 			s.Go("actor", func(a *st.Actor) { n = 1 })
 			s.Invariant(func() bool { return n == 0 })
 		}
-		check := func(m st.Machine[st.ModelState], err error) {
+		check := func(m st.Compiled, err error) {
 			t.Helper()
 			if err != nil {
 				t.Fatal(err)
@@ -318,11 +318,11 @@ func TestEditedNativeReplay(t *testing.T) {
 			if r, issue := m.ReplayNative(t, failure); issue != nil || !r.Reproduced {
 				t.Fatalf("unmodified: %+v %v, failure %v", r, issue, failure)
 			}
-			for _, edit := range []func(*st.Machine[st.ModelState]){
-				func(m *st.Machine[st.ModelState]) { m.Initial = m.Resume(m.Initial, st.Choice{Actor: 0}) },
-				func(m *st.Machine[st.ModelState]) { m.Check = func(st.ModelState) error { return nil } },
-				func(m *st.Machine[st.ModelState]) { m.Resume = nil },
-				func(m *st.Machine[st.ModelState]) { m.Terminal = func(st.ModelState) error { return nil } },
+			for _, edit := range []func(*st.Compiled){
+				func(m *st.Compiled) { m.Initial = m.Resume(m.Initial, st.Choice{Actor: 0}) },
+				func(m *st.Compiled) { m.Check = func(st.ModelState) error { return nil } },
+				func(m *st.Compiled) { m.Resume = nil },
+				func(m *st.Compiled) { m.Terminal = func(st.ModelState) error { return nil } },
 			} {
 				copy := m
 				edit(&copy)

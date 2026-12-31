@@ -5,9 +5,10 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/native"
 )
 
-type machine = schedtest.Machine[schedtest.ModelState]
+type machine = schedtest.Compiled
 
 func compile(t testing.TB, setup func(*schedtest.Scenario)) machine {
 	t.Helper()
@@ -63,8 +64,8 @@ func TestResume(t *testing.T) {
 // with the compiled search. Two sets of four steps interleave 70 ways.
 func TestBothSearches(t *testing.T) {
 	schedtest.Run(t, func(t *testing.T) {
-		var native, compiled [][]schedtest.Choice
-		replay := schedtest.Test(t, Returns, schedtest.Options{Exhaustive: true, Trace: func(p []schedtest.Choice) { native = append(native, p) }})
+		var nativePaths, compiled [][]schedtest.Choice
+		replay := native.Check(t, Returns, schedtest.Options{Exhaustive: true, Trace: func(p []schedtest.Choice) { nativePaths = append(nativePaths, p) }})
 		m := compile(t, Returns)
 		lost := predicate(t, m, "lost return")
 		both := predicate(t, m, "both recorded")
@@ -82,8 +83,8 @@ func TestBothSearches(t *testing.T) {
 			return nil
 		}
 		copied := m.Search(t, schedtest.Options{Exhaustive: true, Trace: func(p []schedtest.Choice) { compiled = append(compiled, p) }})
-		if len(native) != 70 || !reflect.DeepEqual(native, compiled) || copied.Steps >= replay.Steps || outcomes != [2]bool{true, true} {
-			t.Fatal(replay, copied, outcomes, len(native), len(compiled))
+		if len(nativePaths) != 70 || !reflect.DeepEqual(nativePaths, compiled) || copied.Steps >= replay.Steps || outcomes != [2]bool{true, true} {
+			t.Fatal(replay, copied, outcomes, len(nativePaths), len(compiled))
 		}
 		want := m.Search(t, schedtest.Options{})
 		if got := m.Search(t, schedtest.Options{Compact: true, Audit: true}); got != want {
@@ -110,16 +111,16 @@ func TestNativeEquivalence(t *testing.T) {
 			path   []schedtest.Choice
 			values []Stock
 		}
-		var native, compiled []observation
+		var nativeObservations, compiled []observation
 		var values []Stock
-		schedtest.Test(t, func(s *schedtest.Scenario) {
+		native.Check(t, func(s *schedtest.Scenario) {
 			var w Stock
 			values = nil
 			s.Go("recount", func(a *schedtest.Actor) { Recount(a, &w) })
 			s.Go("return", func(a *schedtest.Actor) { ReturnItem(a, &w) })
 			s.Check = func() error { values = append(values, w); return nil }
 		}, schedtest.Options{Exhaustive: true, Trace: func(path []schedtest.Choice) {
-			native = append(native, observation{path, values})
+			nativeObservations = append(nativeObservations, observation{path, values})
 		}})
 		m := compile(t, func(s *schedtest.Scenario) {
 			var w Stock
@@ -149,10 +150,10 @@ func TestNativeEquivalence(t *testing.T) {
 			}
 			compiled = append(compiled, observation{path, values})
 		}})
-		if len(native) != 70 || len(native) != len(compiled) {
-			t.Fatal(len(native), len(compiled))
+		if len(nativeObservations) != 70 || len(nativeObservations) != len(compiled) {
+			t.Fatal(len(nativeObservations), len(compiled))
 		}
-		for i, want := range native {
+		for i, want := range nativeObservations {
 			if !reflect.DeepEqual(want, compiled[i]) {
 				t.Fatalf("native %v, compiled %v", want, compiled[i])
 			}
@@ -165,7 +166,7 @@ func TestCanceledRecount(t *testing.T) {
 	schedtest.Run(t, func(t *testing.T) {
 		var w Stock
 		opts := schedtest.Options{Schedule: "0,0.1"}
-		schedtest.Test(t, func(s *schedtest.Scenario) {
+		native.Check(t, func(s *schedtest.Scenario) {
 			s.Go("recount", func(a *schedtest.Actor) { Recount(a, &w) })
 		}, opts)
 		if w.OnHand != 0 {

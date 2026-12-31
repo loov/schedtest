@@ -82,7 +82,7 @@ func TestTypeCheckCount(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := len(m.model.typeChecks); got != tt.want {
+		if got := len(managed(m).typeChecks); got != tt.want {
 			t.Errorf("%d checks, want %d", got, tt.want)
 		}
 	}

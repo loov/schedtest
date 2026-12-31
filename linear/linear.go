@@ -66,15 +66,15 @@ type Plan[Config, Input comparable] struct {
 }
 
 // Compile prepares all input sequences and interleavings in c.
-func (spec Spec[Config, Reference, Input, Output]) Compile(c Case[Config, Input]) (schedtest.Machine[schedtest.ModelState], error) {
+func (spec Spec[Config, Reference, Input, Output]) Compile(c Case[Config, Input]) (schedtest.Compiled, error) {
 	p, err := spec.plan(c)
 	if err != nil {
-		return schedtest.Machine[schedtest.ModelState]{}, err
+		return schedtest.Compiled{}, err
 	}
 	return spec.compile(p)
 }
 
-func (spec Spec[Config, Reference, Input, Output]) compile(p *Plan[Config, Input]) (schedtest.Machine[schedtest.ModelState], error) {
+func (spec Spec[Config, Reference, Input, Output]) compile(p *Plan[Config, Input]) (schedtest.Compiled, error) {
 	return schedtest.CompileLinearCase(spec.Model, spec.Initial(p.Config), spec.Step, *p, spec.Setup)
 }
 

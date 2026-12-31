@@ -3,6 +3,7 @@ package schedtest
 import (
 	"fmt"
 
+	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -50,7 +51,7 @@ func (s *image) child(t thread) {
 // on exit.
 func (v *executor) spawn(fn int64, args []int64, join int64) {
 	if v.mode != inActor && v.mode != inSetup {
-		panic(misuse("go in " + v.mode.String()))
+		panic(search.Misuse("go in " + v.mode.String()))
 	}
 	if fn == 0 {
 		panic("go of nil func value")
@@ -95,7 +96,7 @@ func (v *executor) startGo(c *ssa.CallCommon) {
 // until it is selected.
 func (v *executor) goBuiltin(join int64) {
 	if v.mode != inActor && v.mode != inSetup {
-		panic(misuse("go in " + v.mode.String()))
+		panic(search.Misuse("go in " + v.mode.String()))
 	}
 	f := *v.t.top()
 	f.regs = append([]int64(nil), f.regs...)

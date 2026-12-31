@@ -10,6 +10,7 @@ import (
 
 	"github.com/loov/schedtest/internal/runtime/memory"
 
+	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/types/typeutil"
 )
@@ -29,7 +30,7 @@ type modelExecution struct {
 	asymmetric string
 	// laneWords is the buffer of laneIDs.
 	laneWords     []int64
-	fullCopy      func() Machine[ModelState]
+	fullCopy      func() search.Machine[ModelState]
 	backings      map[backing]*backing
 	scratchWords  []byte
 	scratchRanges []object
@@ -183,7 +184,7 @@ type image struct {
 	limited   bool // failure is a model limitation, see limit
 	failure   string
 	panicType string // dynamic payload of an escaping panic, for replay and minimization
-	tracking  *Access
+	tracking  *search.Access
 	// moved reports whether the last collection moved or dropped an
 	// object below stepBase, the heap size when the step began, so
 	// addresses recorded before the step no longer hold.
@@ -195,7 +196,7 @@ type image struct {
 	uncounted int64
 	// exactWords, with tracking, collects word addresses instead of
 	// hashing them into tracking's bit sets.
-	exactWords *wordSet
+	exactWords *search.WordSet
 	// lastLayout is the object layout ID the last collection returned.
 	lastLayout int64
 	// closed reports that the last collection found every dynamic object
@@ -416,7 +417,7 @@ func (v *executor) Load(addr int64) int64 {
 			// Words allocated by this step are private to it until
 			// it stores their address into an older word.
 			if addr < v.stepBase {
-				v.exactWords.reads = append(v.exactWords.reads, addr)
+				v.exactWords.Reads = append(v.exactWords.Reads, addr)
 			}
 		} else {
 			v.tracking.Read |= resourceBit(addr)
@@ -448,7 +449,7 @@ func (v *executor) Store(addr, x int64) {
 		}
 	}
 	if v.mode == inInvariant || v.mode == inContract && addr < v.contract {
-		panic(misuse(v.mode.String() + " changed shared state"))
+		panic(search.Misuse(v.mode.String() + " changed shared state"))
 	}
 	if addr < 0 || addr >= v.size {
 		panic(limitation("internal error: invalid memory write"))
@@ -468,7 +469,7 @@ func (v *executor) Store(addr, x int64) {
 	if v.tracking != nil {
 		if v.exactWords != nil {
 			if addr < v.stepBase {
-				v.exactWords.writes = append(v.exactWords.writes, addr)
+				v.exactWords.Writes = append(v.exactWords.Writes, addr)
 			}
 		} else {
 			v.tracking.Write |= resourceBit(addr)
@@ -489,15 +490,6 @@ type modelMisuse string
 
 func (m modelMisuse) Error() string { return string(m) }
 
-// modelPanic keeps the type separate from the text of the fault.
-// Existing failures and saved schedules still match through Fault.
-type modelPanic struct {
-	Fault
-	typ string
-}
-
-func (p modelPanic) Unwrap() error { return p.Fault }
-
 // checkError returns the failure with the classification saved in the image.
 func (s *image) checkError() error {
 	if msg := s.mismatch; msg != "" {
@@ -514,7 +506,7 @@ func (s *image) checkError() error {
 			return Limitation(msg)
 		}
 		if s.panicType != "" {
-			return modelPanic{Fault(msg), s.panicType}
+			return search.ModelPanic{Fault(msg), s.panicType}
 		}
 		return Fault(msg)
 	}
@@ -546,7 +538,7 @@ func (s *image) terminal() error {
 			if owner := s.holder(t.mutex); owner >= 0 {
 				held = fmt.Sprintf(", which actor %d holds", owner)
 			}
-			return Violation(fmt.Sprintf(directiveWait+"%s: it waits for %s%s", t.site(), s.resource(t.mutex), held))
+			return Violation(fmt.Sprintf(search.DirectiveWait+"%s: it waits for %s%s", t.site(), s.resource(t.mutex), held))
 		}
 	}
 	return nil
@@ -567,16 +559,16 @@ func (s image) evaluate(fn int64, args ...int64) int64 {
 // its original classification.
 func (s *image) raise() {
 	if s.violation {
-		panic(contractViolation(s.failure))
+		panic(search.ContractViolation(s.failure))
 	}
 	if s.misused {
-		panic(misuse(s.failure))
+		panic(search.Misuse(s.failure))
 	}
 	if s.limited {
 		panic(limitation(strings.TrimPrefix(s.failure, "model: ")))
 	}
 	if s.panicType != "" {
-		panic(modelPanic{Fault(s.failure), s.panicType})
+		panic(search.ModelPanic{Fault(s.failure), s.panicType})
 	}
 	panic(s.failure)
 }

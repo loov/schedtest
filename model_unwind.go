@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"syscall"
 
+	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -85,7 +86,7 @@ func (v *executor) recoverFailure(unwound *bool) {
 			case libraryPanic:
 				v.projectPayload(msg)
 			default:
-				v.projectPayload(runtimeError(msg))
+				v.projectPayload(search.RuntimeError(msg))
 			}
 		}
 		v.failure = site + ": " + msg
@@ -95,16 +96,16 @@ func (v *executor) recoverFailure(unwound *bool) {
 		return
 	}
 	switch e := e.(type) {
-	case modelPanic:
-		v.failure, v.panicType = site+": "+e.Error(), e.typ
+	case search.ModelPanic:
+		v.failure, v.panicType = site+": "+e.Error(), e.Type
 	case fatalUnlock:
 		if v.projectedPanic != nil {
 			*v.projectedPanic = e
 		}
 		v.failure = site + ": " + string(e)
-	case misuse:
+	case search.Misuse:
 		v.failure, v.misused = site+": "+string(e), true
-	case contractViolation:
+	case search.ContractViolation:
 		v.failure = string(e)
 		v.violation = true
 	case limitation:
@@ -342,7 +343,7 @@ func (v *executor) checkRangePanic(i *ssa.Panic) {
 	}
 	const prefix = "runtime error: range function "
 	if pred.Succs[0] == b && state.Int64() == -1 { // busy on iterator return
-		panic(runtimeError(prefix + "recovered a loop body panic and did not resume panicking"))
+		panic(search.RuntimeError(prefix + "recovered a loop body panic and did not resume panicking"))
 	}
 	if _, body := i.Parent().Syntax().(*ast.RangeStmt); !body || pred.Succs[1] != b || state.Int64() != 0 {
 		return
@@ -352,11 +353,11 @@ func (v *executor) checkRangePanic(i *ssa.Panic) {
 	v.Store(v.eval(jump.X), -1)
 	switch v.eval(jump) {
 	case -1:
-		panic(runtimeError(prefix + "continued iteration after loop body panic"))
+		panic(search.RuntimeError(prefix + "continued iteration after loop body panic"))
 	case -2:
-		panic(runtimeError(prefix + "continued iteration after whole loop exit"))
+		panic(search.RuntimeError(prefix + "continued iteration after whole loop exit"))
 	}
-	panic(runtimeError(prefix + "continued iteration after function for loop body returned false"))
+	panic(search.RuntimeError(prefix + "continued iteration after function for loop body returned false"))
 }
 
 // Go 1.28 binds recover in a range body to the enclosing function.

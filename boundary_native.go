@@ -9,6 +9,7 @@ import (
 
 	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/compiler/flow"
+	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -214,23 +215,23 @@ func projectionScalar(pkg *types.Package, typ types.Type) bool {
 }
 
 func matchesNativePanic(plan projection[any], actual error) bool {
-	failure, ok := find[*panicFailure](actual)
-	if !ok || failure.origin != actorPanic {
+	failure, ok := search.Find[*search.PanicFailure](actual)
+	if !ok || failure.Origin != search.ActorPanic {
 		return false
 	}
 	if plan.NilPanic {
 		// A typed nil pointer has the same message but is a different value.
-		value, ok := failure.raw.(*runtime.PanicNilError)
+		value, ok := failure.Raw.(*runtime.PanicNilError)
 		return ok && value != nil
 	}
-	return plan.Panic != nil && failure.raw == plan.Panic
+	return plan.Panic != nil && failure.Raw == plan.Panic
 }
 
 func (p projection[P]) matchesAssertion(want Violation, actual error) bool {
-	failure, ok := find[*panicFailure](actual)
-	if !ok || failure.origin != actorAssertion {
+	failure, ok := search.Find[*search.PanicFailure](actual)
+	if !ok || failure.Origin != search.ActorAssertion {
 		return false
 	}
-	value, ok := failure.payload.(Violation)
+	value, ok := failure.Payload.(Violation)
 	return ok && Violation(p.Assertion)+value == want
 }

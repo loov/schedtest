@@ -67,7 +67,7 @@ func nativeReference(t *testing.T, setup func(*schedtest.Scenario), want string)
 			}
 		}
 	}
-	compare("native", func(o schedtest.Options) (schedtest.Stats, error) { return schedtest.Explore(t, native, o) })
+	compare("native", func(o schedtest.Options) (schedtest.Stats, error) { return native.Explore(t, native, o) })
 	return compare
 }
 

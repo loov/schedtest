@@ -51,7 +51,7 @@ func TestModelWitnesses(t *testing.T) {
 	}
 }
 
-func checkWitnesses(t *testing.T, m st.Machine[st.ModelState], merged bool) {
+func checkWitnesses(t *testing.T, m st.Compiled, merged bool) {
 	t.Helper()
 	options := []st.Options{{}, {Auto: true}}
 	// Reference and comparison searches keep every prefix. Reductions

@@ -521,7 +521,7 @@ func TestReferenceHeap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := m.model.pages.Len(); n != 0 {
+	if n := managed(m).pages.Len(); n != 0 {
 		t.Fatalf("reference heap has %d interned pages", n)
 	}
 }
@@ -667,7 +667,7 @@ func TestOnceCapture(t *testing.T) {
 		if err := m.Check(state); err != nil {
 			t.Fatal(err)
 		}
-		v := m.model.view(state)
+		v := managed(m).view(state)
 		if len(v.actors[0].frames) == 0 {
 			t.Fatal("did not reach both steps")
 		}

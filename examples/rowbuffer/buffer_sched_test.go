@@ -67,9 +67,7 @@ func Interruptible(s *st.Scenario) {
 	s.Predicate("full", func() bool { return b.next == 0 && b.written[0] == capacity && b.written[1] == 0 })
 }
 
-type machine = st.Machine[st.ModelState]
-
-func predicate(t *testing.T, m machine, name string) func(st.ModelState) bool {
+func predicate(t *testing.T, m st.Compiled, name string) func(st.ModelState) bool {
 	t.Helper()
 	fn, ok := st.LookupPredicate(m, name)
 	if !ok {
@@ -124,7 +122,7 @@ func TestInterruptible(t *testing.T) {
 		}
 		done, cancel, timeout := predicate(t, m, "done"), predicate(t, m, "cancelled"), predicate(t, m, "timeout")
 		one, two := predicate(t, m, "one"), predicate(t, m, "two")
-		search := func(m machine, opts st.Options) st.Stats {
+		search := func(m st.Compiled, opts st.Options) st.Stats {
 			seen := map[outcome]bool{}
 			terminal := m.Terminal
 			m.Terminal = func(s st.ModelState) error {

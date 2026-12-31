@@ -5,17 +5,13 @@ package schedtest
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/loov/schedtest/internal/command"
-	"github.com/loov/schedtest/internal/search/visited"
+	"github.com/loov/schedtest/internal/search"
 )
 
 // The private build tag exposes bindings only to generated test files.
@@ -119,21 +115,21 @@ func (cfg ModelConfig) bindScenario(setup any, input *compiledCase) (frameBindin
 	return frameBinding{compiledSite: site, cfg: cfg, setup: setup, input: input, variant: v.id}, nil
 }
 
-func (cfg ModelConfig) compileScenario(setup any, input *compiledCase, check modeCheck) (Machine[ModelState], error) {
+func (cfg ModelConfig) compileScenario(setup any, input *compiledCase, check modeCheck) (search.Machine[ModelState], error) {
 	b, err := cfg.bindScenario(setup, input)
 	if err != nil {
-		return Machine[ModelState]{}, err
+		return search.Machine[ModelState]{}, err
 	}
 	return b.machine(check)
 }
 
-func (b frameBinding) machine(check modeCheck) (Machine[ModelState], error) {
+func (b frameBinding) machine(check modeCheck) (search.Machine[ModelState], error) {
 	if b.snapshot == nil {
 		return b.managed(check)
 	}
 	if check != nil {
 		if _, err := b.managed(check); err != nil {
-			return Machine[ModelState]{}, err
+			return search.Machine[ModelState]{}, err
 		}
 	}
 	return b.snapshot.machine(b)
@@ -146,7 +142,7 @@ func (cfg ModelConfig) checkScenario(t testing.TB, setup any, input *compiledCas
 		t.Fatal(err)
 	}
 	check := crossCheck()
-	if b.snapshot != nil && cfg.Mode == ModelOptimized && check == nil && !opts.needsSnapshotIDs() {
+	if b.snapshot != nil && cfg.Mode == ModelOptimized && check == nil && !opts.NeedsSnapshotIDs() {
 		return b.snapshot.search(t, b, opts)
 	}
 	m, err := b.machine(check)
@@ -163,20 +159,20 @@ func (s compiledSite) At(offset int, features frameFeatures, plan NativeProjecti
 // A specialized factory keeps its concrete snapshot type until a caller
 // needs state IDs. Both entry points construct a fresh machine per use.
 type specialization interface {
-	machine(frameBinding) (Machine[ModelState], error)
+	machine(frameBinding) (search.Machine[ModelState], error)
 	search(testing.TB, frameBinding, Options) Stats
 }
 
-type typedFactory[S comparable] func(*frameBinding) (Machine[S], error)
+type typedFactory[S comparable] func(*frameBinding) (search.Machine[S], error)
 
 // Prepare the typed machine once for either entry point. The second
 // result reports whether reductions need the managed access records.
-func (f typedFactory[S]) prepare(b *frameBinding) (Machine[S], bool, error) {
+func (f typedFactory[S]) prepare(b *frameBinding) (search.Machine[S], bool, error) {
 	src, err := f(b)
 	if err != nil {
 		return src, false, err
 	}
-	src.editExecution().steps = b.scheduling()
+	search.EditExecution(&src).Steps = b.scheduling()
 	// SharedMemory adds implicit steps even to plain loads and stores.
 	if src.History == nil && (b.cfg.SharedMemory || b.features&implicitSteps != 0) {
 		src.History = b.managedHistory
@@ -184,15 +180,15 @@ func (f typedFactory[S]) prepare(b *frameBinding) (Machine[S], bool, error) {
 	return src, b.cfg.Mode == ModelOptimized && needsManagedReductions(b, &src), nil
 }
 
-func (f typedFactory[S]) machine(b frameBinding) (Machine[ModelState], error) {
+func (f typedFactory[S]) machine(b frameBinding) (search.Machine[ModelState], error) {
 	src, managed, err := f.prepare(&b)
 	if err != nil {
-		return Machine[ModelState]{}, err
+		return search.Machine[ModelState]{}, err
 	}
 	if managed {
 		return bindManagedReductions(&b, src)
 	}
-	m, err := indexTypedSnapshots(src, b.cfg.Mode)
+	m, err := search.IndexTypedSnapshots(src, b.cfg.Mode)
 	if err != nil {
 		return m, err
 	}
@@ -202,34 +198,34 @@ func (f typedFactory[S]) machine(b frameBinding) (Machine[ModelState], error) {
 	} else {
 		setup = b.setup.(func(*Scenario))
 	}
-	m.native = b.compiledNative(m, setup)
+	search.Bind(&m).Native = b.compiledNative(m, setup)
 	return m, nil
 }
 
 func (f typedFactory[S]) search(t testing.TB, b frameBinding, opts Options) Stats {
 	t.Helper()
 	src, managed, err := f.prepare(&b)
-	if managed && opts.requestsReductions() {
+	if managed && opts.RequestsReductions() {
 		m, err := bindManagedReductions(&b, src)
 		return checkMachine(t, m, err, opts)
 	}
 	return checkMachine(t, src, err, opts)
 }
 
-func SnapshotFactory[S comparable](build func() Machine[S]) Binding {
-	return compiledSite{snapshot: typedFactory[S](func(*frameBinding) (Machine[S], error) {
+func SnapshotFactory[S comparable](build func() search.Machine[S]) Binding {
+	return compiledSite{snapshot: typedFactory[S](func(*frameBinding) (search.Machine[S], error) {
 		return build(), nil
 	})}
 }
 
-func CaseFactory[C any, S comparable](build func(C) (Machine[S], error)) Binding {
-	return compiledSite{inputs: 1, snapshot: typedFactory[S](func(b *frameBinding) (Machine[S], error) {
+func CaseFactory[C any, S comparable](build func(C) (search.Machine[S], error)) Binding {
+	return compiledSite{inputs: 1, snapshot: typedFactory[S](func(b *frameBinding) (search.Machine[S], error) {
 		x, ok := caseArgument[C](b.input)
 		if !ok {
-			return Machine[S]{}, fmt.Errorf("schedtest: %s:%d: incompatible case input", b.file, b.line)
+			return search.Machine[S]{}, fmt.Errorf("schedtest: %s:%d: incompatible case input", b.file, b.line)
 		}
 		if v := reflect.ValueOf(x); v.Kind() == reflect.Pointer && v.IsNil() {
-			return Machine[S]{}, fmt.Errorf("schedtest: %s:%d: nil case input", b.file, b.line)
+			return search.Machine[S]{}, fmt.Errorf("schedtest: %s:%d: nil case input", b.file, b.line)
 		}
 		return build(x)
 	})}
@@ -271,7 +267,7 @@ func caseArgument[C any](input *compiledCase) (C, bool) {
 }
 
 func lookupCompiledSite(setup any, shared bool, variant string) (compiledSite, error) {
-	if err := checkPanicNil(); err != nil {
+	if err := search.CheckPanicNil(); err != nil {
 		return compiledSite{}, err
 	}
 	v := reflect.ValueOf(setup)
@@ -329,7 +325,7 @@ func lookupCompiledSite(setup any, shared bool, variant string) (compiledSite, e
 }
 
 func PredicateMisuse(site, reason string) {
-	panic(misuse(site + ": " + reason))
+	panic(search.Misuse(site + ": " + reason))
 }
 
 type ModelTime = modelTime
@@ -343,346 +339,11 @@ const MaxText = maxText
 // invalid count is API misuse, not a blocked offer or a user panic.
 func CheckChoiceCount(n int, site string) int {
 	if n < 1 {
-		panic(misuse(site + ": invalid choice count"))
+		panic(search.Misuse(site + ": invalid choice count"))
 	}
 	return n
 }
 
-// BindLanes records the original declaration independently of
-// which rows the generated search can actually merge.
-func BindLanes[S comparable](m *Machine[S], first, count int, transfers func(S, int, func(int, int, int)), pinned func(*S) bool) {
-	g := actorRange{first, count}
-	if l := m.compiledLanes; l != nil {
-		// Only ordinary groups can have more than one declaration.
-		if transfers != nil || pinned != nil || l.transfers != nil || l.orbit != nil {
-			panic("multiple indexed lane groups")
-		}
-		l.groups = append(l.groups, g)
-		return
-	}
-	l := &laneVerification[S]{groups: []actorRange{g}, transfers: transfers}
-	m.compiledLanes = l
-	if pinned != nil {
-		orbit := m.Canonical
-		l.orbit = orbit
-		m.Canonical = func(s S) S {
-			if pinned(&s) {
-				return s
-			}
-			return orbit(s)
-		}
-		l.pinned = m.Canonical
-	}
-}
+type ModelPanic = search.ModelPanic
 
-// BindEntry takes the compiler's proof that the actor's first step
-// only moves its private PC. The proof covers the generated callbacks
-// and initial state. Without it, explore the full graph.
-func BindEntry[S comparable](m *Machine[S], independent func(int) bool) {
-	if independent == nil {
-		m.entry = func(Machine[S]) ([]Choice, func(S) bool) { return nil, nil }
-		return
-	}
-	original := *m
-	m.entry = func(current Machine[S]) ([]Choice, func(S) bool) {
-		if !current.unchanged(&original, inEntry) {
-			return nil, nil
-		}
-		var prefix []Choice
-		for id := range current.Actors {
-			if independent(id) {
-				label, _ := current.Offer(current.Initial, id)
-				prefix = append(prefix, Choice{Actor: id, Label: label})
-			}
-		}
-		return prefix, nil
-	}
-}
-
-type ModelPanic = modelPanic
-
-func NewModelPanic(text, typ string) ModelPanic { return modelPanic{Fault(text), typ} }
-
-// Managed frames and ordinary machines leave this nil. Keep the typed
-// search and script bindings out of the copies made by every Explore.
-type compiledExecution[S comparable] = *executionData[S]
-
-type executionData[S comparable] struct {
-	workspace        *visited.Scratch[S]
-	steps            command.Scheduling
-	mode             ModelMode
-	typed            searchMethods
-	explicitExchange bool
-	compact          func(Machine[S]) searchMethods
-	responses        []Response[S]
-	bindings         compiledScript[S]
-}
-
-func (e *executionData[S]) scratch() *visited.Scratch[S] {
-	if e == nil {
-		return nil
-	}
-	return e.workspace
-}
-
-func (e *executionData[S]) scheduling() command.Scheduling {
-	if e == nil || e.steps == "" {
-		return command.Machine
-	}
-	return e.steps
-}
-
-func (e *executionData[S]) specialized() bool { return e != nil && e.typed != nil }
-
-func (e *executionData[S]) reference() bool {
-	return e != nil && (e.mode == ModelReference || e.mode == ModelCompare)
-}
-
-func (e *executionData[S]) script() *compiledScript[S] {
-	if e == nil {
-		return nil
-	}
-	return &e.bindings
-}
-
-// Machines are values. Rebinding one copy must leave existing searches
-// and the original machine used for replay unchanged.
-func (m *Machine[S]) editExecution() *executionData[S] {
-	var next executionData[S]
-	if m.execution != nil {
-		next = *m.execution
-	}
-	m.execution = &next
-	return &next
-}
-
-// BindLabels initializes a typed machine with the active actor names
-// for scripts and replay and an empty workspace for repeated searches.
-func BindLabels[S comparable](m *Machine[S], labels []string) {
-	e := m.editExecution()
-	e.bindings.labels = labels
-	e.workspace = new(visited.Scratch[S])
-}
-
-// BindChoices associates each suspended ChooseNamed with its options.
-// Entry, numeric choices and ordinary steps have no option names.
-func BindChoices[S comparable](m *Machine[S], options func(S, int) []string) {
-	m.editExecution().bindings.options = options
-}
-
-func (m *Machine[S]) bindPredicate(name string, holds func(S) bool, cover bool) {
-	if b := m.execution.script(); b != nil {
-		if b.predicates == nil {
-			b.predicates = make(map[string]func(S) bool)
-		}
-		b.predicates[name] = holds
-	}
-	if cover {
-		m.goals = append(m.goals, goal[S]{name, holds})
-	}
-}
-
-func BindPredicate[S comparable](m *Machine[S], name string, holds func(S) bool, cover bool) {
-	e := m.editExecution()
-	e.bindings.predicates = maps.Clone(e.bindings.predicates)
-	m.bindPredicate(name, holds, cover)
-}
-
-// Both Check and a reusable machine need the same state table as manual
-// Resume calls for checkpoints, storage reports and memory limits.
-func (opts Options) needsSnapshotIDs() bool {
-	return opts.Checkpoint != nil || opts.Storage != nil || opts.MaxBytes != 0
-}
-
-// Typed searches merge equal snapshots. Keep reference searches and
-// checkpoints on the ID view throughout the campaign.
-func (m *Machine[S]) directSearch(opts Options) searchMethods {
-	if m.execution == nil {
-		return nil
-	}
-	// Interchangeable installs the same explicit group on the typed
-	// machine. Use that declaration in both copied and compact searches.
-	if m.model != nil && opts.requestsReductions() && !m.execution.explicitExchange {
-		return nil
-	}
-	if m.execution.reference() || opts.needsSnapshotIDs() {
-		return nil
-	}
-	direct := m.unmodifiedTypedMachine()
-	if direct == nil && opts.Compact && m.execution.compact != nil {
-		return m.execution.compact(*m)
-	}
-	return direct
-}
-
-func (m *Machine[S]) unmodifiedTypedMachine() searchMethods {
-	if m.execution.specialized() && m.unmodifiedCompiledMachine() {
-		return m.execution.typed
-	}
-	return nil
-}
-
-// Search shortcuts and native replay both run the original callbacks.
-func (m *Machine[S]) unmodifiedCompiledMachine() bool {
-	if m.built == nil || m.bound != m.built.bound || !m.unchanged(m.built, inWalk|searchOnly) {
-		return false
-	}
-	// Managed replay refuses response conditions. Typed searches can
-	// use them, so also check for edits to the backing array.
-	return !m.execution.specialized() || slices.EqualFunc(m.Responses, m.execution.responses, func(a, b Response[S]) bool {
-		return a.Name == b.Name && reflect.ValueOf(a.When) == reflect.ValueOf(b.When) && reflect.ValueOf(a.Then) == reflect.ValueOf(b.Then)
-	})
-}
-
-// Both machines must capture the same Offer and Unstarted at the
-// declaration. Only mirror a group when the ID view was still intact.
-func (m *Machine[S]) bindExchange(source searchMethods, first, count int) {
-	if m.execution.reference() {
-		return
-	}
-	m.editExecution().typed = source.withExchange(first, count)
-	m.execution.explicitExchange = true
-	built := *m
-	built.built = nil
-	m.built = &built
-}
-
-// Compile returns a Machine[ModelState]. Keep typed states behind
-// stable IDs for manual stepping, edits, checkpoints and accounting.
-// ModelReference and ModelCompare keep a fresh copy at every prefix,
-// even when two choices produce equal snapshots.
-func indexTypedSnapshots[S comparable](src Machine[S], mode ModelMode) (Machine[ModelState], error) {
-	m := newModelMachine(src.Actors)
-	m.execution = &executionData[ModelState]{mode: mode, steps: src.scheduling()}
-	load, save, storage := snapshotIDs(src.Initial, mode)
-	m.StorageBytes = storage
-	m.Offer = func(id ModelState, a int) (string, int) { return src.Offer(load(id), a) }
-	m.Resume = func(id ModelState, c Choice) ModelState { return save(src.Resume(load(id), c)) }
-	m.Site = func(id ModelState, a int) string { return src.Site(load(id), a) }
-	m.Unstarted = func(id ModelState, a int) bool { return src.Unstarted(load(id), a) }
-	// Keep the registered names even when a caller replaces Offer
-	// or starts the search from another snapshot.
-	m.execution.bindings.labels = src.execution.bindings.labels
-	if options := src.execution.bindings.options; options != nil {
-		m.execution.bindings.options = func(id ModelState, actor int) []string { return options(load(id), actor) }
-	}
-	for name, test := range src.execution.bindings.predicates {
-		m.bindPredicate(name, func(id ModelState) bool { return test(load(id)) }, false)
-	}
-	for _, g := range src.goals {
-		m.goals = append(m.goals, goal[ModelState]{g.name, m.execution.bindings.predicates[g.name]})
-	}
-	if src.Changes != nil {
-		m.Changes = func(before, after ModelState) []Change { return src.Changes(load(before), load(after)) }
-	}
-	// Match Compile's callable Check even for generated machines that
-	// omit the check in their typed search. Callers can wrap it.
-	if src.Check == nil {
-		m.Check = func(ModelState) error { return nil }
-	} else {
-		m.Check = func(id ModelState) error {
-			// The model records violations only after a step. Generated
-			// actors leave their entry PC permanently on the first step,
-			// so no transition can return to the setup snapshot.
-			if id == 0 {
-				return nil
-			}
-			return src.Check(load(id))
-		}
-	}
-	if src.Eventually != nil {
-		m.Eventually = func(id ModelState) bool { return src.Eventually(load(id)) }
-	}
-	for _, r := range src.Responses {
-		m.Responses = append(m.Responses, Response[ModelState]{
-			Name: r.Name,
-			When: func(id ModelState) bool { return r.When(load(id)) },
-			Then: func(id ModelState) bool { return r.Then(load(id)) },
-		})
-	}
-	m.execution.responses = slices.Clone(m.Responses)
-	if src.Delay != nil {
-		m.Delay = func(id ModelState) time.Duration { return src.Delay(load(id)) }
-	}
-	if src.Terminal != nil {
-		m.Terminal = func(id ModelState) error { return src.Terminal(load(id)) }
-	}
-	// As in the full-copy model, leave state reductions unbound in
-	// reference mode.
-	if mode == ModelOptimized {
-		if src.ClockAccess != nil {
-			m.ClockAccess = func(id ModelState) Access { return src.ClockAccess(load(id)) }
-		}
-		m.Access = func(id ModelState, a int) Access { return src.Access(load(id), a) }
-	}
-	if mode == ModelOptimized && src.Canonical != nil {
-		m.Canonical = func(id ModelState) ModelState { return save(src.Canonical(load(id))) }
-	}
-	if mode == ModelOptimized && src.Representative != nil {
-		m.Representative = func(id ModelState, a int) bool { return src.Representative(load(id), a) }
-	}
-	if lanes := src.compiledLanes; mode == ModelOptimized && lanes != nil {
-		check := &laneVerification[ModelState]{groups: lanes.groups}
-		if lanes.transfers != nil {
-			check.transfers = func(id ModelState, actor int, add func(int, int, int)) {
-				lanes.transfers(load(id), actor, add)
-			}
-		}
-		if lanes.orbit != nil {
-			check.orbit = func(id ModelState) ModelState { return save(lanes.orbit(load(id))) }
-			check.pinned = m.Canonical
-		}
-		m.compiledLanes = check
-	}
-	if mode == ModelCompare {
-		if err := bindComparison(&m, src, load); err != nil {
-			return Machine[ModelState]{}, err
-		}
-	}
-	m.execution.typed = src
-	original := m
-	m.built = &original
-	if mode == ModelOptimized && src.Mutation != nil {
-		// The journal needs the concrete state. Translate only changes
-		// that leave its transitions and layout intact. Check the rest
-		// with the same guard as the unedited fast path.
-		m.execution.compact = func(current Machine[ModelState]) searchMethods {
-			initial, check, terminal := current.Initial, current.Check, current.Terminal
-			current.Initial, current.Check, current.Terminal = original.Initial, original.Check, original.Terminal
-			edited, ok := current.unmodifiedTypedMachine().(Machine[S])
-			if !ok {
-				return nil
-			}
-			edited.Initial = load(initial)
-			if reflect.ValueOf(check) != reflect.ValueOf(original.Check) {
-				edited.Check = compiledObserver(check, save)
-			}
-			if reflect.ValueOf(terminal) != reflect.ValueOf(original.Terminal) {
-				edited.Terminal = compiledObserver(terminal, save)
-			}
-			return edited
-		}
-	}
-	if mode == ModelOptimized && src.entry != nil {
-		m.entry = func(current Machine[ModelState]) ([]Choice, func(ModelState) bool) {
-			if !current.unchanged(&original, inEntry) {
-				return nil, nil
-			}
-			prefix, stable := src.entry(src)
-			if stable == nil {
-				return prefix, nil
-			}
-			return prefix, func(id ModelState) bool { return stable(load(id)) }
-		}
-	}
-	return m, nil
-}
-
-// Give a replacement callback a stable ID before the journal changes
-// the state again. Clearing a callback also disables its pointer view.
-func compiledObserver[S comparable](check func(ModelState) error, save func(S) ModelState) func(S) error {
-	if check == nil {
-		return nil
-	}
-	return func(s S) error { return check(save(s)) }
-}
+func NewModelPanic(text, typ string) ModelPanic { return search.ModelPanic{Fault(text), typ} }

@@ -88,7 +88,7 @@ func TestNestedLayout(t *testing.T) {
 				if errA != nil || errB != nil {
 					t.Fatal(errA, errB)
 				}
-				for _, m := range []st.Machine[st.ModelState]{a, b} {
+				for _, m := range []st.Compiled{a, b} {
 					if got := m.Search(t, st.Options{}); !got.Complete || got.Runs != 7 {
 						t.Fatal(got)
 					}

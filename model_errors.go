@@ -1,16 +1,14 @@
 package schedtest
 
 import (
-	"errors"
 	"go/constant"
 	"go/token"
 	"go/types"
-	"io"
-	"io/fs"
 	"regexp"
 	"strings"
 	"syscall"
 
+	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -328,7 +326,7 @@ func (a *analysis) sentinelValue(g *ssa.Global) sentinelValue {
 	}
 	value := sentinelValue{root: g}
 	if !a.reassigned(g) {
-		if host := hostSentinels[g.Pkg.Pkg.Path()+"."+g.Name()]; host != nil {
+		if host := search.HostSentinels[g.Pkg.Pkg.Path()+"."+g.Name()]; host != nil {
 			value = sentinelValue{typ: stringError, text: host.Error(), hasText: true, root: g, fresh: true}
 		} else {
 			x := a.declaration(g)
@@ -537,7 +535,7 @@ func (v *executor) errnoIs(code, target int64) bool {
 	if g == nil {
 		return false
 	}
-	if host, ok := hostSentinels[g.Pkg.Pkg.Path()+"."+g.Name()]; ok && value.typ != nil {
+	if host, ok := search.HostSentinels[g.Pkg.Pkg.Path()+"."+g.Name()]; ok && value.typ != nil {
 		return syscall.Errno(code).Is(host)
 	}
 	if value.typ == nil {
@@ -545,30 +543,6 @@ func (v *executor) errnoIs(code, target int64) bool {
 		panic(limitation(needsValue("errors.Is of a syscall.Errno", g)))
 	}
 	return false
-}
-
-// hostSentinels keeps the identity and text of errors from packages
-// whose initializers the model does not load.
-var hostSentinels = map[string]error{
-	"io.EOF":                io.EOF,
-	"io.ErrUnexpectedEOF":   io.ErrUnexpectedEOF,
-	"io.ErrShortWrite":      io.ErrShortWrite,
-	"io.ErrShortBuffer":     io.ErrShortBuffer,
-	"io.ErrClosedPipe":      io.ErrClosedPipe,
-	"io.ErrNoProgress":      io.ErrNoProgress,
-	"errors.ErrUnsupported": errors.ErrUnsupported,
-	"os.ErrInvalid":         fs.ErrInvalid,
-	"os.ErrClosed":          fs.ErrClosed,
-	"io/fs.SkipDir":         fs.SkipDir,
-	"io/fs.SkipAll":         fs.SkipAll,
-	"io/fs.ErrInvalid":      fs.ErrInvalid,
-	"io/fs.ErrClosed":       fs.ErrClosed,
-	"os.ErrPermission":      fs.ErrPermission,
-	"os.ErrExist":           fs.ErrExist,
-	"os.ErrNotExist":        fs.ErrNotExist,
-	"io/fs.ErrPermission":   fs.ErrPermission,
-	"io/fs.ErrExist":        fs.ErrExist,
-	"io/fs.ErrNotExist":     fs.ErrNotExist,
 }
 
 // joinErrors models errors.Join.

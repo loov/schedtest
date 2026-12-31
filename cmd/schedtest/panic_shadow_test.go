@@ -12,11 +12,12 @@ type Box[T any] int`,
 		"local_test.go": `//go:build shadow
 
 package shadow
+import "github.com/loov/schedtest/native"
 import ("os";"testing";st "github.com/loov/schedtest")
 func one() any { type Code int; return Box[Code](1) }
 func two() any { type Code int; return Box[Code](1) }
 func TestBoom(t *testing.T) {
- st.Test(t, func(s *st.Scenario) {
+ native.Check(t, func(s *st.Scenario) {
   s.Go("panic",func(a *st.Actor){
    switch os.Getenv("PAYLOAD") {
    case "one": panic(one())

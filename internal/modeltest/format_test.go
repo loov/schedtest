@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/native"
 )
 
 type level uint8
@@ -199,7 +200,7 @@ func TestFormatNames(t *testing.T) {
 			}
 		})
 	}
-	if _, err := schedtest.Explore(t, setup, schedtest.Options{}); err != nil {
+	if _, err := native.Explore(t, setup, schedtest.Options{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelCompare, schedtest.ModelReference} {
