@@ -150,3 +150,37 @@ func TestTestingCaptureMethod(t *testing.T) {
 		}
 	}
 }
+
+// A function the testing driver runs can also receive an explicit nil.
+// The setup has the same source position on both calls.
+func TestTestingCaptureDirect(t *testing.T) {
+	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("check", func(*schedtest.Actor) {
+			if t == nil {
+				panic("missing handle")
+			}
+		})
+	})
+	if err == nil || !strings.Contains(err.Error(), "captured testing handle") {
+		panic("accepted an ambiguous testing parameter")
+	}
+}
+
+func TestTestingCaptureAlias(t *testing.T) {
+	alias := t
+	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("check", func(*schedtest.Actor) { alias.Helper() })
+	})
+	if err == nil || !strings.Contains(err.Error(), "captured testing handle") {
+		panic("accepted an ambiguous testing alias")
+	}
+}
+
+func TestTestingCaptureCallers(t *testing.T) {
+	TestTestingCaptureDirect(nil)
+	alias := TestTestingCaptureAlias
+	func() { alias(nil) }()
+	// A second caller supplying another real handle is fine.
+	TestTestingCaptures(t)
+	t.Run("driver", TestTestingCaptures)
+}

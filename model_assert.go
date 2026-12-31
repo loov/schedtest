@@ -58,12 +58,6 @@ func (a *analysis) testOrigin(free *ssa.FreeVar, x ssa.Value, seen map[ssa.Value
 		seen[x] = true
 		switch v := x.(type) {
 		case *ssa.Parameter:
-			if testEntry(v.Parent()) {
-				return v, true
-			}
-			if _, ok := testCell(free, nil); !ok {
-				return nil, false
-			}
 			return a.testArgument(free, v, seen)
 		case *ssa.Const:
 			return nil, v.IsNil()
@@ -105,37 +99,38 @@ func (a *analysis) testArgument(free *ssa.FreeVar, param *ssa.Parameter, seen ma
 	index := slices.Index(fn.Params, param)
 	var found bool
 	var handle *ssa.Parameter
-	scope := a.scope(fn.Pkg)
-	for _, caller := range slices.Concat(scope.init, scope.indirect, scope.other) {
-		for callee, ins := range functionRefs(caller) {
-			if callee != fn {
-				continue
+	if testEntry(fn) {
+		// The driver supplies one non-nil argument. A direct caller
+		// of the same test must agree with it.
+		found, handle = true, param
+	} else if _, ok := testCell(free, nil); !ok {
+		return nil, false
+	}
+	for _, ins := range a.scope(fn.Pkg).handleRefs[fn] {
+		refs := []ssa.Instruction{ins}
+		if closure, ok := ins.(*ssa.MakeClosure); ok {
+			refs = flow.Uses(closure)
+		}
+		for _, ref := range refs {
+			call, ok := ref.(ssa.CallInstruction)
+			if !ok {
+				return nil, false
 			}
-			refs := []ssa.Instruction{ins}
-			if closure, ok := ins.(*ssa.MakeClosure); ok {
-				refs = flow.Uses(closure)
+			var arg *ssa.Parameter
+			switch target := call.Common().StaticCallee(); {
+			case target == fn:
+				arg, ok = a.testOrigin(free, call.Common().Args[index], maps.Clone(seen))
+			case intrinsicName(target) == "testing.T.Run":
+				arg = param // testing supplies a fresh handle
+			default:
+				return nil, false
 			}
-			for _, ref := range refs {
-				call, ok := ref.(ssa.CallInstruction)
-				if !ok {
-					return nil, false
-				}
-				var arg *ssa.Parameter
-				switch target := call.Common().StaticCallee(); {
-				case target == fn:
-					arg, ok = a.testOrigin(free, call.Common().Args[index], maps.Clone(seen))
-				case intrinsicName(target) == "testing.T.Run":
-					arg = param // testing supplies a fresh handle
-				default:
-					return nil, false
-				}
-				if !ok || found && (arg == nil) != (handle == nil) {
-					return nil, false
-				}
-				found = true
-				if arg != nil {
-					handle = param
-				}
+			if !ok || found && (arg == nil) != (handle == nil) {
+				return nil, false
+			}
+			found = true
+			if arg != nil {
+				handle = param
 			}
 		}
 	}

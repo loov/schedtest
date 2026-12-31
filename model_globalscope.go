@@ -87,6 +87,8 @@ type initScope struct {
 	other []*ssa.Function
 	// tests holds the code test functions run, see testCode.
 	tests []*ssa.Function
+	// handleRefs includes indirect uses of functions taking testing handles.
+	handleRefs map[*ssa.Function][]ssa.Instruction
 	// uses lists the instructions that name each global, in block order.
 	uses map[*ssa.Global]map[*ssa.Function][]ssa.Instruction
 	// Keep each list in scan order for initializer checks and diagnostics.
@@ -226,6 +228,7 @@ func newScope(pkg *ssa.Package) *initScope {
 // also be an initializer helper or a user outside initialization.
 func (s *initScope) indexUses() {
 	var args []*ssa.Value
+	s.handleRefs = map[*ssa.Function][]ssa.Instruction{}
 	s.uses = map[*ssa.Global]map[*ssa.Function][]ssa.Instruction{}
 	globals := map[*ssa.Function][]*ssa.Global{}
 	for _, fn := range slices.Concat(s.init, s.indirect, s.other, s.tests) {
@@ -239,6 +242,14 @@ func (s *initScope) indexUses() {
 				for _, arg := range args {
 					if arg == nil {
 						continue
+					}
+					if callee, ok := (*arg).(*ssa.Function); ok {
+						if _, debug := ins.(*ssa.DebugRef); debug || callee.Pkg == nil || !s.imports[callee.Pkg.Pkg] {
+							continue
+						}
+						if slices.ContainsFunc(callee.Params, func(p *ssa.Parameter) bool { return testHandle(p.Type()) }) {
+							s.handleRefs[callee] = append(s.handleRefs[callee], ins)
+						}
 					}
 					if g, ok := (*arg).(*ssa.Global); ok {
 						if s.uses[g] == nil {
