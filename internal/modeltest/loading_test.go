@@ -28,6 +28,12 @@ func TestLoading(t *testing.T) {
 	if err := os.CopyFS(dir, os.DirFS("testdata/loading")); err != nil {
 		t.Fatal(err)
 	}
+	// Go omits nested modules from the module zip. Restore the fixture's
+	// go.mod only after copying it out of the source tree.
+	dep := filepath.Join(dir, "sync", "go.mod")
+	if err := os.Rename(dep+".txt", dep); err != nil {
+		t.Fatal(err)
+	}
 	mod := fmt.Sprintf("module loading\n\ngo 1.27.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\nreplace golang.org/x/sync => ./sync\n", root)
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0o600); err != nil {
 		t.Fatal(err)
