@@ -125,11 +125,19 @@ func declaredSources(configs []ModelConfig) (sourceVariants, error) {
 		if v.id == "" {
 			continue
 		}
-		v.freeze()
 		all = append(all, v)
 	}
+	return all.declarations(), nil
+}
+
+// Keep one private copy of each variant in a stable order for the cache.
+func (all sourceVariants) declarations() sourceVariants {
 	slices.SortFunc(all, func(a, b sourceVariant) int { return strings.Compare(a.id, b.id) })
-	return slices.CompactFunc(all, func(a, b sourceVariant) bool { return a.id == b.id }), nil
+	all = slices.CompactFunc(all, func(a, b sourceVariant) bool { return a.id == b.id })
+	for i := range all {
+		all[i].freeze()
+	}
+	return all
 }
 
 func (all sourceVariants) key() string {

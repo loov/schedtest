@@ -100,10 +100,9 @@ func runCompiledTests(variants []TestVariant) error {
 }
 
 func packageTestBinary(ctx context.Context, dir string, variants []TestVariant, inputs *buildInputs) (string, error) {
-	configs := make([]ModelConfig, len(variants))
+	var sources sourceVariants
 	owners := map[string][]variantOwner{}
 	for i, v := range variants {
-		configs[i] = v.Config
 		src, err := sourceConfig(v.Config)
 		if err != nil {
 			return "", err
@@ -116,13 +115,13 @@ func packageTestBinary(ctx context.Context, dir string, variants []TestVariant, 
 		if err := checkSetupForm(fn); err != nil {
 			return "", err
 		}
-		file, line := fn.FileLine(fn.Entry())
-		owners[src.id] = append(owners[src.id], variantOwner{filepath.Clean(file), line})
+		if src.id != "" {
+			sources = append(sources, src)
+			file, line := fn.FileLine(fn.Entry())
+			owners[src.id] = append(owners[src.id], variantOwner{filepath.Clean(file), line})
+		}
 	}
-	sources, err := declaredSources(configs)
-	if err != nil {
-		return "", err
-	}
+	sources = sources.declarations()
 	for i, v := range sources {
 		sites := owners[v.id]
 		slices.SortFunc(sites, func(x, y variantOwner) int { return cmp.Or(cmp.Compare(x.file, y.file), cmp.Compare(x.line, y.line)) })
