@@ -3,10 +3,11 @@ package schedtest
 import (
 	"flag"
 	"fmt"
-	"github.com/loov/schedtest/internal/command"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/loov/schedtest/internal/command"
 )
 
 // RunBenchmark runs a top-level benchmark with compiled scenarios.
