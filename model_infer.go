@@ -13,7 +13,7 @@ import (
 // inferLanes accepts only direct uses of a captured slice and loop variable.
 // An index expression alone cannot establish ownership across suspensions.
 func (v *Executor) inferLanes(first, n int) {
-	if v.mode != inSetup || n < 2 || first < 0 || first > len(v.actors)-n {
+	if n < 2 || first < 0 || first > len(v.actors)-n {
 		panic("invalid actor range in InferLanes")
 	}
 	group := v.actors[first : first+n]
@@ -53,7 +53,7 @@ func (v *Executor) inferLanes(first, n int) {
 		if len(header) != 3 || header[1] != int64(n) {
 			panic(fmt.Sprintf("InferLanes: %s must have %d elements", free.Name(), n))
 		}
-		v.declareColumn(first, header[0], header[1], width(slice.Elem()), slice.Elem())
+		v.declareColumn(first, header[0], header[1], slice.Elem())
 		names = append(names, free.Name())
 		declared[free] = true
 	}

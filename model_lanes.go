@@ -32,16 +32,14 @@ type lanes struct {
 
 // lanes associates a group of actors with their per-actor slices during setup.
 func (v *Executor) lanes(args []ssa.Value) {
-	if v.mode != inSetup {
-		panic("Lanes belongs in scenario setup")
-	}
 	first := int(v.eval(args[1]))
-	base, n, _, size := v.slice(args[2])
-	v.declareColumn(first, base, n, size, args[2].Type().Underlying().(*types.Slice).Elem())
+	base, n, _, _ := v.slice(args[2])
+	v.declareColumn(first, base, n, args[2].Type().Underlying().(*types.Slice).Elem())
 }
 
 // declareColumn records the layout of one slice with an element per lane.
-func (v *Executor) declareColumn(first int, base, n, size int64, elem types.Type) {
+func (v *Executor) declareColumn(first int, base, n int64, elem types.Type) {
+	size := sliceStride(elem)
 	if n < 2 {
 		panic(fmt.Sprintf("Lanes needs at least two elements, got %d", n))
 	}

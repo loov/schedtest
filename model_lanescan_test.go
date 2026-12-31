@@ -19,3 +19,26 @@ func TestLaneCapturedNil(t *testing.T) {
 		}
 	}
 }
+
+// A zero-sized element has an address, but no words to move with its lane.
+func TestLaneEmptyColumn(t *testing.T) {
+	for _, infer := range []bool{false, true} {
+		m, err := CompileCaseWithConfig(ModelConfig{MaxInstructions: 10000}, infer, func(s *Scenario, infer bool) {
+			rows := make([]struct{}, 3)
+			for i := range rows {
+				s.Go("worker", func(*Actor) { rows[i] = struct{}{} })
+			}
+			if infer {
+				InferLanes(s, 0, len(rows))
+			} else {
+				Lanes(s, 0, rows)
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if size := m.model.indexed.columns[0].size; size != 0 {
+			t.Errorf("infer=%v: got a column of %d words for an empty struct", infer, size)
+		}
+	}
+}
