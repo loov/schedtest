@@ -267,3 +267,38 @@ func TestB(t *testing.T){probe(t,"b")}
 		t.Fatal(err, out)
 	}
 }
+
+// The private child tag selects the harness. A managed frame must load
+// the same scenario and imports as the snapshot built by the host.
+func TestChildAnalysisTags(t *testing.T) {
+	dir := docModule(t)
+	if err := os.Mkdir(filepath.Join(dir, "dep"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, src := range map[string]string{
+		"host_test.go": packageHost,
+		"value.go":     "//go:build extra && !schedtest_ssa\n\npackage example\nconst base=1\n",
+		"child.go":     "//go:build extra && schedtest_ssa\n\npackage example\nconst base=2\n",
+		"dep/value.go": "//go:build extra && !schedtest_ssa\n\npackage dep\nconst Count=1\n",
+		"dep/child.go": "//go:build extra && schedtest_ssa\n\npackage dep\nconst Count=3\n",
+		"value_test.go": `package example
+import ("testing"; st "github.com/loov/schedtest"; "doccheck/dep")
+func setup(s *st.Scenario) {
+ s.Go("actor",func(a *st.Actor){ a.Choose("pick",base+dep.Count) })
+}
+func TestValue(t *testing.T){
+ for _,limit:=range []int{0,10000}{
+  cfg:=st.ModelConfig{MaxInstructions:limit}
+  if got:=cfg.Check(t,setup,st.Options{});got.Runs!=2{ t.Fatalf("limit %d: %d paths",limit,got.Runs) }
+ }
+}
+`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, err := goTest(dir, "-tags=extra", "."); err != nil {
+		t.Fatal(err, out)
+	}
+}

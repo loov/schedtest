@@ -872,6 +872,21 @@ func (b Build) TestBinary(dir, out, overlay, tag string, files map[string]string
 	return err
 }
 
+// TestHost reconstructs the source selection that TestBinary used for
+// analysis. The running child's build info records its effective tags as
+// a comma-separated list, even for the older space-separated syntax.
+func TestHost(tag string) Build {
+	for _, setting := range settings() {
+		if setting.Key == "-tags" {
+			tags := strings.Split(setting.Value, ",")
+			original := slices.DeleteFunc(tags, func(t string) bool { return t == tag })
+			// Even an empty list must override GOFLAGS in a go list child.
+			return Build{Flags: []string{"-tags=" + strings.Join(original, ",")}}
+		}
+	}
+	return Build{}
+}
+
 // TestFlags returns the flags for a test binary given GOFLAGS and an
 // optional additional build tag.
 func (b Build) TestFlags(env []string, tag string) []string {

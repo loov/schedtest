@@ -76,6 +76,9 @@ type graphCache struct {
 	graphs   onceCache[graphKey, *managedGraph]
 }
 
+// Both layouts model the host's source. The child tag selects the
+// generated test harness and must stay out of managed reanalysis.
+var scenarioBuild = gosource.TestHost(boundaryTag)
 var directories onceCache[string, gosource.Package]
 var unedited graphCache
 
@@ -123,7 +126,7 @@ func staleScenario(source string) error {
 func (cache *graphCache) analyze(site scenarioOffset, cfg ModelConfig) (*managedGraph, error) {
 	source := site.file
 	if !filepath.IsAbs(source) {
-		meta, err := gosource.Resolve(search.StartDir, trimmedPackage(source))
+		meta, err := scenarioBuild.Resolve(search.StartDir, trimmedPackage(source))
 		if err != nil {
 			return nil, fmt.Errorf("model: locating %s: %w", source, err)
 		}
@@ -152,7 +155,7 @@ func (cache *graphCache) analyze(site scenarioOffset, cfg ModelConfig) (*managed
 
 func (cache *graphCache) load(source string, overlay map[string][]byte) (*scenarioPackage, error) {
 	dir := filepath.Dir(source)
-	meta, err := directories.get(dir, func() (gosource.Package, error) { return gosource.List(dir) })
+	meta, err := directories.get(dir, func() (gosource.Package, error) { return scenarioBuild.List(dir) })
 	if err != nil {
 		return nil, err
 	}
