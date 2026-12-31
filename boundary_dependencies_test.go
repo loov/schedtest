@@ -15,7 +15,7 @@ import (
 // Run real go test commands to exercise the outer result cache. The
 // compiled binary cache has its own key and cannot catch a stale pass.
 func TestChildBuildDependencies(t *testing.T) {
-	for _, mode := range []string{"off", "invalid", "package", "variant", "run-variant", "sibling", "package-sibling", "sibling-add", "empty-embed", "embed", "assembly"} {
+	for _, mode := range []string{"off", "invalid", "package", "manifest", "variant", "run-variant", "sibling", "package-sibling", "sibling-add", "empty-embed", "embed", "assembly"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := docModule(t)
 			cache := t.TempDir()
@@ -58,7 +58,24 @@ func TestValue(t *testing.T){ st.Run(t,func(t *testing.T){
 			const tagged = "//go:build schedtest_ssa\n\npackage example\n"
 			write("child_test.go", tagged+"func init(){n=1}\n")
 			file, change := "child_test.go", tagged+"func init(){n=2}\n"
+			goFlags := "-mod=mod"
 			switch mode {
+			case "manifest":
+				write("host_test.go", packageHost)
+				file = "flags/manifest.json"
+				goFlags += " " + strconv.Quote("-overlay="+filepath.Join(dir, file))
+				manifest := func(name string) string {
+					repl := map[string]string{filepath.Join(dir, "child_test.go"): filepath.Join(dir, "flags", name)}
+					data, err := json.Marshal(map[string]any{"Replace": repl})
+					if err != nil {
+						t.Fatal(err)
+					}
+					return string(data)
+				}
+				write("flags/pass", tagged+"func init(){n=1}\n")
+				write("flags/fail", change)
+				write(file, manifest("pass"))
+				change = manifest("fail")
 			case "package":
 				write("host_test.go", packageHost)
 			case "run-variant":
@@ -178,7 +195,7 @@ TEXT ·N(SB),NOSPLIT,$0-8
 				args := append([]string{"test"}, flags...)
 				cmd := exec.CommandContext(t.Context(), "go", append(args, ".")...)
 				cmd.Dir = dir
-				cmd.Env = append(cmd.Environ(), "GOFLAGS=-mod=mod", "GOPROXY=off", "GOWORK=off", "SCHEDTEST_SSA_CACHE="+cache)
+				cmd.Env = append(cmd.Environ(), "GOFLAGS="+goFlags, "GOPROXY=off", "GOWORK=off", "SCHEDTEST_SSA_CACHE="+cache)
 				out, err := cmd.CombinedOutput()
 				return string(out), err
 			}
@@ -190,7 +207,7 @@ TEXT ·N(SB),NOSPLIT,$0-8
 			if out, err := run(); err != nil {
 				t.Fatal(err, out)
 			}
-			if linked && mode == "package" {
+			if linked && (mode == "package" || mode == "manifest") {
 				if out, err := run(); err != nil || !strings.Contains(out, "(cached)") {
 					t.Fatal("complete graph was not cached", err, out)
 				}

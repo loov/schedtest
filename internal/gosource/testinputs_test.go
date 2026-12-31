@@ -211,3 +211,41 @@ func TestInputModuleVersion(t *testing.T) {
 		t.Error("treated a local replacement as immutable")
 	}
 }
+
+func TestChildSelectionInputs(t *testing.T) {
+	dir := writeModule(t, map[string]string{
+		"go.mod":         "module m\n\ngo 1.27\n",
+		"x.go":           "package m\n",
+		"alternate.mod":  "module m\n\ngo 1.27\n",
+		"workspace.work": "go 1.27\n\nuse .\n",
+		"overlay.json":   "{}",
+	})
+	other := writeModule(t, map[string]string{"overlay.json": "{}"})
+	for _, tc := range []struct {
+		name, flag, path string
+		outside          bool
+	}{
+		{"module", "modfile", filepath.Join(dir, "alternate.mod"), false},
+		{"workspace", "", filepath.Join(dir, "workspace.work"), false},
+		{"overlay", "overlay", filepath.Join(dir, "overlay.json"), false},
+		{"outside", "overlay", filepath.Join(other, "overlay.json"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("GOWORK", "off")
+			var b Build
+			if tc.flag == "" {
+				t.Setenv("GOWORK", tc.path)
+			} else {
+				b.Flags = []string{"-" + tc.flag + "=" + tc.path}
+			}
+			seen := map[string]bool{}
+			log := &TestLog{Observe: func(path string) { seen[path] = true }}
+			if _, err := b.TestInputs(dir, "child", log); err != nil {
+				t.Fatal(err)
+			}
+			if !seen[tc.path] || log.Incomplete != tc.outside {
+				t.Errorf("observed %s = %v, incomplete = %v", tc.path, seen[tc.path], log.Incomplete)
+			}
+		})
+	}
+}

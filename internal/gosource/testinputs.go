@@ -65,11 +65,11 @@ func (b Build) TestInputs(dir, tag string, log *TestLog, variants ...map[string]
 	if !Installed {
 		linked = linkerVars()
 	}
-	root, err := b.goCommand(dir, "env", "-json=false", "GOROOT")
+	toolchain, err := b.goCommand(dir, "env", "-json", "GOROOT", "GOWORK")
 	if err != nil {
 		return zero, err
 	}
-	if err := json.NewEncoder(h).Encode([]any{runtime.Version(), root, settings(), linked, env, keyFlags, keyOverlay, b.Fuzz, b.CoverMode}); err != nil {
+	if err := json.NewEncoder(h).Encode([]any{runtime.Version(), toolchain, settings(), linked, env, keyFlags, keyOverlay, b.Fuzz, b.CoverMode}); err != nil {
 		return zero, err
 	}
 	// Ordinary test binaries omit VCS stamping. A standalone
@@ -197,10 +197,27 @@ func (b Build) TestInputs(dir, tag string, log *TestLog, variants ...map[string]
 			break
 		}
 	}
-	if hostRoot != "" {
-		// Versioned sources are immutable, but the selected module
-		// version can change without altering the host's imports.
-		record(filepath.Join(hostRoot, "go.mod"))
+	if log != nil {
+		// A manifest edit can select new child sources without touching
+		// either the host binary or the previously selected files.
+		var paths struct{ GOWORK string }
+		if err := json.Unmarshal(toolchain, &paths); err != nil {
+			return zero, err
+		}
+		if path, _ := flagValue(flags[0], "overlay"); path != "" {
+			checkRoot(path)
+			log.Observe(path) // Go reads the manifest itself outside the overlay.
+		}
+		if path, _ := flagValue(flags[0], "modfile"); path != "" {
+			checkRoot(path)
+			record(path)
+		} else if hostRoot != "" {
+			record(filepath.Join(hostRoot, "go.mod"))
+		}
+		if path := paths.GOWORK; path != "" && path != "off" {
+			checkRoot(path)
+			record(path)
+		}
 	}
 	if _, err := add(lists[1], nil); err != nil {
 		return zero, err
