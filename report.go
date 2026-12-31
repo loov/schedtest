@@ -205,8 +205,8 @@ func (f *Failure) Error() string {
 		if len(path) < len(f.Path) {
 			fmt.Fprintf(&b, "\nreduced from %d to %d steps", len(f.Path), len(path))
 		}
-		if switches(path) < switches(f.Path) {
-			fmt.Fprintf(&b, "\nreduced from %d to %d actor switches", switches(f.Path), switches(path))
+		if before, after := switches(f.Path), switches(path); after < before {
+			fmt.Fprintf(&b, "\nreduced from %d to %d actor switches", before, after)
 		}
 	}
 	b.WriteString(f.Details)
