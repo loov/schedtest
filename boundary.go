@@ -222,7 +222,12 @@ var (
 
 const boundarySources = "SCHEDTEST_SSA_SOURCES"
 
-// Coalesce simultaneous requests for each source set, then keep just
+type childKey struct {
+	sources string
+	build   gosource.TestKey
+}
+
+// Coalesce simultaneous requests for each build, then keep just
 // the last successful executable. Each variant can be many megabytes.
 type childCache struct {
 	builds sync.Map // key to *childBuild, removed on completion
@@ -235,12 +240,12 @@ type childBuild struct {
 }
 
 type compiledPackage struct {
-	key  string
+	key  childKey
 	code []byte
 	err  error
 }
 
-func (c *childCache) load(ctx context.Context, key string, build func() ([]byte, error)) ([]byte, error) {
+func (c *childCache) load(ctx context.Context, key childKey, build func() ([]byte, error)) ([]byte, error) {
 	own := &childBuild{done: make(chan struct{})}
 	for {
 		if err := ctx.Err(); err != nil {
@@ -290,10 +295,11 @@ func testBinaryForSources(t testing.TB, dir string, sources sourceVariants) (str
 func loadOrBuildChild(b gosource.Build, dir string, sources sourceVariants, log func(...any), observe func(string)) (string, error) {
 	bin := filepath.Join(dir, "compiled.test")
 	built := false
-	key := sources.key()
-	if b.Fuzz {
-		key = "fuzz:" + key
+	settings, err := b.TestKey(startDir)
+	if err != nil {
+		return "", err
 	}
+	key := childKey{sources.key(), settings}
 	if b.Context == nil {
 		b.Context = context.Background()
 	}

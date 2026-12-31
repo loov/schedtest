@@ -283,6 +283,20 @@ func (b Build) listKey(dir, path string) (listKey, error) {
 	return listKey{dir, path, strings.Join(b.flags(env), "\x00"), strings.Join(keys, "\x00"), Installed}, nil
 }
 
+// TestKey identifies a build within a process. Like package listings,
+// it assumes unchanged files and go env defaults for that lifetime.
+type TestKey struct {
+	listKey
+	fuzz bool
+}
+
+// TestKey includes the settings used for package selection and any
+// additional instrumentation requested by the test driver.
+func (b Build) TestKey(dir string) (TestKey, error) {
+	k, err := b.listKey(dir, ".")
+	return TestKey{k, b.Fuzz}, err
+}
+
 // Match lists the packages that a pattern names in the working directory.
 // It leaves errors in a package for go test to report.
 func (b Build) Match(pattern string) ([]Package, error) {

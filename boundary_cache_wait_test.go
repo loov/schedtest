@@ -13,10 +13,11 @@ import (
 func TestChildBuildCancellation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var cache childCache
+		key := childKey{sources: "a"}
 		owner, cancelOwner := context.WithCancel(t.Context())
 		defer cancelOwner()
 		go func() {
-			_, err := cache.load(owner, "a", func() ([]byte, error) {
+			_, err := cache.load(owner, key, func() ([]byte, error) {
 				<-owner.Done()
 				return nil, owner.Err()
 			})
@@ -30,7 +31,7 @@ func TestChildBuildCancellation(t *testing.T) {
 		defer cancelWaiter()
 		left := make(chan error, 1)
 		go func() {
-			_, err := cache.load(waiter, "a", func() ([]byte, error) {
+			_, err := cache.load(waiter, key, func() ([]byte, error) {
 				t.Error("canceled waiter took over")
 				return nil, context.Canceled
 			})
@@ -46,7 +47,7 @@ func TestChildBuildCancellation(t *testing.T) {
 		}
 		for range 2 {
 			go func() {
-				code, err := cache.load(t.Context(), "a", retry)
+				code, err := cache.load(t.Context(), key, retry)
 				if err != nil || string(code) != "new" {
 					t.Errorf("retry: %s, %v", code, err)
 				}

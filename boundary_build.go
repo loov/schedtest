@@ -144,8 +144,8 @@ func typedConfig(fn *ssa.Function, a *analysis) (compiler.Config, error) {
 
 const boundaryTag = "schedtest_ssa"
 
-// Build once per package process. Keep a copy independent of the
-// first test's TempDir so its cleanup cannot race another test.
+// Keep the most recent successful build independent of the first
+// test's TempDir so its cleanup cannot race another test.
 func buildChild(b gosource.Build, dir string, sources sourceVariants) ([]byte, error) {
 	meta, err := b.List(startDir)
 	if err != nil {

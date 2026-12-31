@@ -1,6 +1,7 @@
 package schedtest_test
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -104,5 +105,42 @@ TEXT ·N(SB),NOSPLIT,$0-8
 				t.Fatal("stale test result", err, out)
 			}
 		})
+	}
+}
+
+// Two tests in one package may request the same variants under different
+// build settings. Each compiled child must see its parent's overlay.
+func TestChildBuildEnvironment(t *testing.T) {
+	dir := docModule(t)
+	write := func(name, code string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(code), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	base := write("value.go", "package example\nconst value=\"default\"\n")
+	for _, name := range []string{"a", "b"} {
+		replacement := write(name+".txt", "package example\nconst value=\""+name+"\"\n")
+		data, err := json.Marshal(map[string]any{"Replace": map[string]string{base: replacement}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(name+".json", string(data))
+	}
+	write("example_test.go", `package example
+import ("testing"; "path/filepath"; st "github.com/loov/schedtest")
+func probe(t *testing.T, name string) {
+ path, err:=filepath.Abs(name+".json")
+ if err!=nil { t.Fatal(err) }
+ t.Setenv("GOFLAGS","-mod=mod \"-overlay="+path+"\"")
+ st.Run(t,func(t *testing.T){if value!=name { t.Errorf("got %s, want %s",value,name) }})
+}
+func TestA(t *testing.T){probe(t,"a")}
+func TestB(t *testing.T){probe(t,"b")}
+`)
+	if out, err := goTest(dir, "."); err != nil {
+		t.Fatal(err, out)
 	}
 }
