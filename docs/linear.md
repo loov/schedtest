@@ -97,6 +97,7 @@ func (m queueModel) apply(c Call) (queueModel, Result) {
 		v := m.items[0]
 		copy(m.items[:], m.items[1:m.n])
 		m.n--
+		m.items[m.n] = 0
 		return m, Result{Value: v, OK: true}
 	}
 	if m.n == m.limit {
@@ -152,6 +153,10 @@ reference is `queueModel`, the input is a `Call` and the output is its
 real queue and the model start alike. `Step` returns the model's next
 state and the result the real queue should have produced. It must not
 change its arguments. Here the value receiver copies the entire array.
+The checker uses every field in the reference state as a map key. Pop
+clears the vacated slot so empty queues compare equal regardless of
+their previous contents.
+
 The reference state must be comparable. Use an array of comparable
 elements for a fixed-size buffer. A slice or map cannot be a field of
 the state itself. A pointer can refer to either, but every state must
@@ -254,11 +259,12 @@ if failure != nil {
 }
 ```
 
-The returned schedule belongs to the reduced case. To compare it with
-Go, compile that case with `queueSpec.Compile(small)` and pass the error
-to `m.ReplayNative(t, failure)`. Native replay controls input choices
-and explicit steps. The runtime can order internal operations
-differently.
+The returned schedule belongs to the reduced case. The broken queue
+requires a switch between checking capacity and appending. The model
+can switch at an implicit lock operation there. Native replay cannot
+request that switch. To compare the failure with Go, record a scenario
+with an explicit `a.Step` at that gap and use its schedule for
+[native comparison](replay.md#native-comparison).
 
 To keep the reduced case as a regression test, extract the
 `*schedtest.Failure` with `errors.As(failure, &f)` and write a new test
