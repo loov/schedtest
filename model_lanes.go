@@ -149,6 +149,16 @@ type laneFrame struct {
 	pins laneSet
 }
 
+// laneContinuation copies just the state identified by frameID.
+// A wait can change without changing the saved frame.
+func (t *thread) laneContinuation() thread {
+	return (thread{
+		started: t.started, builtin: t.builtin, removing: t.removing,
+		frameID: t.frameID, wake: t.wake, frames: t.frames, stack: t.stack,
+		gate: t.gate, stopsTimer: t.stopsTimer, variants: t.variants,
+	}).clone()
+}
+
 // relative encodes a suspended frame relative to its lane so equivalent actors
 // can share a key.
 func (s *image) relative(t *thread, index int) laneFrame {
@@ -161,7 +171,7 @@ func (s *image) relative(t *thread, index int) laneFrame {
 		return f
 	}
 	// The waits can change without the frame, so laneActor adds them.
-	local := (thread{started: t.started, builtin: t.builtin, removing: t.removing, frameID: t.frameID, wake: t.wake, frames: t.frames, stack: t.stack, gate: t.gate, stopsTimer: t.stopsTimer, variants: t.variants}).clone()
+	local := t.laneContinuation()
 	l.loaded = false
 	pins := s.actorRefs(l.first+index, &local)
 	s.save(&local)
