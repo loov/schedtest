@@ -45,8 +45,7 @@ type input struct {
 	data []byte
 }
 
-func stageNative(pkg gosource.Package, dir string, replace map[string]string) (err error) {
-	defer catchDiagnostic(&err)
+func stageNative(pkg gosource.Package, dir string, replace map[string]string) error {
 	var inputs []input
 	native := false
 	for i, base := range slices.Concat(pkg.GoFiles, pkg.TestGoFiles, pkg.XTestGoFiles) {
