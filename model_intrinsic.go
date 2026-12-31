@@ -218,14 +218,14 @@ func (op *intrinsic) String() string {
 // context.AfterFunc returns.
 var intrinsics map[string]*intrinsic
 
-// partial lists the word functions that can panic.
-var partial = map[string]bool{
-	// A negative count, or a result that is too long.
-	"strings.Repeat": true, "strings.Replace": true, "strings.ReplaceAll": true, "strings.Join": true,
-	"strconv.FormatUint": true, "strconv.Quote": true,
-	// A zero divisor, or a quotient that overflows.
-	"bits.Div": true, "bits.Div32": true, "bits.Div64": true, "bits.Rem": true, "bits.Rem32": true, "bits.Rem64": true,
+// A word operation can fail unless its adapter explicitly promises
+// to return a result for all inputs, including at the allocation limit.
+type wordOperation struct {
+	use intrinsicUse
+	run wordFunc
 }
+
+const partial intrinsicUse = 0
 
 // The handlers reach code that looks up an operation, so an initializer in the
 // declaration would be a cycle.
@@ -490,13 +490,10 @@ func init() {
 			return v.choose(a[0], a[1], v.Len(a[2]))
 		}, use: writesNone | invisible | comparesNone, gap: noGap, in: modes(parks, parks, parks, parks, parks)},
 	}
-	for _, functions := range []map[string]wordFunc{stringFunctions, bitFunctions, floatFunctions} {
+	for _, functions := range []map[string]wordOperation{stringFunctions, bitFunctions, floatFunctions} {
 		for name, f := range functions {
-			use := invisible | quiet | computes | comparesNone
-			if !partial[name] {
-				use |= total
-			}
-			intrinsics[name] = &intrinsic{run: compute(f), use: use, gap: noGap, in: anywhere}
+			use := invisible | quiet | computes | comparesNone | f.use
+			intrinsics[name] = &intrinsic{run: compute(f.run), use: use, gap: noGap, in: anywhere}
 		}
 	}
 	basic := []string{"Load", "Store", "Swap", "CompareAndSwap"}
@@ -741,16 +738,16 @@ func intrinsicName(fn *ssa.Function) string {
 	if pkg == "syscall" && fn.Signature.Recv() != nil && isSpecial(fn.Signature.Recv().Type(), "syscall", "Errno") {
 		return "syscall.Errno." + fn.Name()
 	}
-	if (pkg == "strings" || pkg == "strconv" || pkg == "unicode" || pkg == "unicode/utf8") && fn.Signature.Recv() == nil && stringFunctions[pkg+"."+fn.Name()] != nil {
+	if (pkg == "strings" || pkg == "strconv" || pkg == "unicode" || pkg == "unicode/utf8") && fn.Signature.Recv() == nil && stringFunctions[pkg+"."+fn.Name()].run != nil {
 		return pkg + "." + fn.Name()
 	}
 	if pkg == "errors" && (fn.Name() == "As" || fn.Name() == "New" || fn.Name() == "Join" || fn.Name() == "Is" || fn.Name() == "Unwrap") || pkg == "fmt" && (fn.Name() == "Errorf" || fn.Name() == "Sprintf" || fn.Name() == "Sprint" || fn.Name() == "Sprintln") {
 		return pkg + "." + fn.Name()
 	}
-	if pkg == "math" && fn.Signature.Recv() == nil && floatFunctions["math."+fn.Name()] != nil {
+	if pkg == "math" && fn.Signature.Recv() == nil && floatFunctions["math."+fn.Name()].run != nil {
 		return "math." + fn.Name()
 	}
-	if pkg == "math/bits" && bitFunctions["bits."+fn.Name()] != nil {
+	if pkg == "math/bits" && bitFunctions["bits."+fn.Name()].run != nil {
 		return "bits." + fn.Name()
 	}
 	if pkg == "runtime" && (fn.Name() == "Gosched" || fn.Name() == "Goexit") {

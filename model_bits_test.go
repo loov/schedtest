@@ -89,7 +89,7 @@ func TestBitFunctions(t *testing.T) {
 							t.Errorf("%s%v: got %v, want %v", name, args, got, want)
 						}
 					}()
-					adapter(&v, words{args[0], args[1], args[2]})
+					adapter.run(&v, words{args[0], args[1], args[2]})
 				}()
 				continue
 			}
@@ -105,7 +105,7 @@ func TestBitFunctions(t *testing.T) {
 			for i, x := range in {
 				a[i] = x.Convert(reflect.TypeFor[int64]()).Int()
 			}
-			got := []int64{adapter(&v, a)}
+			got := []int64{adapter.run(&v, a)}
 			if len(want) == 2 {
 				got = v.values[got[0]]
 			}

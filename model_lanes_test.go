@@ -115,15 +115,15 @@ func TestTotal(t *testing.T) {
 	}
 	for name := range stringFunctions {
 		if name != "strings.Join" && !strings.HasPrefix(name, "strings.Split") && name != "strings.Fields" { // these need memory
-			check(name, func(a [4]int64) { stringFunctions[name](&v, a) })
+			check(name, func(a [4]int64) { stringFunctions[name].run(&v, a) })
 		}
 	}
 	for _, name := range []string{"time.Time.Add", "time.Time.Sub"} {
 		check(name, func(a [4]int64) { intrinsics[name].run(&v, runs, nil, a) })
 	}
-	for _, funcs := range []map[string]wordFunc{bitFunctions, floatFunctions} {
+	for _, funcs := range []map[string]wordOperation{bitFunctions, floatFunctions} {
 		for name, fn := range funcs {
-			check(name, func(a [4]int64) { fn(&v, a) })
+			check(name, func(a [4]int64) { fn.run(&v, a) })
 		}
 	}
 	if found == 0 {
@@ -866,5 +866,14 @@ func TestLaneCacheContexts(t *testing.T) {
 	walk := m.model.laneWalk()
 	if walk.startTogether() {
 		t.Fatal("lane walk caches steps of a scenario with contexts")
+	}
+}
+
+func TestPartialTextOperations(t *testing.T) {
+	// Even a valid operand can exceed the per-slice or text limit.
+	for _, name := range []string{"strings.Split", "strings.SplitN", "strings.Fields", "strings.Join", "strings.ToUpper", "strings.ToLower", "strings.Title"} {
+		if intrinsics[name].has(total) {
+			t.Errorf("%s may grow the result beyond a model limit", name)
+		}
 	}
 }

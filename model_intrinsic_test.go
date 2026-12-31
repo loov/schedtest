@@ -518,7 +518,7 @@ func TestIntrinsicWrites(t *testing.T) {
 		"syscall.Errno.Error": plain, "syscall.Errno.Timeout": plain, "syscall.Errno.Temporary": plain,
 		"syscall.Errno.Is": "calls errors.Is, which is tested", "time.Now": noArg, "time.Since": plain, "time.Until": plain,
 	}
-	for _, functions := range []map[string]wordFunc{stringFunctions, bitFunctions, floatFunctions} {
+	for _, functions := range []map[string]wordOperation{stringFunctions, bitFunctions, floatFunctions} {
 		for name := range functions {
 			if name != "strings.Join" {
 				untested[name] = plain

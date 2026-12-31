@@ -70,54 +70,54 @@ func quoteText(s string) string {
 }
 
 // These text functions run on the host. Strings are text IDs.
-var stringFunctions = map[string]wordFunc{
-	"strconv.Itoa":       func(v *Executor, a words) int64 { return v.str(strconv.Itoa(int(a[0]))) },
-	"strconv.FormatBool": func(v *Executor, a words) int64 { return v.str(strconv.FormatBool(a[0] != 0)) },
-	"strconv.FormatUint": func(v *Executor, a words) int64 {
+var stringFunctions = map[string]wordOperation{
+	"strconv.Itoa":       {total, func(v *Executor, a words) int64 { return v.str(strconv.Itoa(int(a[0]))) }},
+	"strconv.FormatBool": {total, func(v *Executor, a words) int64 { return v.str(strconv.FormatBool(a[0] != 0)) }},
+	"strconv.FormatUint": {partial, func(v *Executor, a words) int64 {
 		if a[1] < 2 || a[1] > 36 {
 			panic(libraryPanic("strconv: illegal AppendInt/FormatInt base"))
 		}
 		return v.str(strconv.FormatUint(uint64(a[0]), int(a[1])))
-	},
-	"strconv.QuoteRune": func(v *Executor, a words) int64 { return v.str(strconv.QuoteRune(rune(a[0]))) },
-	"strconv.Quote":     textMap(quoteText),
-	"unicode/utf8.DecodeRuneInString": func(v *Executor, a words) int64 {
+	}},
+	"strconv.QuoteRune": {total, func(v *Executor, a words) int64 { return v.str(strconv.QuoteRune(rune(a[0]))) }},
+	"strconv.Quote":     {partial, textMap(quoteText)},
+	"unicode/utf8.DecodeRuneInString": {total, func(v *Executor, a words) int64 {
 		r, n := utf8.DecodeRuneInString(v.text[a[0]])
 		return v.pack(int64(r), int64(n))
-	},
-	"unicode/utf8.FullRuneInString": func(v *Executor, a words) int64 {
+	}},
+	"unicode/utf8.FullRuneInString": {total, func(v *Executor, a words) int64 {
 		return boolWord(utf8.FullRuneInString(v.text[a[0]]))
-	},
-	"unicode.IsSpace": func(_ *Executor, a words) int64 { return boolWord(unicode.IsSpace(rune(a[0]))) },
-	"strings.ContainsRune": func(v *Executor, a words) int64 {
+	}},
+	"unicode.IsSpace": {total, func(_ *Executor, a words) int64 { return boolWord(unicode.IsSpace(rune(a[0]))) }},
+	"strings.ContainsRune": {total, func(v *Executor, a words) int64 {
 		return boolWord(strings.ContainsRune(v.text[a[0]], rune(a[1])))
-	},
-	"strings.Contains":    textPredicate(strings.Contains),
-	"strings.HasPrefix":   textPredicate(strings.HasPrefix),
-	"strings.HasSuffix":   textPredicate(strings.HasSuffix),
-	"strings.EqualFold":   textPredicate(strings.EqualFold),
-	"strings.ContainsAny": textPredicate(strings.ContainsAny),
-	"strings.Index":       textIndex(strings.Index),
-	"strings.LastIndex":   textIndex(strings.LastIndex),
-	"strings.IndexAny":    textIndex(strings.IndexAny),
-	"strings.Count":       textIndex(strings.Count),
-	"strings.Compare":     textIndex(strings.Compare),
-	"strings.Title":       textMap(strings.Title), //nolint:staticcheck // Match callers of the legacy API, including Go's JSON tests.
-	"strings.ToLower":     textMap(strings.ToLower),
-	"strings.ToUpper":     textMap(strings.ToUpper),
-	"strings.TrimSpace":   textMap(strings.TrimSpace),
-	"strings.Trim":        textJoin(strings.Trim),
-	"strings.TrimLeft":    textJoin(strings.TrimLeft),
-	"strings.TrimRight":   textJoin(strings.TrimRight),
-	"strings.TrimPrefix":  textJoin(strings.TrimPrefix),
-	"strings.TrimSuffix":  textJoin(strings.TrimSuffix),
-	"strings.ReplaceAll": func(v *Executor, a words) int64 {
+	}},
+	"strings.Contains":    {total, textPredicate(strings.Contains)},
+	"strings.HasPrefix":   {total, textPredicate(strings.HasPrefix)},
+	"strings.HasSuffix":   {total, textPredicate(strings.HasSuffix)},
+	"strings.EqualFold":   {total, textPredicate(strings.EqualFold)},
+	"strings.ContainsAny": {total, textPredicate(strings.ContainsAny)},
+	"strings.Index":       {total, textIndex(strings.Index)},
+	"strings.LastIndex":   {total, textIndex(strings.LastIndex)},
+	"strings.IndexAny":    {total, textIndex(strings.IndexAny)},
+	"strings.Count":       {total, textIndex(strings.Count)},
+	"strings.Compare":     {total, textIndex(strings.Compare)},
+	"strings.Title":       {partial, textMap(strings.Title)}, //nolint:staticcheck // Match callers of the legacy API, including Go's JSON tests.
+	"strings.ToLower":     {partial, textMap(strings.ToLower)},
+	"strings.ToUpper":     {partial, textMap(strings.ToUpper)},
+	"strings.TrimSpace":   {total, textMap(strings.TrimSpace)},
+	"strings.Trim":        {total, textJoin(strings.Trim)},
+	"strings.TrimLeft":    {total, textJoin(strings.TrimLeft)},
+	"strings.TrimRight":   {total, textJoin(strings.TrimRight)},
+	"strings.TrimPrefix":  {total, textJoin(strings.TrimPrefix)},
+	"strings.TrimSuffix":  {total, textJoin(strings.TrimSuffix)},
+	"strings.ReplaceAll": {partial, func(v *Executor, a words) int64 {
 		return replace(v, "strings.ReplaceAll", a, -1)
-	},
-	"strings.Replace": func(v *Executor, a words) int64 {
+	}},
+	"strings.Replace": {partial, func(v *Executor, a words) int64 {
 		return replace(v, "strings.Replace", a, int(a[3]))
-	},
-	"strings.Repeat": func(v *Executor, a words) int64 {
+	}},
+	"strings.Repeat": {partial, func(v *Executor, a words) int64 {
 		if a[1] < 0 {
 			panic(libraryPanic("strings: negative Repeat count"))
 		}
@@ -127,20 +127,20 @@ var stringFunctions = map[string]wordFunc{
 			checkText("strings.Repeat", int64(n))
 		}
 		return v.str(strings.Repeat(v.text[a[0]], int(a[1])))
-	},
-	"strings.IndexByte": func(v *Executor, a words) int64 {
+	}},
+	"strings.IndexByte": {total, func(v *Executor, a words) int64 {
 		return int64(strings.IndexByte(v.text[a[0]], byte(a[1])))
-	},
-	"strings.LastIndexByte": func(v *Executor, a words) int64 {
+	}},
+	"strings.LastIndexByte": {total, func(v *Executor, a words) int64 {
 		return int64(strings.LastIndexByte(v.text[a[0]], byte(a[1])))
-	},
-	"strings.Cut": func(v *Executor, a words) int64 {
+	}},
+	"strings.Cut": {total, func(v *Executor, a words) int64 {
 		before, after, found := strings.Cut(v.text[a[0]], v.text[a[1]])
 		return v.pack(v.str(before), v.str(after), boolWord(found))
-	},
-	"strings.CutPrefix": textCut(strings.CutPrefix),
-	"strings.CutSuffix": textCut(strings.CutSuffix),
-	"strings.Join": func(v *Executor, a words) int64 {
+	}},
+	"strings.CutPrefix": {total, textCut(strings.CutPrefix)},
+	"strings.CutSuffix": {total, textCut(strings.CutSuffix)},
+	"strings.Join": {partial, func(v *Executor, a words) int64 {
 		var parts []string
 		n := int64(0)
 		if a[0] != 0 {
@@ -153,18 +153,18 @@ var stringFunctions = map[string]wordFunc{
 		}
 		checkText("strings.Join", n-int64(len(v.text[a[1]])))
 		return v.str(strings.Join(parts, v.text[a[1]]))
-	},
-	"strings.Split": func(v *Executor, a words) int64 {
+	}},
+	"strings.Split": {partial, func(v *Executor, a words) int64 {
 		return v.splitText(v.text[a[0]], v.text[a[1]], -1)
-	},
-	"strings.SplitN": func(v *Executor, a words) int64 {
+	}},
+	"strings.SplitN": {partial, func(v *Executor, a words) int64 {
 		n := int(a[2])
 		if n == 0 {
 			return 0
 		}
 		return v.splitText(v.text[a[0]], v.text[a[1]], n)
-	},
-	"strings.Fields": func(v *Executor, a words) int64 {
+	}},
+	"strings.Fields": {partial, func(v *Executor, a words) int64 {
 		var parts []string
 		for part := range strings.FieldsSeq(v.text[a[0]]) {
 			if parts = append(parts, part); len(parts) > maxWords {
@@ -172,7 +172,7 @@ var stringFunctions = map[string]wordFunc{
 			}
 		}
 		return v.texts(parts, len(parts))
-	},
+	}},
 }
 
 // splitText bounds both the result and the slice of string headers that
