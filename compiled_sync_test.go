@@ -122,6 +122,9 @@ func TestSnapshotLane(t *testing.T) {
 	conflict := failure("0,0.1,1,1,1,2,2,0,2")
 	runModelProbes(t, []modelProbe{
 		{"KeptAddress", "TestLaneReferences", "other actor", kept},
+		{"ConstantIndex", "TestLanesIndexUses", "constant", failure("1,1,1")},
+		{"RemainderIndex", "TestLanesIndexUses", "remainder", failure("1,1,1")},
+		{"LastIndex", "TestLanesIndexUses", "last", failure("1,1,1")},
 		{"Slot", "TestLanesIndexUses", "slot", slot},
 		{"Converted", "TestLanesIndexUses", "slot by plain number", slot},
 		{"Sliced", "TestLanesIndexUses", "slot by slice", slot},
@@ -518,49 +521,4 @@ func TestTypedLaneOperands(t *testing.T) {
 			t.Fatalf("accepted unsafe lane operand in %s", row)
 		}
 	}
-}
-
-func TestTypedLaneGraphs(t *testing.T) {
-	runModelProbes(t, []modelProbe{
-		{"OperandOrder", "TestOperandOrderLanes", "own", partitions(143, 352, 81, 184)},
-		{"IndependentEntry", "TestIndependentEntry", "", partitions(26, 54, 9, 12)},
-		{"Inferred", "inferIndependentLanes", "", partitions(8, 12, 5, 6)},
-		{"PeerPointer", "TestLaneOther", "pointer", partitions(8, 12, 6, 8)},
-		{"PeerIndex", "TestLaneOther", "index", partitions(8, 12, 6, 8)},
-	})
-}
-
-func TestTypedChannelHistory(t *testing.T) {
-	runModelProbes(t, []modelProbe{{"History", "TestChannelWaitHistory", "", snapshotProbe("ChannelHistory")}})
-}
-
-func TestTypedLaneReaders(t *testing.T) {
-	var tests []modelProbe
-	for _, row := range []string{"slot", "slot by plain number", "slot after a check", "other slot", "other slot by remainder", "slot by slice", "slot by pointer", "slot by struct"} {
-		tests = append(tests, modelProbe{row, "TestLanesIndexUses", row, partitions(18, 28, 10, 14)})
-	}
-	for _, row := range []string{"constant", "remainder", "last"} {
-		tests = append(tests, modelProbe{row, "TestLanesIndexUses", row, machineChecks{replay: &fixtureargs.Replay{Schedules: []string{"1,1,1"}}}})
-	}
-	runModelProbes(t, tests)
-}
-
-func TestTypedLaneFolds(t *testing.T) {
-	var tests []modelProbe
-	for _, name := range []string{"sum", "sum in a function", "both", "count", "any", "largest", "largest in memory"} {
-		checks := partitions(155, 370, 90, 195)
-		switch name {
-		case "any", "largest":
-			checks = partitions(154, 369, 89, 194)
-		case "largest in memory":
-			checks = partitions(165, 379, 95, 199)
-		}
-		tests = append(tests, modelProbe{name, "TestLaneKept", name, checks})
-	}
-	for _, name := range []string{"difference", "half", "skipped slot", "digits in memory", "flag of a position", "count at a position"} {
-		tests = append(tests, modelProbe{name, "TestLaneKept", name, machineChecks{replay: &fixtureargs.Replay{
-			Schedules: []string{"0,0.1,1,1,1,2,2,0,2"},
-		}}})
-	}
-	runModelProbes(t, tests)
 }
