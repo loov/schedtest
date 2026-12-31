@@ -12,6 +12,8 @@ import (
 	"github.com/loov/schedtest/internal/gosource"
 )
 
+const nativePath = "github.com/loov/schedtest/native"
+
 // nativeCalls saves the actor and wraps native calls. The receiver
 // and arguments still run once in order before the gate. Preserving line
 // numbers lets schedtest.Check find inline scenarios.
@@ -29,6 +31,14 @@ func (reach *nativeReach) nativeCalls(file *ast.File, data []byte) []byte {
 	}
 	var out bytes.Buffer
 	offset := 0
+	// A shared actor may name schedtest.Actor without importing native.
+	// Add the wrapper's State import on the package line so that positions
+	// of inline scenarios still match the original file.
+	if imports[nativePath] == nil {
+		offset = s.fs.PositionFor(file.Name.End(), false).Offset
+		out.Write(data[:offset])
+		fmt.Fprintf(&out, "; import %sNative %q", prefix, nativePath)
+	}
 	stepped := map[*ast.Ident]bool{} // methods of the calls that walk rewrote
 	// walk rewrites native calls made directly by an actor literal. Calls in
 	// nested literals or go statements would run on another goroutine or
@@ -216,6 +226,9 @@ func (s *source) nativeCall(out *bytes.Buffer, lit *ast.FuncLit, actor *types.Va
 	// reachable by its import name at that position.
 	pkgName := func(path string) string {
 		name := imports[path]
+		if path == nativePath && name == nil {
+			return prefix + "Native"
+		}
 		if name == nil || name.Name() == "." || name.Name() == "_" {
 			s.fail(recv, "import "+path+" by name for the native method wrapper")
 		}
@@ -300,7 +313,7 @@ func (s *source) nativeCall(out *bytes.Buffer, lit *ast.FuncLit, actor *types.Va
 	// Match the labels of generated native wrappers, which do not depend
 	// on how the test spells the receiver type.
 	label := types.Unalias(ptr.Elem()).(*types.Named).Obj().Name() + "." + method.Name()
-	fmt.Fprintf(out, ")(%s){defer %sActor.Enter(%q,func(%sState *%s.State){%s})();", strings.Join(results, ","), prefix, label, prefix, pkgName("github.com/loov/schedtest/native"), encode.String())
+	fmt.Fprintf(out, ")(%s){defer %sActor.Enter(%q,func(%sState *%s.State){%s})();", strings.Join(results, ","), prefix, label, prefix, pkgName(nativePath), encode.String())
 	if len(results) > 0 {
 		out.WriteString("return ")
 	}

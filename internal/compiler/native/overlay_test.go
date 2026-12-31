@@ -777,3 +777,36 @@ func launch(a *st.Actor, f func(*st.Actor)) {`
 		})
 	}
 }
+
+// A setup shared with the compiled runner can live in its own file.
+// Only the test that calls native.Check needs to import native.
+func TestNativeSharedActors(t *testing.T) {
+	overlayModule(t, map[string]string{
+		"box.go": overlayBox,
+		"actors_test.go": `package box
+import st "github.com/loov/schedtest"
+type worker = st.Actor
+//schedtest:native
+func setup(s *st.Scenario) {
+	var b Box
+	s.Go("one", func(a *worker) { b.Add(1) })
+	s.Go("two", func(a *st.Actor) { b.Add(2) })
+}
+`,
+		"native_test.go": `package box
+import ("testing"; "github.com/loov/schedtest/native")
+func TestSteps(t *testing.T) {
+	var steps int
+	native.Check(t, setup, native.Options{Trace: func(path []native.Choice) {
+		for _, c := range path {
+			if c.Label == "Box.Add" { steps++ }
+		}
+	}})
+	if steps == 0 { t.Fatal("no gates") }
+}
+`,
+	})
+	if out, err := testOverlay(t); err != nil {
+		t.Fatal(err, out)
+	}
+}
