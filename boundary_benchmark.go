@@ -3,6 +3,7 @@ package schedtest
 import (
 	"flag"
 	"fmt"
+	"github.com/loov/schedtest/internal/command"
 	"os"
 	"strings"
 	"testing"
@@ -33,7 +34,7 @@ func RunBenchmark(b *testing.B, body func(*testing.B)) {
 		return
 	}
 	b.StopTimer()
-	filter, err := childFilter(b.Name(), flag.Lookup("test.bench").Value.String())
+	filter, err := command.ChildFilter(b.Name(), flag.Lookup("test.bench").Value.String())
 	if err != nil {
 		b.Fatal(err)
 	}

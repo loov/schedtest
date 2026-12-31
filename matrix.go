@@ -4,10 +4,9 @@ import (
 	"fmt"
 	"iter"
 	"slices"
-	"strconv"
-	"strings"
 	"testing"
-	"unicode"
+
+	"github.com/loov/schedtest/internal/command"
 )
 
 // Product enumerates every combination, with the last input varying
@@ -121,7 +120,7 @@ func validateCases[T any](cases []T, name func(T) string, opts Options) ([]strin
 	seen := map[string]bool{}
 	for i, c := range cases {
 		label := name(c)
-		key := subtestName(label)
+		key := command.RewriteName(label)
 		if label == "" || seen[key] {
 			return nil, fmt.Errorf("schedtest: empty or duplicate case name %q", label)
 		}
@@ -129,22 +128,4 @@ func validateCases[T any](cases []T, name func(T) string, opts Options) ([]strin
 		labels[i] = label
 	}
 	return labels, nil
-}
-
-// subtestName rewrites a name as go test does: spaces become underscores
-// and unprintable runes their escapes.
-func subtestName(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		switch {
-		case unicode.IsSpace(r):
-			b.WriteByte('_')
-		case !strconv.IsPrint(r):
-			q := strconv.QuoteRune(r)
-			b.WriteString(q[1 : len(q)-1])
-		default:
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
 }

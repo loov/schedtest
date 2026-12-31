@@ -62,24 +62,6 @@ func TestRunSelection(t *testing.T) {
 	}
 }
 
-func TestChildFilter(t *testing.T) {
-	for _, tc := range []struct{ pattern, want string }{
-		{"", "^TestGroup$"},
-		{"Test/first|TestGroup/second", "^TestGroup$/first|^TestGroup$/second"},
-		{"Group/[a|b]/(c/d)|Other/z", "^TestGroup$/[a|b]/(c/d)"},
-		{"[T/|]estGroup/x", "^TestGroup$/x"},
-		{"Other/z|Group/(a|b)/c", "^TestGroup$/(a|b)/c"},
-		{"Other/z|Group/x\\|y", "^TestGroup$/x\\|y"},
-		{"TestGro(up|und)/x|Group/y", "^TestGroup$/x|^TestGroup$/y"},
-		{"/sub", "^TestGroup$/sub"},
-	} {
-		got, err := childFilter("TestGroup", tc.pattern)
-		if err != nil || got != tc.want {
-			t.Errorf("%q: got %q, %v, want %q", tc.pattern, got, err, tc.want)
-		}
-	}
-}
-
 func setTestOverlay(t *testing.T, edits map[string]string) {
 	t.Helper()
 	// Forward test fixture edits through both go commands.
@@ -208,18 +190,6 @@ func TestRunLinePaths(t *testing.T) {
 	}
 }
 
-func TestChildFilterWhitespace(t *testing.T) {
-	for _, name := range []string{"Test_A", "Benchmark_A"} {
-		for _, sep := range []string{" ", "\t", "\u2003"} {
-			pattern := strings.Replace(name, "_", sep, 1) + "/bad|" + name + "/good"
-			want := "^" + name + "$/bad|^" + name + "$/good"
-			if got, err := childFilter(name, pattern); got != want || err != nil {
-				t.Errorf("%q: got %q, %v", pattern, got, err)
-			}
-		}
-	}
-}
-
 func TestChildBuildReuse(t *testing.T) {
 	var cache childCache
 	attempts := 0
@@ -242,22 +212,6 @@ func TestChildBuildReuse(t *testing.T) {
 		got, err := cache.load(t.Context(), childKey{sources: tc.key}, build)
 		if err != nil || len(got) != 1 || got[0] != tc.attempt {
 			t.Fatalf("%s: got %v, %v", tc.key, got, err)
-		}
-	}
-}
-
-func TestPackageFlag(t *testing.T) {
-	for _, tc := range []struct {
-		args []string
-		want string
-	}{
-		{[]string{"-test.run", "-test.fuzz=X"}, ""},
-		{[]string{"-test.v", "--test.fuzz", "X"}, "X"},
-		{[]string{"-test.fuzz=X", "-test.fuzz="}, ""},
-		{[]string{"--", "-test.fuzz=X"}, ""},
-	} {
-		if got := packageFlag(tc.args, "test.fuzz"); got != tc.want {
-			t.Errorf("%v: got %q, want %q", tc.args, got, tc.want)
 		}
 	}
 }

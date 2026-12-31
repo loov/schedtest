@@ -8,15 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
-	"unicode"
 
 	"github.com/loov/schedtest/internal/command"
 	"github.com/loov/schedtest/internal/gosource"
@@ -73,7 +70,7 @@ func RunWithVariants(t *testing.T, configs []ModelConfig, body func(*testing.T))
 		runBody(t, body)
 		return
 	}
-	filter, err := childFilter(t.Name(), flag.Lookup("test.run").Value.String())
+	filter, err := command.ChildFilter(t.Name(), flag.Lookup("test.run").Value.String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +142,7 @@ func runBoundary(t testing.TB, kind string, sources sourceVariants, flags []stri
 		inputs = filepath.Join(dir, "inputs")
 		args = append(args, "-test.testlogfile="+inputs)
 	}
-	args, err = appendTestArgs(args, os.Args[1:])
+	args, err = command.AppendPackageArgs(args, os.Args[1:])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,152 +377,4 @@ func runBody(t *testing.T, body func(*testing.T)) {
 		}
 	})
 	body(t)
-}
-
-// Restrict each matching alternative to this top-level test and keep
-// its subtest filters. Like testing, split at unescaped separators
-// outside parentheses and character classes.
-func childFilter(name, pattern string) (string, error) {
-	exact := "^" + regexp.QuoteMeta(name) + "$"
-	if !strings.Contains(pattern, "/") {
-		return exact, nil
-	}
-	var matches []string
-	var brackets, parens int
-	start, slash := 0, -1
-	for i := 0; i <= len(pattern); i++ {
-		if i < len(pattern) {
-			switch pattern[i] {
-			case '\\':
-				i++
-				continue
-			case '[':
-				brackets++
-			case ']':
-				brackets = max(0, brackets-1)
-			case '(':
-				if brackets == 0 {
-					parens++
-				}
-			case ')':
-				if brackets == 0 {
-					parens--
-				}
-			case '/':
-				if brackets == 0 && parens == 0 && slash < 0 {
-					slash = i
-				}
-			}
-			if pattern[i] != '|' || brackets != 0 || parens != 0 {
-				continue
-			}
-		}
-		if slash < 0 {
-			slash = i
-		}
-		found, err := regexp.MatchString(testPattern(pattern[start:slash]), name)
-		if err != nil {
-			return "", err
-		}
-		if found {
-			matches = append(matches, exact+pattern[slash:i])
-		}
-		start, slash = i+1, -1
-	}
-	if len(matches) == 0 {
-		return "", fmt.Errorf("schedtest: cannot match %s with filter %q", name, pattern)
-	}
-	return strings.Join(matches, "|"), nil
-}
-
-// testing normalizes both the names and each component of the filter.
-// Leave the suffix to the child, where testing applies the same rewrite.
-func testPattern(pattern string) string {
-	var out strings.Builder
-	for _, r := range pattern {
-		switch {
-		case unicode.IsSpace(r):
-			out.WriteByte('_')
-		case !strconv.IsPrint(r):
-			quoted := strconv.QuoteRune(r)
-			out.WriteString(quoted[1 : len(quoted)-1])
-		default:
-			out.WriteRune(r)
-		}
-	}
-	return out.String()
-}
-
-// Copy package flags as passed, including repeated flags and values
-// beginning with a dash. Value.String need not be a valid argument
-// to Set. The testing flags belong to the parent and are handled above.
-func appendTestArgs(dst, args []string) ([]string, error) {
-	for len(args) > 0 {
-		arg := args[0]
-		if arg == "--" || arg == "-" || !strings.HasPrefix(arg, "-") {
-			dst = append(dst, "--")
-			if arg == "--" {
-				args = args[1:]
-			}
-			return append(dst, args...), nil
-		}
-		key, _, n, err := testArgument(args)
-		if err != nil {
-			return nil, err
-		}
-		if !testingFlag(key) {
-			dst = append(dst, args[:n]...)
-		}
-		args = args[n:]
-	}
-	return dst, nil
-}
-
-// A package can register its own flags under test. Only filter the
-// driver's private flags and those go test passes on to testing.
-func testingFlag(key string) bool {
-	name, ok := strings.CutPrefix(key, "test.")
-	if !ok {
-		return false
-	}
-	switch name {
-	case "fuzzcachedir", "fuzzworker", "gocoverdir", "paniconexit0", "testlogfile":
-		return true
-	}
-	_, known := command.TestFlags[name]
-	return known
-}
-
-// Inspect one flag without running the setter of a package flag in the
-// host. A detached value can look like another flag.
-func testArgument(args []string) (key, value string, n int, err error) {
-	key, value, joined := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(args[0], "-"), "-"), "=")
-	f := flag.Lookup(key)
-	if f == nil {
-		return "", "", 0, fmt.Errorf("schedtest: unrecognized parent test flag %q", key)
-	}
-	b, ok := f.Value.(interface{ IsBoolFlag() bool })
-	if joined || ok && b.IsBoolFlag() {
-		return key, value, 1, nil
-	}
-	if len(args) < 2 {
-		return "", "", 0, fmt.Errorf("schedtest: missing value for %q", key)
-	}
-	return key, args[1], 2, nil
-}
-
-// TestMain runs before testing parses the arguments.
-func packageFlag(args []string, name string) string {
-	var result string
-	for len(args) > 0 && args[0] != "--" && args[0] != "-" && strings.HasPrefix(args[0], "-") {
-		key, value, n, err := testArgument(args)
-		if err != nil {
-			break
-		}
-		if key == name {
-			result = value
-		}
-		args = args[n:]
-	}
-	return result
 }

@@ -58,9 +58,9 @@ func runCompiledTests(variants []TestVariant) error {
 	defer os.RemoveAll(dir)
 	// This host never calls testing.M.Run, so only the child has an
 	// active test log. Add the build inputs after it closes the log.
-	log := packageFlag(os.Args[1:], "test.testlogfile")
+	log := command.PackageFlag(os.Args[1:], "test.testlogfile")
 	// The testing driver returns before opening the log in list mode.
-	if packageFlag(os.Args[1:], "test.list") != "" {
+	if command.PackageFlag(os.Args[1:], "test.list") != "" {
 		log = ""
 	}
 	var entries strings.Builder
@@ -131,7 +131,7 @@ func packageTestBinary(ctx context.Context, dir string, variants []TestVariant, 
 	}
 	b := gosource.Build{
 		Context:   ctx,
-		Fuzz:      packageFlag(os.Args[1:], "test.fuzz") != "",
+		Fuzz:      command.PackageFlag(os.Args[1:], "test.fuzz") != "",
 		CoverMode: testing.CoverMode(),
 	}
 	return loadOrBuildChild(b, dir, sources, func(...any) {}, inputs)
