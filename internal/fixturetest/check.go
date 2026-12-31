@@ -31,6 +31,7 @@ type fixture struct {
 	replay    func(*testing.T, fixtureargs.Replay)
 	rejection string
 	pos       token.Position
+	trimmed   string
 }
 
 // Generated init functions populate the table before any test runs.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"go/scanner"
 	"go/token"
+	"path/filepath"
 
 	st "github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/compiler"
@@ -99,7 +100,14 @@ func (h *host) Bind(fn *ssa.Function, layout compiler.TestLayout) string {
 		} else if d, ok := errors.AsType[*scanner.Error](rejected); ok {
 			pos = d.Pos
 		}
-		h.registrations.Line("@fixture.Rejected(%s,%t,%q,%q,%d)", fn.Name(), shared, rejected.Error(), pos.Filename, pos.Line)
+		// A -trimpath child reports files relative to the import path.
+		// Only source files beside the setup belong to this package.
+		var trimmed string
+		setup := fn.Prog.Fset.Position(fn.Pos())
+		if filepath.Dir(pos.Filename) == filepath.Dir(setup.Filename) {
+			trimmed = filepath.Join(fn.Pkg.Pkg.Path(), filepath.Base(pos.Filename))
+		}
+		h.registrations.Line("@fixture.Rejected(%s,%t,%q,%q,%q,%d)", fn.Name(), shared, rejected.Error(), pos.Filename, trimmed, pos.Line)
 	} else if h.lanes && !shared {
 		h.registrations.Line("@fixture.RegisterLanes(%s,%smachineSSA)", fn.Name(), prefix)
 	} else {

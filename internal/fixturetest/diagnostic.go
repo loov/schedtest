@@ -46,18 +46,17 @@ func checkSource(t *testing.T, k key, pc uintptr) {
 	t.Helper()
 	file, _ := runtime.FuncForPC(pc).FileLine(pc)
 	f := reject(t, k)
-	if !sourceMatches(f.pos, file) {
+	if !sourceMatches(f.pos, f.trimmed, file) {
 		t.Errorf("%s (shared=%t): expected diagnostic in %s, got %v: %s", runtime.FuncForPC(k.pc).Name(), k.shared, file, f.pos, f.rejection)
 	}
 }
 
-func sourceMatches(pos token.Position, file string) bool {
+func sourceMatches(pos token.Position, trimmed, file string) bool {
 	if !pos.IsValid() || pos.Filename == "" || file == "" {
 		return false
 	}
-	// A child built with -trimpath records the package import path.
-	if filepath.IsAbs(pos.Filename) != filepath.IsAbs(file) {
-		return filepath.Base(pos.Filename) == filepath.Base(file)
+	if !filepath.IsAbs(file) && trimmed != "" {
+		return filepath.Clean(trimmed) == filepath.Clean(file)
 	}
 	return filepath.Clean(pos.Filename) == filepath.Clean(file)
 }

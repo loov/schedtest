@@ -18,8 +18,8 @@ func register(k key, f fixture) {
 	fixtures[k] = f
 }
 
-func Rejected(setup any, shared bool, reason, file string, line int) {
-	register(identify(setup, shared), fixture{rejection: reason, pos: token.Position{Filename: file, Line: line}})
+func Rejected(setup any, shared bool, reason, file, trimmed string, line int) {
+	register(identify(setup, shared), fixture{rejection: reason, trimmed: trimmed, pos: token.Position{Filename: file, Line: line}})
 }
 
 func Register[S comparable](setup Setup, shared bool, snapshot func() st.Machine[S]) {
