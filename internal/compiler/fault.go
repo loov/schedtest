@@ -3,7 +3,6 @@ package compiler
 import (
 	"fmt"
 	"go/types"
-	"runtime"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -80,7 +79,7 @@ func IsMakeSlice(x *ssa.Slice) bool {
 
 func makeSlicePanic(op ssa.Value, where, n string, capacity int) string {
 	elem := op.Type().Underlying().(*types.Slice).Elem()
-	size := types.SizesFor("gc", runtime.GOARCH).Sizeof(elem)
+	size := hostSizes.Sizeof(elem)
 	return Fragment("@st.MakeSlicePanic(%q,int64(%s),%d,%d)", where, n, capacity, size)
 }
 

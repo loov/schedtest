@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
-	"runtime"
 	"slices"
 
 	modelruntime "github.com/loov/schedtest/internal/runtime"
@@ -341,7 +340,7 @@ func (c *compiler) emitReslice(x *ssa.Slice) {
 	base, _ := c.sliceSource(x)
 	if IsMakeSlice(x) {
 		elem := x.Type().Underlying().(*types.Slice).Elem()
-		size := types.SizesFor("gc", runtime.GOARCH).Sizeof(elem)
+		size := hostSizes.Sizeof(elem)
 		c.line("{view:=%s", base)
 		n := c.operand(x.High, "length")
 		c.runtimeError(x, fmt.Sprintf("uint64(%s)>%d", n, modelruntime.MaxElements(size, 0)), "makeslice: len out of range")

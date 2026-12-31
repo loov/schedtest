@@ -5,7 +5,6 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
-	"runtime"
 	"slices"
 	"unicode/utf8"
 
@@ -234,7 +233,7 @@ func (c *compiler) fold(v ssa.Value) *ssa.Const {
 // after each operation, before testing a branch or using an array index.
 func setupConstant(v constant.Value, t types.Type) *ssa.Const {
 	if b, ok := t.Underlying().(*types.Basic); ok && b.Info()&types.IsInteger != 0 {
-		bits := uint(types.SizesFor("gc", runtime.GOARCH).Sizeof(t.Underlying())) * 8
+		bits := uint(hostSizes.Sizeof(t.Underlying())) * 8
 		modulus := constant.Shift(constant.MakeInt64(1), token.SHL, bits)
 		mask := constant.BinaryOp(modulus, token.SUB, constant.MakeInt64(1))
 		v = constant.BinaryOp(v, token.AND, mask)
