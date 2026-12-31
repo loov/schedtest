@@ -1244,22 +1244,35 @@ func literalContainer(t types.Type) elementType {
 	return u
 }
 
+// A union can include alternatives ruled out by another embedding.
+// Ask go/types whether every type allowed by the full constraint has
+// the candidate underlying type, including through nested interfaces.
 func literalShape(t types.Type) types.Type {
-	switch u := t.Underlying().(type) {
+	return literalCandidate(t, t)
+}
+
+func literalCandidate(t, candidate types.Type) types.Type {
+	switch u := candidate.Underlying().(type) {
 	case *types.Interface:
 		for e := range u.EmbeddedTypes() {
-			if v := literalShape(e); v != nil {
+			if v := literalCandidate(t, e); v != nil {
 				return v
 			}
 		}
 	case *types.Union:
 		for term := range u.Terms() {
-			if v := literalShape(term.Type()); v != nil {
+			if v := literalCandidate(t, term.Type()); v != nil {
 				return v
 			}
 		}
 	case *types.Array, *types.Slice, *types.Map, *types.Struct:
-		return u
+		if candidate == t {
+			return u
+		}
+		shape := types.NewUnion([]*types.Term{types.NewTerm(true, u)})
+		if types.Satisfies(t, types.NewInterfaceType(nil, []types.Type{shape}).Complete()) {
+			return u
+		}
 	}
 	return nil
 }
