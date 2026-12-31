@@ -54,3 +54,36 @@ func TestSnapshotErrors(t *testing.T) {
 		})
 	}
 }
+
+// Both old and snapshot must copy the entire value. A second embedding
+// can rule out a reference admitted by one term of the first embedding.
+func TestCopyConstraintIntersection(t *testing.T) {
+	const prefix = `package p
+type mixed interface{ ~int | ~[]byte }
+type alias = mixed
+func ok[T any](T) bool { return true }
+`
+	for _, tc := range []struct {
+		constraint string
+		copies     bool
+	}{
+		{"interface{~int | ~[]byte; comparable}", true},
+		{"interface{comparable; alias}", true},
+		{"interface{mixed; ~int | ~*int}", true},
+		{"interface{~[2]bool | ~string | ~[]byte; comparable}", true},
+		{"mixed", false},
+		{"interface{~int | ~*int; comparable}", false},
+		{"interface{~int | ~*int; ~string | ~*int}", false},
+		{"interface{~int | ~[]byte | ~*int; comparable}", false},
+	} {
+		for _, test := range []string{
+			"//schedtest:ensures ok(old(x))\nfunc f[T %s](x T){}\n",
+			"func f[T %s](x T){\n//schedtest:snapshot before = x\n//schedtest:assert ok(before)\n}\n",
+		} {
+			src := prefix + strings.Replace(test, "%s", tc.constraint, 1)
+			if _, err := rewrite(t, "", src); (err == nil) != tc.copies || err != nil && !strings.Contains(err.Error(), "would share memory") {
+				t.Errorf("want copies=%t, got %v\n%s", tc.copies, err, src)
+			}
+		}
+	}
+}

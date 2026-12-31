@@ -882,12 +882,21 @@ func copiesType(t types.Type, within []*types.TypeParam, check func(types.Type) 
 			}
 		}
 	case *types.Union:
+		var safe []*types.Term
 		for term := range u.Terms() {
-			if !check(term.Type()) {
-				return false
+			if check(term.Type()) {
+				safe = append(safe, term)
 			}
 		}
-		return true
+		if len(safe) == u.Len() {
+			return true
+		}
+		// The other embeddings can exclude the remaining terms, as
+		// comparable does for ~[]byte in ~int | ~[]byte.
+		if len(safe) > 0 && len(within) > 0 {
+			allowed := types.NewInterfaceType(nil, []types.Type{types.NewUnion(safe)}).Complete()
+			return types.Satisfies(within[len(within)-1], allowed)
+		}
 	}
 	return false
 }
