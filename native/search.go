@@ -62,6 +62,7 @@ type explorer struct {
 	costs       map[uint64]int
 	path        []decision
 	depth       int
+	beforeClock bool // taking the snapshot before a clock-only run
 	openAtLimit bool // a merged path that replay would stop at MaxSteps
 	scratch     []search.Alternative
 }
@@ -147,6 +148,10 @@ func searchPaths(t *testing.T, setup func(*Scheduler), opts Options) (Stats, err
 		}
 		if err != nil {
 			path := x.choices()
+			if route == nil && x.beforeClock {
+				// A replay of path alone ends before the snapshot.
+				route = append(path, x.path[x.depth].selected())
+			}
 			f := search.NewNativeFailure(x.Runs, err, path, route, x.sites, needsStop, opts)
 			return x.Stats, f
 		}
@@ -315,7 +320,9 @@ func (x *explorer) run(r *Scheduler, limit int, setup func(*Scheduler)) (err err
 		// Include the state that started a time-only cycle. Otherwise
 		// pruning could hide a timer returning directly to that state.
 		if c.Actor < 0 && len(choices) == 1 && len(idle) == 0 && r.State != nil {
+			x.beforeClock = true
 			idle[r.hash()] = true
+			x.beforeClock = false
 		}
 		x.depth++
 		x.Steps++

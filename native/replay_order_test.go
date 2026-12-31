@@ -3,6 +3,7 @@ package native
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/loov/schedtest/internal/search"
 )
@@ -67,5 +68,28 @@ func TestReplayRouteTerminal(t *testing.T) {
 				t.Fatalf("calls %q, replay %+v, error %v", calls, r, err)
 			}
 		})
+	}
+}
+
+// A clock-only path snapshots its first state before advancing time.
+// A panic there leaves an empty trace but needs the pending clock choice
+// to reach the same snapshot on replay.
+func TestReplayClockSnapshot(t *testing.T) {
+	setup := func(s *Scheduler) {
+		s.Delay = func() time.Duration { return time.Second }
+		s.State = func(*State) { panic("initial snapshot") }
+	}
+	for _, opts := range []Options{{}, {Exact: true}, {Schedule: "@1s"}} {
+		st, err := ExploreScheduler(t, setup, opts)
+		f, ok := errors.AsType[*Failure](err)
+		if !ok || !search.Has[*PanicFailure](err) || len(f.Path) != 0 || st.Steps != 0 {
+			t.Fatalf("stats %+v, error %v", st, err)
+		}
+		opts.Schedule = Schedule(f.Reproducer())
+		_, err = ExploreScheduler(t, setup, opts)
+		replay, ok := errors.AsType[*Failure](err)
+		if !ok || !f.Matches(replay) {
+			t.Errorf("schedule %q lost the snapshot panic: %v", opts.Schedule, err)
+		}
 	}
 }
