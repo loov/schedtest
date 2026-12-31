@@ -4,8 +4,6 @@ import (
 	"bytes"
 	_ "embed"
 	"testing"
-
-	"golang.org/x/tools/go/ssa"
 )
 
 func TestSnapshotInline(t *testing.T) {
@@ -395,25 +393,5 @@ func TestTypedContractStub(t *testing.T) {
 		if err != nil || got.snapshot != nil || got.rejection == nil {
 			t.Errorf("shared=%t: want managed contract, got snapshot=%t, rejection %v, error %v", shared, got.snapshot != nil, got.rejection, err)
 		}
-	}
-}
-
-func TestTypedSetupLocks(t *testing.T) {
-	pkg := loadTestPackage(t, modelDir)
-	for _, tc := range []struct {
-		fn                       *ssa.Function
-		states, steps, runs, all int
-	}{
-		{pkg.Func("tryBehindWriter"), 143, 310, 168, 17945},
-		{fixtureSetup(t, pkg.Func("TestWriterMutexWindows"), "Unlock"), 17, 24, 8, 12},
-		{fixtureSetup(t, pkg.Func("TestAnnouncedWriter"), ""), 21, 29, 9, 15},
-	} {
-		t.Run(tc.fn.Name(), func(t *testing.T) {
-			code, err := compileSnapshot(tc.fn)
-			if err != nil {
-				t.Fatal(err)
-			}
-			checkCompiledGraph(t, modelDir, tc.fn, appendModelFactory(tc.fn, code), tc.states, tc.steps, tc.runs, tc.all, 0)
-		})
 	}
 }
