@@ -16,11 +16,11 @@ import (
 func TestRegressionShadowedBuiltins(t *testing.T) {
 	dir := docModule(t)
 	const pkg = `package demo
-import ("testing"; "github.com/loov/schedtest")
+import ("testing"; "github.com/loov/schedtest/machine")
 func new[T any](T) *T { return nil }
 type plan struct{}
 func int() plan { return plan{} }
-func (plan) Replay(t *testing.T, opts schedtest.Options) {
+func (plan) Replay(t *testing.T, opts machine.Options) {
 	if opts.PreemptionBound == nil || *opts.PreemptionBound != 0 { t.Fatal("lost bound") }
 }
 `
@@ -63,26 +63,25 @@ func TestNativeRegressionAudit(t *testing.T) {
 	const pkg = `package demo
 import "github.com/loov/schedtest/native"
 import "github.com/loov/schedtest/machine"
-import "github.com/loov/schedtest"
 func audit(r *native.Scheduler, n *int) {
 	var f native.Fragment
 	r.State = func(st *native.State) { f.Append(st, func(st *native.State) { st.Int(*n) }) }
 }
-func setup(s *schedtest.Scenario) {
+func setup(s *native.Scenario) {
 	n := 0
 	audit(s.Scheduler, &n)
-	s.Go("write", func(*schedtest.Actor) { n++ })
+	s.Go("write", func(*native.Actor) { n++ })
 }
 func plan() machine.Plan[int] {
 	return machine.Plan[int]{
 		Machine: machine.Machine[int]{
 			Actors: 1,
 			Offer: func(n, id int) (string, int) { return "write", 1-n },
-			Resume: func(n int, c schedtest.Choice) int { return n+1 },
+			Resume: func(n int, c native.Choice) int { return n+1 },
 		},
 		Setup: func(r *native.Scheduler, n int, check func(int) error) {
 			audit(r, &n)
-			r.Go(func(a *schedtest.Actor) { if a.Step("write") { n++ } })
+			r.Go(func(a *native.Actor) { if a.Step("write") { n++ } })
 		},
 	}
 }
@@ -97,6 +96,11 @@ func plan() machine.Plan[int] {
 	for name, data := range map[string]string{"demo_test.go": pkg, "plan_test.go": plan.String(), "setup_test.go": setup.String()} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
 			t.Fatal(err)
+		}
+	}
+	for _, src := range []string{plan.String(), setup.String()} {
+		if strings.Contains(src, `"github.com/loov/schedtest"`) {
+			t.Fatalf("standalone replay imported the compiler:\n%s", src)
 		}
 	}
 	for _, test := range []string{"TestPlan", "TestSetup"} {

@@ -27,7 +27,8 @@ func Bool(v bool) string {
 // Regression describes a replay test for a named constructor, setup or spec.
 type Regression struct {
 	Package, Test, Target string
-	Import, Body          string
+	// Runner defaults to the compiled API. Import is an optional additional dependency.
+	Runner, Import, Body string
 	// Names lists other package-level names that Body uses.
 	Names []string
 }
@@ -42,7 +43,10 @@ func (r Regression) WriteBody(w io.Writer) error {
 	}
 	// We have a package name but no destination path. Refuse ambiguous
 	// targets before emitting a test that could import its own package.
-	if r.Package == "schedtest" || r.Import == "github.com/loov/schedtest/"+r.Package {
+	if r.Runner == "" {
+		r.Runner = SchedtestPath
+	}
+	if r.Package == path.Base(r.Runner) || r.Import == "github.com/loov/schedtest/"+r.Package {
 		return fmt.Errorf("cannot rule out a self-import in package %s, use an external test package", r.Package)
 	}
 	suffix, ok := strings.CutPrefix(r.Test, "Test")
@@ -55,12 +59,12 @@ func (r Regression) WriteBody(w io.Writer) error {
 		imports = fmt.Sprintf("; %q", r.Import)
 	}
 	src, err := format.Source([]byte(fmt.Sprintf(`package %s
- import("testing"; "github.com/loov/schedtest"%s)
+ import("testing"; %q%s)
 
  // %s replays the saved schedule for %s.
  func %s(t *testing.T){
  %s
- }`, r.Package, imports, r.Test, r.Target, r.Test, r.Body)))
+ }`, r.Package, r.Runner, imports, r.Test, r.Target, r.Test, r.Body)))
 	if err != nil {
 		return err
 	}

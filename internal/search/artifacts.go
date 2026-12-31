@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"io"
 	"net/url"
+	"path"
 	"reflect"
 	"regexp"
 	"slices"
@@ -122,7 +123,7 @@ func (f *Failure) WriteRegression(w io.Writer, pkg, test, constructor string) er
 	if f.native {
 		method = "Replay"
 	}
-	return f.writeTest(w, pkg, test, constructor, constructor+"()."+method+"(t,opts)", "")
+	return f.writeTest(w, pkg, test, constructor, constructor+"()."+method+"(t,opts)", gosource.MachinePath)
 }
 
 // configSource omits zero fields and protects booleans from shadowing.
@@ -160,7 +161,7 @@ func configSource(cfg ModelConfig, setup string) (string, error) {
 // Script failures replay the commands, including predicate checks.
 func (f *Failure) WriteScenario(w io.Writer, pkg, test, setup string, cfg ModelConfig) error {
 	if f.native {
-		return f.writeTest(w, pkg, test, setup, "native.Check(t,"+setup+",opts)", "github.com/loov/schedtest/native")
+		return f.writeTest(w, pkg, test, setup, "native.Check(t,"+setup+",opts)", gosource.NativePath)
 	}
 	config, err := configSource(cfg, setup)
 	if err != nil {
@@ -170,7 +171,7 @@ func (f *Failure) WriteScenario(w io.Writer, pkg, test, setup string, cfg ModelC
 		return f.script.writeScenario(w, pkg, test, setup, config, f.Cause)
 	}
 	call := scenarioBody(config, "cfg.Check(t,"+setup+",opts)")
-	return f.writeTest(w, pkg, test, setup, call, "")
+	return f.writeTest(w, pkg, test, setup, call, gosource.SchedtestPath)
 }
 
 func scenarioBody(config string, body string) string {
@@ -227,12 +228,12 @@ func durationSource(d time.Duration) string {
 
 // writeTest writes a Go test that replays the shortest known failing schedule
 // under the options that made it fail.
-func (f *Failure) writeTest(w io.Writer, pkg, test, setup, call, extraImport string) error {
-	opts, err := f.ReplayOptions()
+func (f *Failure) writeTest(w io.Writer, pkg, test, setup, call, runner string) error {
+	opts, err := f.replayOptions(path.Base(runner))
 	if err != nil {
 		return err
 	}
-	r := gosource.Regression{Package: pkg, Test: test, Target: setup, Import: extraImport, Body: "opts:=" + opts + "\n" + call}
+	r := gosource.Regression{Package: pkg, Test: test, Target: setup, Runner: runner, Body: "opts:=" + opts + "\n" + call}
 	if err := r.WriteBody(w); err != nil {
 		return fmt.Errorf("schedtest: %w", err)
 	}
@@ -250,6 +251,10 @@ func needsFairActions(cause error) bool {
 // cover. A FairActions callback has no source. Omitting it can turn a
 // step limit into a progress failure, since replay checks progress first.
 func (f *Failure) ReplayOptions() (string, error) {
+	return f.replayOptions("schedtest")
+}
+
+func (f *Failure) replayOptions(pkg string) (string, error) {
 	if p, ok := Find[*PanicFailure](f.Cause); ok && p.callback == TraceCallback {
 		return "", fmt.Errorf("schedtest: cannot generate a failing Trace callback")
 	}
@@ -272,7 +277,7 @@ func (f *Failure) ReplayOptions() (string, error) {
 	} else if limit, ok := Find[PathLimit](f.Cause); ok {
 		steps = int(limit)
 	}
-	opts := fmt.Sprintf("schedtest.Options{Schedule:%q,MaxSteps:%d", Schedule(path), steps)
+	opts := fmt.Sprintf("%s.Options{Schedule:%q,MaxSteps:%d", pkg, Schedule(path), steps)
 	if f.nativeAudit {
 		opts += ",Audit:" + gosource.Bool(true)
 	}
@@ -284,7 +289,7 @@ func (f *Failure) ReplayOptions() (string, error) {
 	}
 	if f.nativeBound != nil {
 		// Both new and int can be shadowed in the destination package.
-		return fmt.Sprintf("func()schedtest.Options{bound:=%d;return %s,PreemptionBound:&bound}}()", *f.nativeBound, opts), nil
+		return fmt.Sprintf("func()%s.Options{bound:=%d;return %s,PreemptionBound:&bound}}()", pkg, *f.nativeBound, opts), nil
 	}
 	return opts + "}", nil
 }
