@@ -1,9 +1,10 @@
 package example
 
 import (
-	st "github.com/loov/schedtest"
 	"os"
 	"testing"
+
+	st "github.com/loov/schedtest"
 )
 
 func fail(s *st.Scenario) {

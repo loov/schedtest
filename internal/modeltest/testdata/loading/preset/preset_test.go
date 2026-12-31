@@ -6,8 +6,9 @@ import (
 	"testing"
 	_ "unsafe" // for go:linkname
 
-	"github.com/loov/schedtest"
 	"loading/preset/dep"
+
+	"github.com/loov/schedtest"
 )
 
 //go:embed motd.txt

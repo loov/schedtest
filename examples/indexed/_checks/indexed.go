@@ -1,8 +1,9 @@
 package indexed
 
 import (
-	st "github.com/loov/schedtest"
 	"testing"
+
+	st "github.com/loov/schedtest"
 )
 
 func checkCompiled(t *testing.T) {

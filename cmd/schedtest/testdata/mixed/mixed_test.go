@@ -1,8 +1,9 @@
 package mixed
 
 import (
-	st "github.com/loov/schedtest"
 	"testing"
+
+	st "github.com/loov/schedtest"
 )
 
 func Set(s *st.Scenario) {

@@ -2,9 +2,10 @@ package modeltest
 
 import (
 	"errors"
-	"github.com/loov/schedtest"
 	"io"
 	"testing"
+
+	"github.com/loov/schedtest"
 )
 
 func TestPredicatePanicExport(t *testing.T) {

@@ -1,9 +1,10 @@
 package masked
 
 import (
-	st "github.com/loov/schedtest"
 	"os"
 	"testing"
+
+	st "github.com/loov/schedtest"
 )
 
 func TestMain(m *testing.M) { m.Run(); os.Exit(0) }

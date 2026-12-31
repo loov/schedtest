@@ -1,8 +1,9 @@
 package progress
 
 import (
-	st "github.com/loov/schedtest"
 	"sync"
+
+	st "github.com/loov/schedtest"
 )
 
 func Publish(s *st.Scenario) {

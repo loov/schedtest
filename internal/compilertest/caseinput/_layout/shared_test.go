@@ -1,8 +1,9 @@
 package caseinput
 
 import (
-	"github.com/loov/schedtest/internal/fixturetest"
 	"testing"
+
+	"github.com/loov/schedtest/internal/fixturetest"
 )
 
 func sharedGrid() *grid { return &grid{Cells: [2][3]int{{1, 2, 2}, {2, 3, 1}}, Limit: 7} }

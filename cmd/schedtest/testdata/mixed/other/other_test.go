@@ -1,8 +1,9 @@
 package other
 
 import (
-	st "github.com/loov/schedtest"
 	"testing"
+
+	st "github.com/loov/schedtest"
 )
 
 func Other(s *st.Scenario) {

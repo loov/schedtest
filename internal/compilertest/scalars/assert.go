@@ -1,8 +1,9 @@
 package scalars
 
 import (
-	st "github.com/loov/schedtest"
 	"time"
+
+	st "github.com/loov/schedtest"
 )
 
 // Assert has a successful branch and failures both before and after a

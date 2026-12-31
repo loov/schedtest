@@ -1,8 +1,9 @@
 package absent
 
 import (
-	_ "github.com/loov/schedtest"
 	"testing"
+
+	_ "github.com/loov/schedtest"
 )
 
 func TestSkipped(t *testing.T) { t.Skip() }

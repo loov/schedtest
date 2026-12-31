@@ -1,8 +1,9 @@
 package example
 
 import (
-	st "github.com/loov/schedtest"
 	"testing"
+
+	st "github.com/loov/schedtest"
 )
 
 func TestOther(t *testing.T) { t.Fatal("unselected test") }

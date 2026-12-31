@@ -3,8 +3,9 @@ package xtest_test
 import (
 	"testing"
 
-	"github.com/loov/schedtest"
 	"loading/xtest"
+
+	"github.com/loov/schedtest"
 )
 
 // TestExport calls a helper that only export_test.go declares.

@@ -1,9 +1,10 @@
 package loops
 
 import (
-	st "github.com/loov/schedtest"
 	"strings"
 	"testing"
+
+	st "github.com/loov/schedtest"
 
 	"github.com/loov/schedtest/internal/fixturetest"
 )

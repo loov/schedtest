@@ -1,8 +1,9 @@
 package lanes
 
 import (
-	"github.com/loov/schedtest/internal/fixturetest"
 	"testing"
+
+	"github.com/loov/schedtest/internal/fixturetest"
 )
 
 func TestLanePartitions(t *testing.T) {

@@ -1,8 +1,9 @@
 package indexmem
 
 import (
-	"github.com/loov/schedtest/internal/fixturetest"
 	"testing"
+
+	"github.com/loov/schedtest/internal/fixturetest"
 )
 
 func TestSharedScalarGraph(t *testing.T) {

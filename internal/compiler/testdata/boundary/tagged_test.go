@@ -3,8 +3,9 @@
 package boundary_test
 
 import (
-	st "github.com/loov/schedtest"
 	"testing"
+
+	st "github.com/loov/schedtest"
 )
 
 func TestTagged(t *testing.T) {

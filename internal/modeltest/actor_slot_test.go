@@ -1,8 +1,9 @@
 package modeltest
 
 import (
-	"github.com/loov/schedtest"
 	"testing"
+
+	"github.com/loov/schedtest"
 )
 
 func TestSetupChildSlot(t *testing.T) {
