@@ -11,7 +11,8 @@ import (
 // Run is cmd.Run for a cmd from exec.CommandContext. When the context ends,
 // it stops the processes that cmd started as well. Run replaces cmd.Cancel.
 // On Unix it replaces cmd.SysProcAttr and a cmd.Stdout or cmd.Stderr that
-// is a terminal. On Windows it copies cmd.SysProcAttr to start suspended.
+// is a terminal or, with a positive WaitDelay, a pipe. On Windows it
+// copies cmd.SysProcAttr to start suspended.
 //
 // On Unix a test launched by schedtest keeps its children in the group
 // that the command supervises. Otherwise Run creates its own group

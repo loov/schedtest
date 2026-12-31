@@ -32,7 +32,7 @@ func run(cmd *exec.Cmd, kill <-chan struct{}) error {
 	}
 	delay := cmd.WaitDelay
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	stdout, stderr := terminal(cmd.Stdout), terminal(cmd.Stderr)
+	stdout, stderr := forwardedOutput(cmd.Stdout, delay), forwardedOutput(cmd.Stderr, delay)
 	if stdout != nil {
 		cmd.Stdout = struct{ io.Writer }{cmd.Stdout} // not an *os.File, so exec copies it
 	}
@@ -211,12 +211,21 @@ func outlived(leader int) bool {
 	return syscall.Kill(leader, 0) == syscall.ESRCH && syscall.Kill(-leader, 0) == nil
 }
 
-// terminal describes w if it is a character device, or returns nil.
-func terminal(w io.Writer) os.FileInfo {
-	if f, ok := w.(*os.File); ok {
-		if info, err := f.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
-			return info
-		}
+// Copy terminal output from the foreground. With a deadline, also copy
+// output to pipes so WaitDelay can close the child's end even when a
+// descendant keeps writing. Without a deadline, let the next command in
+// the pipeline read from the child directly.
+func forwardedOutput(w io.Writer, delay time.Duration) os.FileInfo {
+	f, ok := w.(*os.File)
+	if !ok {
+		return nil
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return nil
+	}
+	if info.Mode()&os.ModeCharDevice != 0 || delay > 0 && info.Mode()&os.ModeNamedPipe != 0 {
+		return info
 	}
 	return nil
 }

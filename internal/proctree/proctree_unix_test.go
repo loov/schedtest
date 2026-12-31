@@ -5,6 +5,7 @@ package proctree
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -138,6 +139,37 @@ func TestLeftover(t *testing.T) {
 		if err := Run(cmd); (err != nil) != fails {
 			t.Errorf("%s: %v", script, err)
 		}
+	}
+}
+
+// A command in a pipeline can leave a descendant holding the pipe
+// open. The next command must see EOF once WaitDelay has elapsed.
+func TestPipelineEOF(t *testing.T) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	wait, release, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wait.Close()
+	defer release.Close()
+	cmd := exec.CommandContext(t.Context(), "sh", "-c", "echo out; echo err >&2; read line <&3 &")
+	cmd.ExtraFiles = []*os.File{wait}
+	cmd.Stdout, cmd.Stderr = writer, writer
+	cmd.WaitDelay = 100 * time.Millisecond
+	if err := Run(cmd); err != nil {
+		t.Fatal(err)
+	}
+	writer.Close()
+	if err := reader.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := io.ReadAll(reader); err != nil || string(got) != "out\nerr\n" {
+		t.Fatalf("read %q: %v", got, err)
 	}
 }
 
