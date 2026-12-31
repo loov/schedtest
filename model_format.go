@@ -18,7 +18,7 @@ import (
 // that fmt prints the same way: strings, booleans, numbers, nil, errno
 // values and the text of modeled errors. Values whose type has methods
 // fmt would call, such as String, are model limitations.
-func (v *Executor) formatArgs(slice ssa.Value, operands []formatOperand) []any {
+func (v *executor) formatArgs(slice ssa.Value, operands []formatOperand) []any {
 	base, n, _, _ := v.slice(slice)
 	values := make([]any, n)
 	var size int64
@@ -66,7 +66,7 @@ func checkOperand(size int64, x any) int64 {
 
 // customOperands reports whether a fmt call needs to run Error methods.
 // Only the first such operand is stable until the call starts.
-func (v *Executor) customOperands(slice ssa.Value, operands []formatOperand) bool {
+func (v *executor) customOperands(slice ssa.Value, operands []formatOperand) bool {
 	base, n, _, _ := v.slice(slice)
 	for i := range n {
 		if i < int64(len(operands)) && operands[i].field {
@@ -96,14 +96,14 @@ func (v *Executor) customOperands(slice ssa.Value, operands []formatOperand) boo
 
 // hostFormatsError checks the same dispatch table as an Error call.
 // Numeric verbs still format the underlying Errno regardless of Error.
-func (v *Executor) hostFormatsError(x int64, verb byte) bool {
+func (v *executor) hostFormatsError(x int64, verb byte) bool {
 	method := errorType.Underlying().(*types.Interface).Method(0)
 	return v.builtinErrorMethod(x, method) || v.isErrno(x) && strings.IndexByte("dboOcU*", verb) >= 0
 }
 
 // customOperand checks the current operand just before the library copy
 // calls Error. Earlier methods can change the variadic slice in place.
-func (v *Executor) customOperand(x int64, verb byte, sprint bool) bool {
+func (v *executor) customOperand(x int64, verb byte, sprint bool) bool {
 	if v.hostFormatsError(x, verb) {
 		return false
 	}
@@ -135,7 +135,7 @@ func formatsErrors(fn *ssa.Function) bool {
 }
 
 // formatting reports whether the actor runs an Error method for fmt.
-func (v *Executor) formatting() bool {
+func (v *executor) formatting() bool {
 	return slices.ContainsFunc(v.t.frames, func(f frame) bool { return formatsErrors(f.fn) })
 }
 
@@ -170,7 +170,7 @@ func (p formatPlan) verbs() string {
 	return string(verbs)
 }
 
-func (v *Executor) sprintf(plan formatPlan, textArgs, original ssa.Value) string {
+func (v *executor) sprintf(plan formatPlan, textArgs, original ssa.Value) string {
 	values := v.formatArgs(textArgs, plan.operands)
 	// A frozen Error result represents the text, not the dynamic type
 	// that fmt prints for extra arguments.
@@ -206,7 +206,7 @@ func (x badFormatVerb) Format(f fmt.State, verb rune) {
 // formatNames substitutes only operands whose type is visible in a
 // diagnostic. In particular a width must remain an integer. Extra
 // arguments bypass fmt.Formatter, so emit their suffix separately.
-func (v *Executor) formatNames(textArgs, original ssa.Value, operands []formatOperand, values []any) string {
+func (v *executor) formatNames(textArgs, original ssa.Value, operands []formatOperand, values []any) string {
 	var extra strings.Builder
 	base, n, _, _ := v.slice(textArgs)
 	extras, _, _, _ := v.slice(original)
@@ -265,7 +265,7 @@ func (v *Executor) formatNames(textArgs, original ssa.Value, operands []formatOp
 // errorf models fmt.Errorf with at most one %w. It formats the operands in
 // text and wraps the one from operands. A %w without an operand wraps
 // nothing.
-func (v *Executor) errorf(plan formatPlan, text, operands ssa.Value) int64 {
+func (v *executor) errorf(plan formatPlan, text, operands ssa.Value) int64 {
 	msg := v.str(v.sprintf(plan, text, operands))
 	wrap := plan.wrap
 	base, n, _, _ := v.slice(operands)

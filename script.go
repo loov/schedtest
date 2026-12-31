@@ -423,7 +423,7 @@ func (p *modelExecution) namedVariant(state ModelState, id int, name string) (in
 	}
 	t := suspended.clone()
 	f = t.top()
-	v := Executor{image: s, t: &t}
+	v := executor{image: s, t: &t}
 	base, n, _, _ := v.slice(f.code[f.pc].(*ssa.Call).Call.Args[2])
 	index, err := choiceIndex(name, n, func(i int64) string { return p.text[v.Load(base+i)] })
 	return index, true, err

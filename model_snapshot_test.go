@@ -270,7 +270,7 @@ func TestObjectBufferReuse(t *testing.T) {
 	var w workspace
 	first := new(image)
 	w.fork(first, root)
-	v := Executor{image: first, work: &w}
+	v := executor{image: first, work: &w}
 	v.allocate(3, types.Typ[types.Int])
 	first.failure = "keep allocation for diagnostics"
 	layout := first.collect()

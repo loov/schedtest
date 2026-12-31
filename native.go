@@ -329,7 +329,7 @@ func (p *modelExecution) checkNativeDefers(last ModelState) error {
 		// wait or a loop that exhausts the step budget is unsafe.
 		for range defaultMaxSteps {
 			t.variants = 0
-			v := Executor{image: cleanup, t: t}
+			v := executor{image: cleanup, t: t}
 			v.run()
 			if t.variants != delivered || cleanup.failure != "" {
 				break
@@ -404,7 +404,7 @@ func (e errorPayload) sentinel(x int64) error {
 
 func (e errorPayload) matches(actual error, replaced bool) (match bool, err error) {
 	defer catchPanic(&err)
-	v := Executor{image: e.image}
+	v := executor{image: e.image}
 	native := make(map[int64]error)
 	matched := make(map[error]bool)
 	var fresh bool
@@ -661,7 +661,7 @@ func (p *modelExecution) sameType(t types.Type, actual reflect.Type) bool {
 	return false
 }
 
-func (v *Executor) panicPayload(t types.Type, x int64) any {
+func (v *executor) panicPayload(t types.Type, x int64) any {
 	if assertionPointer(t) {
 		if x == 0 {
 			return (*runtime.TypeAssertionError)(nil)
@@ -685,7 +685,7 @@ func (v *Executor) panicPayload(t types.Type, x int64) any {
 type projectedCheckPanic struct{ value any }
 type projectedAssertion string
 
-func (v *Executor) projectPayload(value any) {
+func (v *executor) projectPayload(value any) {
 	if v.runsIn(inInvariant) {
 		value = projectedCheckPanic{value}
 	}
@@ -693,7 +693,7 @@ func (v *Executor) projectPayload(value any) {
 }
 
 // projectPanic records the value that escaped a deferred call or interface.
-func (v *Executor) projectPanic(x int64) {
+func (v *executor) projectPanic(x int64) {
 	if v.projectedPanic == nil {
 		return
 	}

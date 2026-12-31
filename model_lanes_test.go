@@ -77,7 +77,7 @@ func TestLaneSuspends(t *testing.T) {
 // TestTotal checks that the scan knows which of the calls that only compute a
 // value can panic.
 func TestTotal(t *testing.T) {
-	var v Executor
+	var v executor
 	v.image = &image{modelExecution: &modelExecution{tuples: map[string]int64{}, strings: map[string]int64{}}}
 	args := []int64{v.modelExecution.str(""), v.modelExecution.str("a"), -1 << 63, -1, 0, 1, 1<<63 - 1}
 	try := func(call func()) (failed bool) {

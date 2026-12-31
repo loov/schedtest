@@ -273,8 +273,8 @@ func TestIntrinsicReadOnly(t *testing.T) {
 		"sync.Pool.Put":              "panics in a check",
 		"sync.Pool.Get":              "panics in a check",
 		"schedtest.Scenario.Can":     "runs on a copy of the state",
-		"schedtest.History.Begin":    "Executor.Store refuses the write",
-		"schedtest.History.End":      "Executor.Store refuses the write",
+		"schedtest.History.Begin":    "executor.Store refuses the write",
+		"schedtest.History.End":      "executor.Store refuses the write",
 		"sync.NewCond":               "allocates",
 		"context.Background":         "computes a result",
 		"context.TODO":               "computes a result",
@@ -445,7 +445,7 @@ type extent struct{ from, to int64 }
 
 // argumentWords returns the words that writesArguments takes for changed if the
 // operation stores through an argument.
-func argumentWords(v *Executor, t types.Type, x int64) []extent {
+func argumentWords(v *executor, t types.Type, x int64) []extent {
 	if kindOf(x) == wordBox && types.IsInterface(t) {
 		box := v.values[-stackBase-x]
 		t, x = v.tables[box[0]-1].typ, box[1]
@@ -532,7 +532,7 @@ func TestIntrinsicWrites(t *testing.T) {
 			untested[name] = plain
 		}
 		run := op.run
-		op.run = func(v *Executor, how behavior, c *ssa.CallCommon, a words) (int64, outcome) {
+		op.run = func(v *executor, how behavior, c *ssa.CallCommon, a words) (int64, outcome) {
 			if v.mode != inActor && v.mode != inContract || v.fixedEnd == 0 || c == nil {
 				return run(v, how, c, a)
 			}
@@ -796,7 +796,7 @@ func TestHashPanic(t *testing.T) {
 			t.Error("lost the panic of a word without a box")
 		}
 	}()
-	(&Executor{image: &image{modelExecution: &modelExecution{}}}).hash(-stackBase - 1)
+	(&executor{image: &image{modelExecution: &modelExecution{}}}).hash(-stackBase - 1)
 }
 
 // TestIntrinsicQuiet checks that each call that lets no other actor run before
@@ -877,7 +877,7 @@ func handlers(t *testing.T) map[string][]ssa.Value {
 }
 
 // TestIntrinsicCode checks that the table names every operation whose handler can
-// reach Executor.invoke, which runs a function of the program.
+// reach executor.invoke, which runs a function of the program.
 func TestIntrinsicCode(t *testing.T) {
 	invokes := func(from ssa.Value) bool {
 		seen := map[ssa.Value]bool{}

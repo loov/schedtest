@@ -45,7 +45,7 @@ func (p *modelExecution) assertionID(e assertionPanic) int64 {
 	return int64(len(p.assertions))
 }
 
-func (v *Executor) assertionText(addr int64) int64 {
+func (v *executor) assertionText(addr int64) int64 {
 	id := v.Load(addr)
 	if id == 0 {
 		panic(nilDereference)
@@ -79,7 +79,7 @@ type indexBound struct {
 
 // bound evaluates an index or slice bound, or returns x when the program
 // leaves it out.
-func (v *Executor) bound(value ssa.Value, x int64) indexBound {
+func (v *executor) bound(value ssa.Value, x int64) indexBound {
 	if value == nil {
 		return indexBound{x: x}
 	}
@@ -124,7 +124,7 @@ const (
 
 // indexError reports index j of the current instruction outside a value of
 // length n.
-func (v *Executor) indexError(j, n int64) *boundsPanic {
+func (v *executor) indexError(j, n int64) *boundsPanic {
 	index := indexBound{x: j}
 	f := v.t.top()
 	switch i := f.code[f.pc].(type) {
@@ -355,7 +355,7 @@ var (
 )
 
 // builtinErrorType maps an unboxed error's modeled type to its Go type.
-func (v *Executor) builtinErrorType(x int64) reflect.Type {
+func (v *executor) builtinErrorType(x int64) reflect.Type {
 	switch v.dynamicType(x) {
 	case stringError:
 		return plainErrorType
@@ -373,7 +373,7 @@ func (v *Executor) builtinErrorType(x int64) reflect.Type {
 
 // dynamicTypeName returns the name the runtime prints for the dynamic type
 // of a non-nil interface word.
-func (v *Executor) dynamicTypeName(x int64) string {
+func (v *executor) dynamicTypeName(x int64) string {
 	switch kindOf(x) {
 	case wordSentinel:
 		if g, _ := v.opaque(x); g != nil {
@@ -428,7 +428,7 @@ func assertionPackage(t types.Type) string {
 
 // assertionError formats a failed type assertion of x, with static
 // interface type from, to the type to as Go does.
-func (v *Executor) assertionError(from types.Type, x int64, to types.Type) assertionPanic {
+func (v *executor) assertionError(from types.Type, x int64, to types.Type) assertionPanic {
 	asserted := v.runtimeTypeName(to)
 	if x == 0 {
 		// The runtime does not pass on the static type here.

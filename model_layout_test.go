@@ -90,7 +90,7 @@ func TestFrameTemplate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			blocks[shape.Key()] = func(*Executor, *frame, int) bool { return false }
+			blocks[shape.Key()] = func(*executor, *frame, int) bool { return false }
 			code = code[n:]
 		}
 	}

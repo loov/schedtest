@@ -87,7 +87,7 @@ func TestInstructionBudget(t *testing.T) {
 	}
 	for left := 0; left <= 4; left++ {
 		s := m.model.view(m.Initial).fork(0)
-		v := Executor{image: s, t: &s.actors[0]}
+		v := executor{image: s, t: &s.actors[0]}
 		f := v.t.top()
 		v.compiledPrefix = instructionLimit - left
 		v.runCompiled()
@@ -114,7 +114,7 @@ func TestBranchBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := m.model.view(m.Initial).fork(0)
-	v := Executor{image: s, t: &s.actors[0]}
+	v := executor{image: s, t: &s.actors[0]}
 	f := v.t.top()
 	var branch int
 	branch = slices.IndexFunc(f.code, func(ins ssa.Instruction) bool { _, ok := ins.(*ssa.If); return ok })

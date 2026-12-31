@@ -11,7 +11,7 @@ import (
 // TestBitFunctions compares each adapter with a reflective call of the same
 // math/bits function.
 func TestBitFunctions(t *testing.T) {
-	var v Executor
+	var v executor
 	v.image = &image{modelExecution: &modelExecution{tuples: map[string]int64{}}}
 	fns := map[string]any{
 		"bits.Len":             bits.Len,

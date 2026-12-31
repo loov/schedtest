@@ -31,14 +31,14 @@ type lanes struct {
 }
 
 // lanes associates a group of actors with their per-actor slices during setup.
-func (v *Executor) lanes(args []ssa.Value) {
+func (v *executor) lanes(args []ssa.Value) {
 	first := int(v.eval(args[1]))
 	base, n, _, _ := v.slice(args[2])
 	v.declareColumn(first, base, n, args[2].Type().Underlying().(*types.Slice).Elem())
 }
 
 // declareColumn records the layout of one slice with an element per lane.
-func (v *Executor) declareColumn(first int, base, n int64, elem types.Type) {
+func (v *executor) declareColumn(first int, base, n int64, elem types.Type) {
 	size := sliceStride(elem)
 	if n < 2 {
 		panic(fmt.Sprintf("Lanes needs at least two elements, got %d", n))
@@ -577,7 +577,7 @@ func (p *modelExecution) laneWalk() Machine[ModelState] {
 		root.flat = mem
 	}
 	var work workspace
-	// Context cancellation and timer expiry write through an Executor
+	// Context cancellation and timer expiry write through an executor
 	// without the workspace, so the cache would not record those writes.
 	if root.flat != nil && !p.guarded && !p.hasBacking && len(p.checks)+len(p.typeChecks) == 0 && !p.uncached && !p.contexts && !p.timed {
 		work.cache.byEntry = make(map[entryPoint][]transition)

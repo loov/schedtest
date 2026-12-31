@@ -51,7 +51,7 @@ func counterName(fn *ssa.Function) string {
 }
 
 // atomic parks before the operation.
-func (v *Executor) atomic(how behavior, name string, a words) (int64, outcome) {
+func (v *executor) atomic(how behavior, name string, a words) (int64, outcome) {
 	if how == parks {
 		if name == "atomic.CompareAndSwapValue" && v.t.top().cas != 0 {
 			return v.commitValue(a)
@@ -131,7 +131,7 @@ func (v *Executor) atomic(how behavior, name string, a words) (int64, outcome) {
 // commitValue models the pointer CAS after Go has compared the values.
 // A concurrent store can install an equal value in a different box.
 // Keeping the observed word alive also lets a store restore the same box.
-func (v *Executor) commitValue(a words) (int64, outcome) {
+func (v *executor) commitValue(a words) (int64, outcome) {
 	if v.park("atomic.CompareAndSwapValue.commit", 1) {
 		return 0, stopped
 	}

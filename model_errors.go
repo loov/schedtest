@@ -21,7 +21,7 @@ const errorTag int64 = -2 * stackBase
 
 // newError allocates a distinct error node and uses a negative child count for
 // errors.Join.
-func (v *Executor) newError(msg int64, join bool, children []int64) int64 {
+func (v *executor) newError(msg int64, join bool, children []int64) int64 {
 	n := int64(len(children))
 	a := v.backingStore(2+n, errorStorage, nil)
 	v.Store(a, msg)
@@ -36,13 +36,13 @@ func (v *Executor) newError(msg int64, join bool, children []int64) int64 {
 }
 
 // isErrno reports whether the word boxes a syscall.Errno.
-func (v *Executor) isErrno(x int64) bool {
+func (v *executor) isErrno(x int64) bool {
 	return kindOf(x) == wordBox && special(v.dynamicType(x)) == "syscall.Errno"
 }
 
 // errorText renders a built-in error for fmt. As with a custom Error
 // method, a panic that fmt would catch is a model limitation.
-func (v *Executor) errorText(x int64) string {
+func (v *executor) errorText(x int64) string {
 	text, ok := v.readErrorText(x, v.leafText)
 	if !ok {
 		panic(limitation(formatPanic))
@@ -54,7 +54,7 @@ func (v *Executor) errorText(x int64) string {
 // Read joined errors when asked, since Unwrap can change
 // their children. Write all leaves to one buffer to avoid copying the
 // entire message at every level of a deep join.
-func (v *Executor) readErrorText(x int64, leaf func(int64) string) (string, bool) {
+func (v *executor) readErrorText(x int64, leaf func(int64) string) (string, bool) {
 	if v.joinSize(x) == 0 {
 		return leaf(x), true
 	}
@@ -65,7 +65,7 @@ func (v *Executor) readErrorText(x int64, leaf func(int64) string) (string, bool
 	return b.String(), true
 }
 
-func (v *Executor) joinSize(x int64) int64 {
+func (v *executor) joinSize(x int64) int64 {
 	if kindOf(x) == wordError {
 		return max(0, -v.Load(errorTag-x+1))
 	}
@@ -74,20 +74,20 @@ func (v *Executor) joinSize(x int64) int64 {
 
 // customJoin reports whether reading this join can run a replacement
 // Error method. Unwrap exposes the children, so their types can change.
-func (v *Executor) customJoin(x int64) bool {
+func (v *executor) customJoin(x int64) bool {
 	return kindOf(x) == wordError && v.errorModels["errors.JoinText"] != nil && v.joinSize(x) > 0
 }
 
 // Unwrap exposes a join's children as a writable slice. Reading one
 // through Error, Is or As counts as a read of that same shared memory.
-func (v *Executor) errorChild(addr int64, joined bool) int64 {
+func (v *executor) errorChild(addr int64, joined bool) int64 {
 	if joined && v.sharedMemory {
 		v.act()
 	}
 	return v.Load(addr)
 }
 
-func (v *Executor) writeError(b *strings.Builder, x int64, active map[int64]bool, leaf func(int64) string) bool {
+func (v *executor) writeError(b *strings.Builder, x int64, active map[int64]bool, leaf func(int64) string) bool {
 	n := v.joinSize(x)
 	if n == 0 {
 		text := leaf(x)
@@ -114,7 +114,7 @@ func (v *Executor) writeError(b *strings.Builder, x int64, active map[int64]bool
 }
 
 // leafText recovers the stored message or the text of a known sentinel.
-func (v *Executor) leafText(x int64) string {
+func (v *executor) leafText(x int64) string {
 	switch x {
 	case canceled:
 		return "context canceled"
@@ -143,14 +143,14 @@ func (v *Executor) leafText(x int64) string {
 
 // errorLabel is errorText for failure messages. A configured sentinel
 // whose text the model cannot compute prints as its configured name.
-func (v *Executor) errorLabel(x int64) string {
+func (v *executor) errorLabel(x int64) string {
 	if text, ok := v.readErrorText(x, v.leafLabel); ok {
 		return text
 	}
 	return v.dynamicTypeName(x)
 }
 
-func (v *Executor) leafLabel(x int64) string {
+func (v *executor) leafLabel(x int64) string {
 	// A join can contain user-defined errors. Label them as we do
 	// direct arguments to Fatal, without running their Error methods.
 	if !v.builtinError(x) {
@@ -165,7 +165,7 @@ func (v *Executor) leafLabel(x int64) string {
 // sentinelOf returns the variable whose ID is the word x and what the model
 // knows about its value. The variable is nil for any other word, which
 // includes the deadline errors and context.Canceled.
-func (v *Executor) sentinelOf(x int64) (*ssa.Global, sentinelValue) {
+func (v *executor) sentinelOf(x int64) (*ssa.Global, sentinelValue) {
 	if kindOf(x) == wordSentinel {
 		for g, id := range v.sentinels {
 			if id == x {
@@ -179,7 +179,7 @@ func (v *Executor) sentinelOf(x int64) (*ssa.Global, sentinelValue) {
 // opaque is sentinelOf for a sentinel of a type that the model does not
 // represent. Only its identity is modeled. Every question about the type
 // or the methods of an error has to ask this first.
-func (v *Executor) opaque(x int64) (*ssa.Global, sentinelValue) {
+func (v *executor) opaque(x int64) (*ssa.Global, sentinelValue) {
 	if g, value := v.sentinelOf(x); g != nil && value.typ != stringError {
 		return g, value
 	}
@@ -188,7 +188,7 @@ func (v *Executor) opaque(x int64) (*ssa.Global, sentinelValue) {
 
 // opaqueHolds reports whether the value of an opaque sentinel can be
 // asserted to t. Its Error method and a type that differs decide that.
-func (v *Executor) opaqueHolds(x int64, t types.Type) bool {
+func (v *executor) opaqueHolds(x int64, t types.Type) bool {
 	g, value := v.opaque(x)
 	iface, ok := t.Underlying().(*types.Interface)
 	switch {
@@ -204,7 +204,7 @@ func (v *Executor) opaqueHolds(x int64, t types.Type) bool {
 
 // valueType is dynamicType for a comparison of types. It also gives the
 // type of an opaque sentinel if its declaration tells it.
-func (v *Executor) valueType(x int64) types.Type {
+func (v *executor) valueType(x int64) types.Type {
 	if g, value := v.opaque(x); g != nil && value.typ != nil {
 		return value.typ
 	}
@@ -212,14 +212,14 @@ func (v *Executor) valueType(x int64) types.Type {
 }
 
 // sameValueType reports whether two non-nil interface words have one dynamic type.
-func (v *Executor) sameValueType(x, y int64) bool {
+func (v *executor) sameValueType(x, y int64) bool {
 	return x == y || types.Identical(v.valueType(x), v.valueType(y))
 }
 
 // equalSentinels compares two non-nil words, at least one of them a
 // sentinel. Two variables can hold the same error, and comparing an
 // error with itself can panic or give false.
-func (v *Executor) equalSentinels(x, y int64) bool {
+func (v *executor) equalSentinels(x, y int64) bool {
 	if x == y {
 		g, value := v.opaque(x)
 		if g == nil || value.constant != nil {
@@ -258,7 +258,7 @@ type errorOrigin struct {
 	created bool // by the scenario, so no error variable starts with it
 }
 
-func (v *Executor) errorOrigin(x int64) errorOrigin {
+func (v *executor) errorOrigin(x int64) errorOrigin {
 	if g, value := v.sentinelOf(x); g != nil {
 		value.root = g
 		return errorOrigin{sentinelValue: value}
@@ -279,7 +279,7 @@ func (v *Executor) errorOrigin(x int64) errorOrigin {
 
 // globalAddress reports whether addr is nil or points into a package
 // variable.
-func (v *Executor) globalAddress(addr int64) bool {
+func (v *executor) globalAddress(addr int64) bool {
 	for g, base := range v.receivers {
 		if addr >= base && addr < base+width(g.Type().(*types.Pointer).Elem()) {
 			return true
@@ -450,7 +450,7 @@ func constantText(args []ssa.Value) (string, bool) {
 
 // errorMethod calls Error or Unwrap on an error the model represents
 // itself.
-func (v *Executor) errorMethod(x int64, name string) int64 {
+func (v *executor) errorMethod(x int64, name string) int64 {
 	switch {
 	case name == "Error":
 		text, ok := v.readErrorText(x, v.leafText)
@@ -480,7 +480,7 @@ func (v *Executor) errorMethod(x int64, name string) int64 {
 // the same subtree more than once. Only these side-effect-free searches
 // can skip a repeated subtree. Stop at the first user method that needs
 // the Go copy. A match can leave even a cycle in a later child unseen.
-func (v *Executor) walkErrors(root int64, match func(int64) bool) (found, custom bool) {
+func (v *executor) walkErrors(root int64, match func(int64) bool) (found, custom bool) {
 	seen := make(map[int64]bool)
 	var walk func(int64) bool
 	walk = func(err int64) bool {
@@ -521,7 +521,7 @@ func (v *Executor) walkErrors(root int64, match func(int64) bool) (found, custom
 // sameError reports whether errors.Is stops at err: when it equals a
 // target of a comparable type, or when it is a syscall.Errno whose Is
 // method accepts the target.
-func (v *Executor) sameError(err, target int64) bool {
+func (v *executor) sameError(err, target int64) bool {
 	if types.Comparable(v.valueType(target)) && v.equalWords(err, target) {
 		return true
 	}
@@ -529,7 +529,7 @@ func (v *Executor) sameError(err, target int64) bool {
 }
 
 // errnoIs calls syscall.Errno.Is with the host counterpart of a sentinel.
-func (v *Executor) errnoIs(code, target int64) bool {
+func (v *executor) errnoIs(code, target int64) bool {
 	if kindOf(target) != wordSentinel {
 		return false
 	}
@@ -572,7 +572,7 @@ var hostSentinels = map[string]error{
 }
 
 // joinErrors models errors.Join.
-func (v *Executor) joinErrors(args []ssa.Value) int64 {
+func (v *executor) joinErrors(args []ssa.Value) int64 {
 	base, n, _, _ := v.slice(args[len(args)-1])
 	var children []int64
 	for i := range n {
@@ -588,7 +588,7 @@ func (v *Executor) joinErrors(args []ssa.Value) int64 {
 
 // asTarget checks an errors.As target and returns the address it points
 // to and the type of that variable.
-func (v *Executor) asTarget(target int64) (int64, types.Type) {
+func (v *executor) asTarget(target int64) (int64, types.Type) {
 	if target == 0 {
 		panic(libraryPanic("errors: target cannot be nil"))
 	}
@@ -608,7 +608,7 @@ func (v *Executor) asTarget(target int64) (int64, types.Type) {
 }
 
 // asBuiltin lets As and AsType share the search of built-in errors.
-func (v *Executor) asBuiltin(err, target int64) (found, custom bool) {
+func (v *executor) asBuiltin(err, target int64) (found, custom bool) {
 	if err == 0 {
 		return false, false
 	}
@@ -619,7 +619,7 @@ func (v *Executor) asBuiltin(err, target int64) (found, custom bool) {
 // assignError stores err at dst when its dynamic type is assignable to t.
 // With SharedMemory that is a store like any other, unless dst is a local
 // of the actor.
-func (v *Executor) assignError(err, dst int64, t types.Type) bool {
+func (v *executor) assignError(err, dst int64, t types.Type) bool {
 	if g, _ := v.opaque(err); g != nil {
 		if !v.opaqueHolds(err, t) {
 			return false
@@ -639,7 +639,7 @@ func (v *Executor) assignError(err, dst int64, t types.Type) bool {
 }
 
 // customError reports whether err itself may need a call to a user method.
-func (v *Executor) customError(err int64) bool {
+func (v *executor) customError(err int64) bool {
 	g, value := v.opaque(err)
 	switch {
 	case g != nil && (value.typ == nil || hasErrorHooks(value.typ)):
@@ -667,7 +667,7 @@ func hasErrorHooks(t types.Type) bool {
 
 // errorChildren returns the errors that a built-in error wraps as a
 // []error slice, packed with whether err is built in.
-func (v *Executor) errorChildren(err int64) int64 {
+func (v *executor) errorChildren(err int64) int64 {
 	if !v.builtinError(err) || v.customError(err) {
 		return v.pack(0, 0)
 	}

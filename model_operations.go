@@ -8,7 +8,7 @@ import (
 
 // operation interns the event count and each call's invocation, response,
 // input and output. Distinct histories must survive until the terminal check.
-func (v *Executor) operation(args []int64) int64 {
+func (v *executor) operation(args []int64) int64 {
 	addr := args[0]
 	if addr == 0 || addr != v.historyAddr {
 		panic(misuse("use the history passed to CompileLinear"))

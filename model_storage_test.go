@@ -23,7 +23,7 @@ func TestCaseRecordLayout(t *testing.T) {
 	if path, _ := fieldAt(typ, 1); path != ".Usec" {
 		t.Errorf("field %q", path)
 	}
-	v := Executor{image: &image{modelExecution: &modelExecution{}, size: 3, flat: make([]int64, 3)}}
+	v := executor{image: &image{modelExecution: &modelExecution{}, size: 3, flat: make([]int64, 3)}}
 	v.copyInput(1, typ, reflect.ValueOf(struct{ Sec, Usec int64 }{3, 4}))
 	if v.Load(1) != 3 || v.Load(2) != 4 {
 		t.Fatal(v.flat)
@@ -34,12 +34,12 @@ func TestCaseAssertionLayout(t *testing.T) {
 	pkg := types.NewPackage("runtime", "runtime")
 	field := types.NewField(0, pkg, "actual", types.NewPointer(types.Typ[types.Int]), false)
 	typ := types.NewNamed(types.NewTypeName(0, pkg, "TypeAssertionError", nil), types.NewStruct([]*types.Var{field}, nil), nil)
-	v := Executor{image: &image{modelExecution: &modelExecution{}, size: 2, flat: make([]int64, 2)}}
+	v := executor{image: &image{modelExecution: &modelExecution{}, size: 2, flat: make([]int64, 2)}}
 	v.copyInput(1, typ, reflect.ValueOf(runtime.TypeAssertionError{}))
 }
 func TestReadOnlyStoreFault(t *testing.T) {
 	for _, m := range []mode{inContract, inInvariant} {
-		v := Executor{mode: m, contract: 2, image: &image{modelExecution: &modelExecution{}, size: 2}}
+		v := executor{mode: m, contract: 2, image: &image{modelExecution: &modelExecution{}, size: 2}}
 		for addr := range int64(2) {
 			func() {
 				defer func() {
@@ -87,7 +87,7 @@ func TestInternLimit(t *testing.T) {
 func TestNaNCursor(t *testing.T) {
 	nan := int64(math.Float64bits(math.NaN()))
 	typ := types.Typ[types.Float64]
-	v := Executor{image: &image{modelExecution: &modelExecution{}, size: 2, flat: make([]int64, 2)}}
+	v := executor{image: &image{modelExecution: &modelExecution{}, size: 2, flat: make([]int64, 2)}}
 	data := []int64{0, 7, nan, 1, nan, 2, nan, 3}
 	if got := v.nextNaN(1, 0, typ, data); got != 1 || v.nan.next != 4 {
 		t.Fatal(got, v.nan)
@@ -107,7 +107,7 @@ func TestNaNCursor(t *testing.T) {
 }
 
 func BenchmarkNaNRange(b *testing.B) {
-	v := Executor{image: &image{modelExecution: &modelExecution{}}}
+	v := executor{image: &image{modelExecution: &modelExecution{}}}
 	data := make([]int64, 2048)
 	for i := range 1024 {
 		data[2*i] = int64(math.Float64bits(math.NaN()))
@@ -135,7 +135,7 @@ func TestCaseNarrowNumbers(t *testing.T) {
 	}, nil)
 	for _, src := range []reflect.Value{reflect.ValueOf(value), reflect.ValueOf(&value).Elem()} {
 		p := &modelExecution{tuples: map[string]int64{}, values: [][]int64{nil}}
-		v := Executor{image: &image{modelExecution: p, size: 4, flat: make([]int64, 4)}}
+		v := executor{image: &image{modelExecution: p, size: 4, flat: make([]int64, 4)}}
 		v.copyInput(1, typ, src)
 		z := v.values[v.Load(3)]
 		for i, want := range []int64{0x7f800001, 0xff800002} {

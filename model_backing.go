@@ -37,13 +37,13 @@ type backing struct {
 }
 
 // backingStore allocates n words and records how to trace their contents.
-func (v *Executor) backingStore(n int64, kind storageKind, elem types.Type) int64 {
+func (v *executor) backingStore(n int64, kind storageKind, elem types.Type) int64 {
 	return v.allocate(n, v.backingType(kind, elem, nil))
 }
 
 // backingType returns the backing for kind, elem and key. Identical
 // types share one backing so they get one layout ID.
-func (v *Executor) backingType(kind storageKind, elem, key types.Type) *backing {
+func (v *executor) backingType(kind storageKind, elem, key types.Type) *backing {
 	k := backing{opaque, kind, elem, key}
 	if v.backings == nil {
 		v.backings = map[backing]*backing{}
@@ -62,7 +62,7 @@ func (v *Executor) backingType(kind storageKind, elem, key types.Type) *backing 
 }
 
 // mapStore allocates the handle of a new map of type t.
-func (v *Executor) mapStore(t *types.Map) int64 {
+func (v *executor) mapStore(t *types.Map) int64 {
 	var key types.Type
 	if addressKey(t.Key()) {
 		key = t.Key()

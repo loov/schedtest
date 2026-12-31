@@ -31,7 +31,7 @@ func (p *modelExecution) runeString(x int64) int64 {
 	return p.str(string(rune(x)))
 }
 
-func (v *Executor) convertText(i *ssa.Convert) int64 {
+func (v *executor) convertText(i *ssa.Convert) int64 {
 	if isText(i.Type()) {
 		slice, ok := i.X.Type().Underlying().(*types.Slice)
 		if !ok {
@@ -72,7 +72,7 @@ func (v *Executor) convertText(i *ssa.Convert) int64 {
 	return v.pack(base, n, n)
 }
 
-func (v *Executor) bytes(text string, elem types.Type) int64 {
+func (v *executor) bytes(text string, elem types.Type) int64 {
 	base := v.allocateSlice(int64(len(text)), elem)
 	for i := 0; i < len(text); i++ {
 		v.Store(base+int64(i), int64(text[i]))
@@ -83,7 +83,7 @@ func (v *Executor) bytes(text string, elem types.Type) int64 {
 // Only expose typed elements of a single tracked allocation. This excludes
 // reinterpretation, stack pointers and manufactured addresses. Nested
 // arrays count as one run of their innermost matching element.
-func (v *Executor) unsafeSlice(x ssa.Value, n int64) int64 {
+func (v *executor) unsafeSlice(x ssa.Value, n int64) int64 {
 	base := v.eval(x)
 	if n < 0 || n > math.MaxInt {
 		panic(runtimeError("runtime error: unsafe.Slice: len out of range"))

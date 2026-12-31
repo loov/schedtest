@@ -244,7 +244,7 @@ type frame struct {
 	locals []object
 	cas    int64 // interface observed by a pending atomic.Value.CompareAndSwap
 	// unwind is set while the frame runs its deferred calls because of a
-	// panic or runtime.Goexit, see Executor.unwind.
+	// panic or runtime.Goexit, see executor.unwind.
 	unwind unwinding
 	// panicValue is the value recover returns while the frame panics.
 	panicValue int64
@@ -394,7 +394,7 @@ func (s *image) alloc(size int64) int64 {
 // An address holds only until the step ends: the collector then moves
 // objects allocated after setup and rewrites every reference to them,
 // keeping offsets within an object.
-func (v *Executor) Load(addr int64) int64 {
+func (v *executor) Load(addr int64) int64 {
 	if addr >= stackBase {
 		if addr-stackBase >= int64(len(v.t.stack)) {
 			panic(limitation("internal error: invalid stack read"))
@@ -431,7 +431,7 @@ func (v *Executor) Load(addr int64) int64 {
 }
 
 // Store writes a word to the actor stack or modeled heap.
-func (v *Executor) Store(addr, x int64) {
+func (v *executor) Store(addr, x int64) {
 	if addr >= stackBase {
 		if addr-stackBase >= int64(len(v.t.stack)) {
 			panic(limitation("internal error: invalid stack write"))
@@ -604,7 +604,7 @@ func offset(t *types.Struct, field int) int64 {
 
 // aggregate gives zero-filled memory the same identity as the SSA zero
 // constant for its struct or array.
-func (v *Executor) aggregate(data []int64) int64 {
+func (v *executor) aggregate(data []int64) int64 {
 	for _, x := range data {
 		if x != 0 {
 			return v.pack(data...)
@@ -614,7 +614,7 @@ func (v *Executor) aggregate(data []int64) int64 {
 }
 
 // read loads a typed value, packing multiword data into a register.
-func (v *Executor) read(addr, n int64) int64 {
+func (v *executor) read(addr, n int64) int64 {
 	if n == 1 {
 		return v.Load(addr)
 	}
@@ -631,7 +631,7 @@ func (v *Executor) read(addr, n int64) int64 {
 }
 
 // write expands a register value into n words at addr.
-func (v *Executor) write(addr, n, x int64) {
+func (v *executor) write(addr, n, x int64) {
 	if n == 1 {
 		v.Store(addr, x)
 		return
@@ -646,7 +646,7 @@ func (v *Executor) write(addr, n, x int64) {
 }
 
 // part extracts a field or element from a packed aggregate.
-func (v *Executor) part(x, total, start, n int64) int64 {
+func (v *executor) part(x, total, start, n int64) int64 {
 	if x == 0 || total == 1 {
 		return x
 	}
@@ -734,7 +734,7 @@ func (b modelBinding) initialize(reference bool) *image {
 	if !p.sharedMemory {
 		p.directLimit = p.stepLimit
 	}
-	setup := Executor{image: s, t: new(thread), mode: inSetup}
+	setup := executor{image: s, t: new(thread), mode: inSetup}
 	if p.contexts {
 		p.closedDone = setup.channel(0, nil)
 		setup.Store(p.closedDone+1, 1)
@@ -1059,7 +1059,7 @@ func (s *image) terminal() error {
 // evaluate runs a read-only callback on a saved image. Use a value receiver
 // so a fault in the callback cannot change the saved failure field.
 func (s image) evaluate(fn int64, args ...int64) int64 {
-	v := Executor{image: &s, t: new(thread), mode: inInvariant}
+	v := executor{image: &s, t: new(thread), mode: inInvariant}
 	v.runCallback(fn, args...)
 	if s.failure != "" {
 		s.raise()
@@ -1122,7 +1122,7 @@ func (s *image) can(fn, held int64) bool {
 		n.flat = make([]int64, s.size)
 		s.readWords(0, n.flat)
 	}
-	v := Executor{image: n, t: &thread{held: held}, mode: inProbe}
+	v := executor{image: n, t: &thread{held: held}, mode: inProbe}
 	v.runCallback(fn)
 	if n.failure != "" {
 		n.raise()

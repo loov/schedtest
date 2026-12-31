@@ -18,7 +18,7 @@ const (
 var timerSelf = reflect.TypeFor[time.Timer]().Field(timerInit).Type.Kind() == reflect.Pointer
 
 // newTimer registers tm under a fresh handle and returns the handle.
-func (v *Executor) newTimer(tm timer) int64 {
+func (v *executor) newTimer(tm timer) int64 {
 	if v.mode == inInvariant || v.mode == inContract {
 		panic(misuse("timer in " + v.mode.String()))
 	}
@@ -40,7 +40,7 @@ func (v *Executor) newTimer(tm timer) int64 {
 // channelTimer schedules a timer or ticker and returns the handle or channel
 // requested by the caller. The handle stores C, a channel with room for one
 // delivery, so Stop and Reset can withdraw an unreceived value.
-func (v *Executor) channelTimer(name string, d int64) int64 {
+func (v *executor) channelTimer(name string, d int64) int64 {
 	var tm timer
 	if name == "time.NewTicker" || name == "time.Tick" {
 		if d <= 0 {
@@ -65,7 +65,7 @@ func (v *Executor) channelTimer(name string, d int64) int64 {
 
 // findTimer locates the timer associated with a Go timer handle, or nil
 // for a zero Timer or Ticker.
-func (v *Executor) findTimer(handle int64) *timer {
+func (v *executor) findTimer(handle int64) *timer {
 	if handle == 0 {
 		panic(nilDereference)
 	}
@@ -78,7 +78,7 @@ func (v *Executor) findTimer(handle int64) *timer {
 }
 
 // timerChannel reports whether a timer owns the channel's pending delivery.
-func (v *Executor) timerChannel(ch int64) bool {
+func (v *executor) timerChannel(ch int64) bool {
 	for _, tm := range v.timers {
 		if tm.handle != 0 && tm.callback == 0 && v.load(tm.handle+timerDelivery) == ch {
 			return true
@@ -111,7 +111,7 @@ const stopCallback int64 = -1
 // afterContext registers a cancellation callback and returns a function that
 // can stop it. A handle keeps the stop function valid when the collector
 // moves or discards other timers.
-func (v *Executor) afterContext(ctx, fn int64) int64 {
+func (v *executor) afterContext(ctx, fn int64) int64 {
 	if ctx == 0 {
 		panic(nilDereference)
 	}
@@ -133,13 +133,13 @@ func (v *Executor) afterContext(ctx, fn int64) int64 {
 const nilFunc int64 = -1
 
 // stopFunc recognizes the closure returned by context.AfterFunc.
-func (v *Executor) stopFunc(fn int64) bool {
+func (v *executor) stopFunc(fn int64) bool {
 	return fn > 0 && int(fn) < len(v.values) && len(v.values[fn]) == 2 && v.values[fn][0] == stopCallback
 }
 
 // stopContext removes a cancellation callback and reports whether it was still
 // pending.
-func (v *Executor) stopContext(fn int64) int64 {
+func (v *executor) stopContext(fn int64) int64 {
 	v.act()
 	tm := v.findTimer(v.values[fn][1])
 	if tm == nil {
@@ -156,7 +156,7 @@ func (v *Executor) stopContext(fn int64) int64 {
 }
 
 // startCallbacks spawns each pending callback for ctx once.
-func (v *Executor) startCallbacks(ctx int64) bool {
+func (v *executor) startCallbacks(ctx int64) bool {
 	started := false
 	for i, tm := range v.timers {
 		if tm.ctx != ctx || tm.callback == 0 {

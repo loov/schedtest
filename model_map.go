@@ -24,7 +24,7 @@ func mapAll(addr int64) uint64 { return 255 << ((addr * 8) & 63) }
 
 // mapRead loads the current entry list and records which keys the operation
 // reads.
-func (v *Executor) mapRead(addr int64, mask uint64) []int64 {
+func (v *executor) mapRead(addr int64, mask uint64) []int64 {
 	var prior uint64
 	if v.tracking != nil {
 		prior = v.tracking.Read
@@ -41,7 +41,7 @@ func (v *Executor) mapRead(addr int64, mask uint64) []int64 {
 
 // mapWrite replaces the entry list and records which keys the operation
 // changes.
-func (v *Executor) mapWrite(addr, x int64, mask uint64) {
+func (v *executor) mapWrite(addr, x int64, mask uint64) {
 	v.nan = nanCursor{} // a deletion can shift entries in place
 	if v.tracking == nil {
 		v.Store(addr, x)
@@ -54,7 +54,7 @@ func (v *Executor) mapWrite(addr, x int64, mask uint64) {
 
 // entries reads the key/value pairs behind a map handle in range order.
 // Updates replace the list so forks can share earlier versions.
-func (v *Executor) entries(addr int64) []int64 {
+func (v *executor) entries(addr int64) []int64 {
 	if addr == 0 {
 		return nil
 	}
@@ -75,7 +75,7 @@ func addressKey(t types.Type) bool {
 // register words nor a sorted search can distinguish their entries.
 func dynamicKey(t types.Type) bool { return types.IsInterface(t) || floating(t) }
 
-func (v *Executor) sameKey(t types.Type, x, y int64) bool {
+func (v *executor) sameKey(t types.Type, x, y int64) bool {
 	if types.IsInterface(t) {
 		return v.equalWords(v.lockerBox(t, x), v.lockerBox(t, y))
 	}
@@ -173,7 +173,7 @@ func (p *modelExecution) keyLayout(t types.Type) []keyKind {
 
 // compareKey orders two map keys word by word. A multiword key is a packed
 // aggregate, where zero stands for all zero words.
-func (v *Executor) compareKey(kinds []keyKind, x, y int64) int {
+func (v *executor) compareKey(kinds []keyKind, x, y int64) int {
 	if len(kinds) == 1 {
 		return v.compareWord(kinds[0], x, y)
 	}
@@ -203,7 +203,7 @@ func (v *Executor) compareKey(kinds []keyKind, x, y int64) int {
 }
 
 // compareWord orders a scalar word by its value.
-func (v *Executor) compareWord(kind keyKind, x, y int64) int {
+func (v *executor) compareWord(kind keyKind, x, y int64) int {
 	switch kind {
 	case keyTime:
 		return cmp.Compare(v.subTime(x, y), 0)
@@ -217,7 +217,7 @@ func (v *Executor) compareWord(kind keyKind, x, y int64) int {
 
 // find locates a key or its insertion point in a map entry list. A nil
 // map has no entries. Analysis checks the key layout of allocated maps.
-func (v *Executor) find(data []int64, key int64, typ types.Type) (int, bool) {
+func (v *executor) find(data []int64, key int64, typ types.Type) (int, bool) {
 	if len(data) == 0 {
 		return 0, false
 	}
@@ -245,7 +245,7 @@ func (v *Executor) find(data []int64, key int64, typ types.Type) (int, bool) {
 
 // checkNilKey checks the dynamic types in a key even when there are no
 // entries to search. Assignment to a nil map has its own panic instead.
-func (v *Executor) checkNilKey(t types.Type, key int64) {
+func (v *executor) checkNilKey(t types.Type, key int64) {
 	if needsGoEquality(t) {
 		words := v.words(key, width(t))
 		v.equalParts(t, words, words, emptyMapKey)
@@ -254,7 +254,7 @@ func (v *Executor) checkNilKey(t types.Type, key int64) {
 
 // update copies the map's entries to insert or replace a key without changing
 // earlier states.
-func (v *Executor) update(m, key, val ssa.Value) {
+func (v *executor) update(m, key, val ssa.Value) {
 	addr := v.eval(m)
 	if addr == 0 {
 		if val != nil {
@@ -320,7 +320,7 @@ func (v *Executor) update(m, key, val ssa.Value) {
 
 // Keep this out of update's closure so escape analysis can distinguish
 // the two callers. Only the edits saved in mapEdits outlive update.
-func (v *Executor) editEntries(data []int64, i int, found bool, k int64, val ssa.Value) []int64 {
+func (v *executor) editEntries(data []int64, i int, found bool, k int64, val ssa.Value) []int64 {
 	switch {
 	case val == nil:
 		return slices.Delete(data, i, i+2)
@@ -334,7 +334,7 @@ func (v *Executor) editEntries(data []int64, i int, found bool, k int64, val ssa
 
 // publishMaps interns only the final contents, in a stable order. mapWrite
 // already recorded the accesses and stored zero for any empty maps.
-func (v *Executor) publishMaps() {
+func (v *executor) publishMaps() {
 	for _, addr := range slices.Sorted(maps.Keys(v.mapEdits)) {
 		if data := v.mapEdits[addr]; len(data) != 0 {
 			v.store(addr, v.pack(data...))
@@ -362,7 +362,7 @@ func compoundMapUpdate(read *ssa.Lookup, op *ssa.BinOp) bool {
 // mapassign. A compound assignment hashes even on an empty map. An
 // append can still panic evaluating its arguments, so leave the key
 // check to the store in that case.
-func (v *Executor) checkLookupKey(read *ssa.Lookup, addr, key int64, empty bool) {
+func (v *executor) checkLookupKey(read *ssa.Lookup, addr, key int64, empty bool) {
 	t := read.Index.Type()
 	if types.IsInterface(t) {
 		for _, ref := range *read.Referrers() {
@@ -393,7 +393,7 @@ func (v *Executor) checkLookupKey(read *ssa.Lookup, addr, key int64, empty bool)
 
 // lookup reads a map element and packs the presence flag for a comma-ok
 // lookup.
-func (v *Executor) lookup(i *ssa.Lookup) int64 {
+func (v *executor) lookup(i *ssa.Lookup) int64 {
 	addr, k := v.eval(i.X), v.eval(i.Index)
 	var data []int64
 	if addr != 0 {
@@ -417,7 +417,7 @@ func (v *Executor) lookup(i *ssa.Lookup) int64 {
 
 // next walks the keys saved at range entry. It skips deleted keys, reads
 // current values and omits new keys.
-func (v *Executor) next(i *ssa.Next) int64 {
+func (v *executor) next(i *ssa.Next) int64 {
 	it := v.eval(i.Iter)
 	addr := v.Load(it)
 	data := v.entries(addr)
@@ -452,7 +452,7 @@ type nanCursor struct {
 	next          int
 }
 
-func (v *Executor) nextNaN(it, ordinal int64, typ types.Type, data []int64) int64 {
+func (v *executor) nextNaN(it, ordinal int64, typ types.Type, data []int64) int64 {
 	c := &v.nan
 	if c.iter != it || c.ordinal != ordinal {
 		*c = nanCursor{iter: it}

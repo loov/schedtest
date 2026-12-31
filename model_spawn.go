@@ -48,7 +48,7 @@ func (s *image) child(t thread) {
 
 // spawn starts a closure as a new actor with an optional WaitGroup to release
 // on exit.
-func (v *Executor) spawn(fn int64, args []int64, join int64) {
+func (v *executor) spawn(fn int64, args []int64, join int64) {
 	if v.mode != inActor && v.mode != inSetup {
 		panic(misuse("go in " + v.mode.String()))
 	}
@@ -56,14 +56,14 @@ func (v *Executor) spawn(fn int64, args []int64, join int64) {
 		panic("go of nil func value")
 	}
 	t := thread{gate: "go", variants: 1, join: join}
-	child := Executor{image: v.image, t: &t}
+	child := executor{image: v.image, t: &t}
 	child.invoke(fn, args...)
 	v.child(t)
 }
 
 // startGo captures a go statement's arguments in the parent before launching
 // its child.
-func (v *Executor) startGo(c *ssa.CallCommon) {
+func (v *executor) startGo(c *ssa.CallCommon) {
 	if c.IsInvoke() {
 		fn, args := v.method(c)
 		v.spawn(fn, args, 0)
@@ -93,7 +93,7 @@ func (v *Executor) startGo(c *ssa.CallCommon) {
 // goBuiltin starts a child that runs the call at the current instruction
 // in runBuiltin. The child keeps the operands evaluated at the launch site
 // until it is selected.
-func (v *Executor) goBuiltin(join int64) {
+func (v *executor) goBuiltin(join int64) {
 	if v.mode != inActor && v.mode != inSetup {
 		panic(misuse("go in " + v.mode.String()))
 	}
@@ -108,7 +108,7 @@ func (v *Executor) goBuiltin(join int64) {
 // runBuiltin executes a go statement's modeled call in the child actor. A call
 // without an operation of its own is a nil call in a wrapper or the stop
 // function of context.AfterFunc, see startGo.
-func (v *Executor) runBuiltin() {
+func (v *executor) runBuiltin() {
 	defer v.recoverFailure(nil)
 	f := v.t.top()
 	if v.t.join != 0 {

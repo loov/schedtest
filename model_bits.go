@@ -62,29 +62,29 @@ type word interface {
 }
 
 func bits1[T, R word](f func(T) R) wordFunc {
-	return func(_ *Executor, a words) int64 { return int64(f(T(a[0]))) }
+	return func(_ *executor, a words) int64 { return int64(f(T(a[0]))) }
 }
 
 func bitsRotate[T word](f func(T, int) T) wordFunc {
-	return func(_ *Executor, a words) int64 { return int64(f(T(a[0]), int(a[1]))) }
+	return func(_ *executor, a words) int64 { return int64(f(T(a[0]), int(a[1]))) }
 }
 
 func bits2[T word](f func(T, T) (T, T)) wordFunc {
-	return func(v *Executor, a words) int64 {
+	return func(v *executor, a words) int64 {
 		x, y := f(T(a[0]), T(a[1]))
 		return v.pack(int64(x), int64(y))
 	}
 }
 
 func bits3[T word](f func(T, T, T) (T, T)) wordFunc {
-	return func(v *Executor, a words) int64 {
+	return func(v *executor, a words) int64 {
 		x, y := f(T(a[0]), T(a[1]), T(a[2]))
 		return v.pack(int64(x), int64(y))
 	}
 }
 
 func bitsDiv[T word](f func(T, T, T) (T, T)) wordFunc {
-	return func(v *Executor, a words) int64 {
+	return func(v *executor, a words) int64 {
 		hi, lo, y := T(a[0]), T(a[1]), T(a[2])
 		if y == 0 {
 			panic(divideByZero)
@@ -98,7 +98,7 @@ func bitsDiv[T word](f func(T, T, T) (T, T)) wordFunc {
 }
 
 func bitsRem[T word](f func(T, T, T) T) wordFunc {
-	return func(_ *Executor, a words) int64 {
+	return func(_ *executor, a words) int64 {
 		if T(a[2]) == 0 {
 			panic(divideByZero)
 		}

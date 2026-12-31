@@ -64,7 +64,7 @@ func (a *analysis) initContextTypes(ctx types.Type) {
 	}
 }
 
-func (v *Executor) contextKind(x int64) int {
+func (v *executor) contextKind(x int64) int {
 	switch {
 	case x == backgroundContext:
 		return backgroundKind
@@ -86,7 +86,7 @@ func (v *Executor) contextKind(x int64) int {
 // wrapContext keeps the parent's values. A value wrapper inherits
 // cancellation, while WithoutCancel drops the deadline and cancellation
 // source.
-func (v *Executor) wrapContext(parent, key, value int64) int64 {
+func (v *executor) wrapContext(parent, key, value int64) int64 {
 	if parent == 0 {
 		panic(libraryPanic("cannot create context from nil parent"))
 	}
@@ -113,7 +113,7 @@ func (s *image) cancelSource(a int64) int64 {
 }
 
 // contextValue returns the nearest binding for key in the parent chain.
-func (v *Executor) contextValue(a, key int64) int64 {
+func (v *executor) contextValue(a, key int64) int64 {
 	if a == 0 {
 		panic(nilDereference)
 	}
@@ -130,7 +130,7 @@ func (v *Executor) contextValue(a, key int64) int64 {
 
 // withValue adds a key and value without changing the parent's cancellation
 // behavior.
-func (v *Executor) withValue(a, key, value int64) int64 {
+func (v *executor) withValue(a, key, value int64) int64 {
 	switch {
 	case a == 0:
 		// wrapContext rejects the parent before Go looks at the key.
@@ -144,7 +144,7 @@ func (v *Executor) withValue(a, key, value int64) int64 {
 
 // newContext creates a cancellable child with a logical deadline and timeout
 // cause.
-func (v *Executor) newContext(parent, kind, due, timeoutCause int64) int64 {
+func (v *executor) newContext(parent, kind, due, timeoutCause int64) int64 {
 	if parent == 0 {
 		panic(libraryPanic("cannot create context from nil parent"))
 	}
@@ -220,7 +220,7 @@ type blockedProbe struct{}
 // finishCancellation models acquiring the parent's mutex. The canceler
 // holds it until it has canceled the children. Cause and registrations
 // on a canceled parent must wait for that walk to finish.
-func (v *Executor) finishCancellation(parent int64) {
+func (v *executor) finishCancellation(parent int64) {
 	if v.Load(parent+ctxErr) == 0 {
 		return
 	}
@@ -239,7 +239,7 @@ func (v *Executor) finishCancellation(parent int64) {
 
 // cancel closes the parent's Done first. Retry the call after a gap to
 // finish the walk before returning, including in deferred calls.
-func (v *Executor) cancel(_ behavior, a words) bool {
+func (v *executor) cancel(_ behavior, a words) bool {
 	addr, cause := notNil(a[0]), a[1]
 	v.act()
 	if v.Load(addr+ctxErr) == 0 {
@@ -273,7 +273,7 @@ func (v *Executor) cancel(_ behavior, a words) bool {
 // canceled before the parent can return.
 // If allowed, yield after dispatching callbacks so they can observe
 // still-live children. Report whether the walk needs another step.
-func (v *Executor) propagate(root int64, allowGap bool) bool {
+func (v *executor) propagate(root int64, allowGap bool) bool {
 	if allowGap && v.startCallbacks(root) && v.hasChildren(root) {
 		return true
 	}
@@ -304,7 +304,7 @@ func (v *Executor) propagate(root int64, allowGap bool) bool {
 // expireContexts closes Done for each due timer. Inherited deadlines
 // have no timer of their own. When deadlines coincide the parent wins,
 // even if an intermediate child is still waiting for propagation.
-func (v *Executor) expireContexts() {
+func (v *executor) expireContexts() {
 	v.visitContexts(func(a int64) bool {
 		if v.load(a+ctxDeadlineKind) != ownDeadline || v.load(a+ctxErr) != 0 ||
 			min(v.load(a+ctxDeadline), lastTime) > timeAt(v.now) {
@@ -324,7 +324,7 @@ func (v *Executor) expireContexts() {
 
 // visitContexts unlinks completed walks. Its writes go through Store so
 // order reductions and the replay history see them.
-func (v *Executor) visitContexts(finished func(int64) bool) {
+func (v *executor) visitContexts(finished func(int64) bool) {
 	s := v.image
 	if s.contextRoot == 0 {
 		return
@@ -346,7 +346,7 @@ func (v *Executor) visitContexts(finished func(int64) bool) {
 }
 
 // closeContext publishes cancellation before walking the children.
-func (v *Executor) closeContext(a, err, reason int64) {
+func (v *executor) closeContext(a, err, reason int64) {
 	if reason == 0 {
 		reason = err
 	}
@@ -362,7 +362,7 @@ func (v *Executor) closeContext(a, err, reason int64) {
 
 // contextErr reads an error that cancellation sets once. Only a nil result
 // can change after the read, so any other does not count as an act.
-func (v *Executor) contextErr(addr int64) int64 {
+func (v *executor) contextErr(addr int64) int64 {
 	err := v.Load(addr)
 	if err == 0 {
 		v.act()
@@ -372,7 +372,7 @@ func (v *Executor) contextErr(addr int64) int64 {
 
 // contextDone records when a program first observes a live Done channel.
 // A read-only check can inspect the channel without changing the state.
-func (v *Executor) contextDone(a int64) int64 {
+func (v *executor) contextDone(a int64) int64 {
 	done := v.Load(a + ctxDone)
 	if done != 0 && done != v.closedDone && v.mode != inInvariant && v.mode != inContract && v.Load(a+ctxObserved) == 0 {
 		v.act()
@@ -382,7 +382,7 @@ func (v *Executor) contextDone(a int64) int64 {
 }
 
 // contextMethod reads a modeled context property by method name.
-func (v *Executor) contextMethod(a int64, name string) int64 {
+func (v *executor) contextMethod(a int64, name string) int64 {
 	if a == 0 {
 		panic(nilDereference)
 	}

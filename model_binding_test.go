@@ -150,10 +150,10 @@ func TestFrameCallNext(t *testing.T) {
 		{spawned, inActor, true, false, 1},
 		{spawned, inSetup, false, false, 1},
 	} {
-		op := &intrinsic{run: func(*Executor, behavior, *ssa.CallCommon, words) (int64, outcome) {
+		op := &intrinsic{run: func(*executor, behavior, *ssa.CallCommon, words) (int64, outcome) {
 			return 37, tc.out
 		}}
-		v := &Executor{mode: tc.mode, t: new(thread)}
+		v := &executor{mode: tc.mode, t: new(thread)}
 		fn := &function{functionCode: new(functionCode)}
 		fn.ops = []operands{{bound: modeled, op: op}}
 		f := &frame{function: fn, regs: []int64{0}}
@@ -183,7 +183,7 @@ func TestFrameBlockBinding(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		blocks[shape.Key()] = func(*Executor, *frame, int) bool { return false }
+		blocks[shape.Key()] = func(*executor, *frame, int) bool { return false }
 	}
 	lookup := blockLookup(blocks)
 	allocs := testing.AllocsPerRun(100, func() { lookup.bind(f) })
@@ -216,7 +216,7 @@ func TestFrameBlockResume(t *testing.T) {
 			if err != nil || n != len(part) {
 				t.Fatalf("%T at %d: size %d, want %d, error %v", end, start, n, len(part), err)
 			}
-			blocks[shape.Key()] = func(_ *Executor, current *frame, entry int) bool {
+			blocks[shape.Key()] = func(_ *executor, current *frame, entry int) bool {
 				if entry < 0 || entry >= n || start+entry != current.pc {
 					t.Errorf("%T: pc %d entered block %d at %d", end, current.pc, start, entry)
 				}
@@ -227,7 +227,7 @@ func TestFrameBlockResume(t *testing.T) {
 		f.ops = make([]operands, len(f.code))
 		lookup := blockLookup(blocks)
 		lookup.bind(f)
-		v := &Executor{t: &thread{frames: []frame{{function: &function{functionCode: f}}}}}
+		v := &executor{t: &thread{frames: []frame{{function: &function{functionCode: f}}}}}
 		for pc := range f.code {
 			v.t.top().pc = pc
 			if v.runCompiled() || v.t.top().pc != -1 {

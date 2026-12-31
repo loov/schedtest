@@ -2,7 +2,7 @@ package schedtest
 
 import "golang.org/x/tools/go/ssa"
 
-func (v *Executor) scratchSlice(x ssa.Value) {
+func (v *executor) scratchSlice(x ssa.Value) {
 	base, n, _, size := v.slice(x)
 	if n > 0 {
 		if base <= 0 || base >= v.size || n*size > v.size-base {

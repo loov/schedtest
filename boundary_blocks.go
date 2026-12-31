@@ -11,6 +11,7 @@ import (
 )
 
 type Block = compiledBlock
+type Executor = executor
 type FrameOps = frameOps
 type Frame = frame
 
@@ -24,15 +25,15 @@ func LinkBlocks(find func(uint64) Block) {
 	generatedBlocks = find
 }
 
-func CurrentAction[T ssa.Instruction](f *frame, _ func(*Executor, *frame, T) bool) T {
+func CurrentAction[T ssa.Instruction](f *frame, _ func(*executor, *frame, T) bool) T {
 	return f.code[f.pc].(T)
 }
 
-func CurrentValue[T ssa.Instruction](f *frame, _ func(*Executor, T, *operands) int64) (T, *operands) {
+func CurrentValue[T ssa.Instruction](f *frame, _ func(*executor, T, *operands) int64) (T, *operands) {
 	return f.code[f.pc].(T), &f.ops[f.pc]
 }
 
-func (v *Executor) EnterInstruction(f *frame) bool {
+func (v *executor) EnterInstruction(f *frame) bool {
 	if v.compiledPrefix < v.directLimit {
 		v.compiledPrefix++
 		return false
@@ -40,7 +41,7 @@ func (v *Executor) EnterInstruction(f *frame) bool {
 	return v.enterChecked(f)
 }
 
-func (v *Executor) enterChecked(f *frame) bool {
+func (v *executor) enterChecked(f *frame) bool {
 	v.chargeBlock()
 	return v.sharedMemory && (v.mode == inActor || v.mode == inContract && v.outer == inActor && v.keeps) && v.memoryGate(f.code[f.pc])
 }
@@ -51,7 +52,7 @@ func (f *frame) Assign(op *operands, x int64) {
 }
 
 // A bound memory operation only needs the instruction on the slow path.
-func (f *frame) UnOp(v *Executor) {
+func (f *frame) UnOp(v *executor) {
 	op := &f.ops[f.pc]
 	if op.bound == loadWord {
 		f.Assign(op, v.Load(f.operand(op.x)))
@@ -60,7 +61,7 @@ func (f *frame) UnOp(v *Executor) {
 	f.Assign(op, frameOps{}.UnOp(v, f.code[f.pc].(*ssa.UnOp), op))
 }
 
-func (f *frame) Store(v *Executor) {
+func (f *frame) Store(v *executor) {
 	op := &f.ops[f.pc]
 	if op.bound == storeWord {
 		v.Store(f.operand(op.x), f.operand(op.y))
@@ -70,7 +71,7 @@ func (f *frame) Store(v *Executor) {
 	frameOps{}.Store(v, f, f.code[f.pc].(*ssa.Store))
 }
 
-func (f *frame) FieldAddr(v *Executor) {
+func (f *frame) FieldAddr(v *executor) {
 	op := &f.ops[f.pc]
 	if op.direct {
 		f.Assign(op, op.fieldAddress(f.operand(op.x)))
@@ -79,7 +80,7 @@ func (f *frame) FieldAddr(v *Executor) {
 	f.Assign(op, frameOps{}.FieldAddr(v, f.code[f.pc].(*ssa.FieldAddr), op))
 }
 
-func (f *frame) IndexAddr(v *Executor) {
+func (f *frame) IndexAddr(v *executor) {
 	op := &f.ops[f.pc]
 	if op.direct {
 		base, j := f.operand(op.x), f.operand(op.y)
@@ -93,7 +94,7 @@ func (f *frame) IndexAddr(v *Executor) {
 	f.Assign(op, frameOps{}.IndexAddr(v, f.code[f.pc].(*ssa.IndexAddr), op))
 }
 
-func (frameOps) Communication(v *Executor, _ *frame, _ ssa.Instruction) bool { return v.communicate() }
+func (frameOps) Communication(v *executor, _ *frame, _ ssa.Instruction) bool { return v.communicate() }
 
 type frameBinding struct {
 	compiledSite

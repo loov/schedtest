@@ -36,7 +36,7 @@ type lockOrder struct {
 type lockKey struct{ field, site string }
 
 // contractViolation stops the actor with a failed contract, see
-// Executor.recoverFailure.
+// executor.recoverFailure.
 type contractViolation string
 
 // readLockOrder collects the declared lock order from the functions the
@@ -174,7 +174,7 @@ func (s *image) lockClassOf(addr int64) (lockClass, int64, *types.Struct) {
 
 // checkLockOrder fails the actor when the lock it just took breaks the
 // declared order against a lock it already holds.
-func (v *Executor) checkLockOrder(entry int64) {
+func (v *executor) checkLockOrder(entry int64) {
 	order := v.lockOrder
 	if len(order.before)+len(order.by) == 0 || v.mode != inActor && v.mode != inSetup {
 		return

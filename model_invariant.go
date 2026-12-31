@@ -41,7 +41,7 @@ func typeInvariants(prog *ssa.Program) map[types.Type]*ssa.Function {
 // a check without notice.
 // A contract can allocate its own temporary storage during setup. These
 // objects belong only to the check, even when saved in an old expression.
-func (s *Executor) findTypeChecks(invariants map[types.Type]*ssa.Function) []typeCheck {
+func (s *executor) findTypeChecks(invariants map[types.Type]*ssa.Function) []typeCheck {
 	if len(invariants) == 0 {
 		return nil
 	}

@@ -689,7 +689,7 @@ func BenchmarkContextRegistration(b *testing.B) {
 				s.alloc(1)
 				p.contextRoot = s.alloc(1)
 				p.contextTail = s.alloc(1)
-				v := Executor{image: s, mode: inSetup}
+				v := executor{image: s, mode: inSetup}
 				for range n {
 					v.newContext(backgroundContext, noDeadline, 0, 0)
 				}

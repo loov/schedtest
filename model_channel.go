@@ -14,7 +14,7 @@ import (
 // slot, so a receive shifts the rest in O(length). A ring buffer would
 // avoid the shift, but equal contents at different offsets would stop
 // merging unless the state key normalized them.
-func (v *Executor) channel(capacity int64, elem types.Type) int64 {
+func (v *executor) channel(capacity int64, elem types.Type) int64 {
 	if capacity < 0 || capacity > maxWords-3 {
 		// runtime.makechan reserves the aligned hchan header even
 		// when the buffer's byte count alone would fit.
@@ -31,7 +31,7 @@ func (v *Executor) channel(capacity int64, elem types.Type) int64 {
 
 // closeChannel marks the channel closed and rejects a nil or already closed
 // channel.
-func (v *Executor) closeChannel(addr int64) {
+func (v *executor) closeChannel(addr int64) {
 	if addr == 0 {
 		panic(plainPanic("close of nil channel"))
 	}
@@ -59,7 +59,7 @@ type transfer struct {
 
 // A suspended send or select needs only its operand registers. Reading
 // those slots directly avoids expanding every frame on the actor's stack.
-func (v *Executor) operand(x ssa.Value) int64 {
+func (v *executor) operand(x ssa.Value) int64 {
 	if v.t.frameID != 0 {
 		f := v.t.top()
 		if slot, ok := f.slots[x]; ok {
@@ -71,7 +71,7 @@ func (v *Executor) operand(x ssa.Value) int64 {
 
 // endpoints reads the operands SSA evaluated before the select, including send
 // values for cases that lose.
-func (v *Executor) endpoints(dst []endpoint) ([]endpoint, bool) {
+func (v *executor) endpoints(dst []endpoint) ([]endpoint, bool) {
 	f := v.t.top()
 	switch i := f.code[f.pc].(type) {
 	case *ssa.Send:
@@ -91,12 +91,12 @@ func (v *Executor) endpoints(dst []endpoint) ([]endpoint, bool) {
 	panic(limitation("internal error: expected channel operation"))
 }
 
-func (s *image) parked(t *thread) *Executor {
-	return &Executor{image: s, t: t}
+func (s *image) parked(t *thread) *executor {
+	return &executor{image: s, t: t}
 }
 
 // immediate reports whether c can finish without a waiting partner.
-func (v *Executor) immediate(c endpoint) bool {
+func (v *executor) immediate(c endpoint) bool {
 	if c.addr == 0 {
 		return false
 	}
@@ -112,7 +112,7 @@ func (v *Executor) immediate(c endpoint) bool {
 // A partner parks in the same step as its earlier writes, but Go can
 // preempt it between those writes and reaching the channel. A select with
 // a default that sees the writes can therefore still find no partner.
-func (v *Executor) transfers(ready []transfer) []transfer {
+func (v *executor) transfers(ready []transfer) []transfer {
 	var buf, peerBuf [4]endpoint
 	cases, hasDefault := v.endpoints(buf[:0])
 	immediate := false
@@ -155,7 +155,7 @@ func (v *Executor) transfers(ready []transfer) []transfer {
 
 // delivered writes the receive result or selected case into the suspended
 // frame.
-func (v *Executor) delivered(c endpoint, x int64, ok bool) {
+func (v *executor) delivered(c endpoint, x int64, ok bool) {
 	f := v.t.top()
 	dst := f.ops[f.pc].dst
 	switch i := f.code[f.pc].(type) {
@@ -178,7 +178,7 @@ func (v *Executor) delivered(c endpoint, x int64, ok bool) {
 
 // communicate offers a channel operation and completes the chosen transfer on
 // resume.
-func (v *Executor) communicate() bool {
+func (v *executor) communicate() bool {
 	if v.mode != inSetup && v.park("channel", communication) {
 		if v.tracking != nil {
 			v.tracking.Probe = true
@@ -215,7 +215,7 @@ func (v *Executor) communicate() bool {
 			}
 		}
 		*r.peer = r.peer.clone()
-		peer := Executor{image: v.image, t: r.peer}
+		peer := executor{image: v.image, t: r.peer}
 		peer.delivered(r.other, x, true)
 		r.peer.gate, r.peer.variants = "handoff", delivered
 		v.delivered(c, x, true)
@@ -246,7 +246,7 @@ func (v *Executor) communicate() bool {
 }
 
 // dequeue takes the head and fills the last slot with tail.
-func (v *Executor) dequeue(a, n, tail int64) int64 {
+func (v *executor) dequeue(a, n, tail int64) int64 {
 	x := v.Load(a + 3)
 	for j := int64(1); j < n; j++ {
 		v.Store(a+2+j, v.Load(a+3+j))

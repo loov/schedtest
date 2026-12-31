@@ -177,7 +177,7 @@ func methodSet(pairs ...any) *types.Interface {
 
 // dynamicType returns the concrete type behind a non-nil interface word, or
 // for a built-in error or context an interface with its method set.
-func (v *Executor) dynamicType(x int64) types.Type {
+func (v *executor) dynamicType(x int64) types.Type {
 	switch kindOf(x) {
 	case wordBox:
 		t := v.tables[v.values[-stackBase-x][0]-1].typ
@@ -213,7 +213,7 @@ func (v *Executor) dynamicType(x int64) types.Type {
 }
 
 // lockerBox boxes a sync.Locker word that holds a *sync.Mutex address.
-func (v *Executor) lockerBox(from types.Type, x int64) int64 {
+func (v *executor) lockerBox(from types.Type, x int64) int64 {
 	if x <= 0 || special(from) != "sync.Locker" {
 		return x
 	}
@@ -223,7 +223,7 @@ func (v *Executor) lockerBox(from types.Type, x int64) int64 {
 // interfaceBox preserves the data pointer of a new interface when
 // atomic.Value.CompareAndSwap can observe it. Runtime-created values
 // need the same storage policy as explicit interface conversions.
-func (v *Executor) interfaceBox(table, value int64, storage boxStorage) int64 {
+func (v *executor) interfaceBox(table, value int64, storage boxStorage) int64 {
 	if v.boxStorage != nil && storage != sharedBox && (v.mode == inSetup || v.mode == inActor) {
 		// Zero denotes the runtime cache, distinct from a literal.
 		var addr int64
@@ -239,7 +239,7 @@ func (v *Executor) interfaceBox(table, value int64, storage boxStorage) int64 {
 // hold the same uncomparable type. Boxes of one type share a table.
 // Compare their payloads independently of the storage identity used by
 // atomic.Value. An inner interface comparison can itself panic.
-func (v *Executor) equalWords(x, y int64) bool {
+func (v *executor) equalWords(x, y int64) bool {
 	return v.compareInterface(x, y, uncomparable)
 }
 
@@ -263,7 +263,7 @@ func (m comparisonMode) prefix() string {
 
 // compareInterface also checks map keys. The runtime reports different
 // errors for comparison, hashing and a lookup in a nil map.
-func (v *Executor) compareInterface(x, y int64, mode comparisonMode) bool {
+func (v *executor) compareInterface(x, y int64, mode comparisonMode) bool {
 	// A detached context is a value struct containing its parent.
 	// All other built-in contexts compare by identity.
 	for x != y && x > 0 && y > 0 && v.contextKind(x) == detachedKind && v.contextKind(y) == detachedKind {
@@ -294,7 +294,7 @@ func (v *Executor) compareInterface(x, y int64, mode comparisonMode) bool {
 
 // hash panics like Go when a map hashes an interface key that holds an
 // uncomparable type. Comparing the key with itself finds the same type.
-func (v *Executor) hash(x int64) {
+func (v *executor) hash(x int64) {
 	v.compareInterface(x, x, hashKey)
 }
 
@@ -322,7 +322,7 @@ func needsGoEquality(t types.Type) bool {
 }
 
 // words returns the n words of a value in a register.
-func (v *Executor) words(x, n int64) []int64 {
+func (v *executor) words(x, n int64) []int64 {
 	switch {
 	case n == 1:
 		return []int64{x}
@@ -336,7 +336,7 @@ func (v *Executor) words(x, n int64) []int64 {
 // Fields and elements compare in order and stop at the first
 // difference, so an interface holding an uncomparable type panics only
 // when the comparison reaches it.
-func (v *Executor) equalParts(t types.Type, x, y []int64, mode comparisonMode) bool {
+func (v *executor) equalParts(t types.Type, x, y []int64, mode comparisonMode) bool {
 	if !needsGoEquality(t) {
 		return slices.Equal(x, y)
 	}
@@ -385,7 +385,7 @@ func timeoutSentinel(x int64) bool {
 
 // builtinError reports whether the word holds an error whose text the model
 // computes itself.
-func (v *Executor) builtinError(x int64) bool {
+func (v *executor) builtinError(x int64) bool {
 	switch kindOf(x) {
 	case wordError, wordSentinel:
 		return true
@@ -395,7 +395,7 @@ func (v *Executor) builtinError(x int64) bool {
 
 // builtinErrorMethod reports whether this call uses the built-in error
 // implementation. A boxed Errno can have a replacement in its table.
-func (v *Executor) builtinErrorMethod(x int64, method *types.Func) bool {
+func (v *executor) builtinErrorMethod(x int64, method *types.Func) bool {
 	if !v.builtinError(x) {
 		return false
 	}
@@ -403,7 +403,7 @@ func (v *Executor) builtinErrorMethod(x int64, method *types.Func) bool {
 }
 
 // method resolves an interface call and prepares its receiver and arguments.
-func (v *Executor) method(c *ssa.CallCommon) (int64, []int64) {
+func (v *executor) method(c *ssa.CallCommon) (int64, []int64) {
 	x := v.lockerBox(c.Value.Type(), v.eval(c.Value))
 	if x == 0 {
 		panic(nilDereference)
@@ -461,7 +461,7 @@ func (g *collector) boxed(x int64) int64 {
 
 // changeInterface preserves the dynamic type across both SSA forms of
 // interface conversion, including conversions to named interfaces.
-func (v *Executor) changeInterface(from, to types.Type, x int64) int64 {
+func (v *executor) changeInterface(from, to types.Type, x int64) int64 {
 	if special(to) == "sync.Locker" {
 		return v.lockerWord(x)
 	}
@@ -470,7 +470,7 @@ func (v *Executor) changeInterface(from, to types.Type, x int64) int64 {
 
 // lockerWord unboxes a non-nil *sync.Mutex that becomes a sync.Locker and keeps
 // the box of any other Locker.
-func (v *Executor) lockerWord(x int64) int64 {
+func (v *executor) lockerWord(x int64) int64 {
 	if kindOf(x) == wordBox && v.values[-stackBase-x][0] == v.locker && v.values[-stackBase-x][1] != 0 {
 		return v.values[-stackBase-x][1]
 	}

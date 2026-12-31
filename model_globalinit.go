@@ -24,7 +24,7 @@ func (a *analysis) importInit(fn *ssa.Function, ins ssa.Instruction) bool {
 
 // initGlobals recreates accepted package initializers in the scenario's own
 // memory.
-func (v *Executor) initGlobals() {
+func (v *executor) initGlobals() {
 	if len(v.globals) == 0 {
 		return
 	}
@@ -65,7 +65,7 @@ func (v *Executor) initGlobals() {
 
 // A large scalar array can use the same sparse storage as slice backing
 // memory. Loading the whole array as one value still obeys the value limit.
-func (v *Executor) allocateGlobal(init initializer, t types.Type) int64 {
+func (v *executor) allocateGlobal(init initializer, t types.Type) int64 {
 	if a := sparseGlobal(t); a != nil {
 		addr := v.allocate(a.Len(), a.Elem())
 		for _, e := range init.array {
@@ -153,7 +153,7 @@ func (a *analysis) planArray(init *initializer) {
 }
 
 // initialValue creates the value assigned by a package initializer.
-func (v *Executor) initialValue(init initializer) int64 {
+func (v *executor) initialValue(init initializer) int64 {
 	switch {
 	case init.box != nil:
 		return v.boxed(init.box)

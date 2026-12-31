@@ -8,9 +8,9 @@ import (
 )
 
 var floatFunctions = map[string]wordOperation{
-	"math.NaN": {total, func(_ *Executor, _ words) int64 { return floatWord(types.Float64, math.NaN()) }},
-	"math.Inf": {total, func(_ *Executor, a words) int64 { return floatWord(types.Float64, math.Inf(int(a[0]))) }},
-	"math.Copysign": {total, func(_ *Executor, a words) int64 {
+	"math.NaN": {total, func(_ *executor, _ words) int64 { return floatWord(types.Float64, math.NaN()) }},
+	"math.Inf": {total, func(_ *executor, a words) int64 { return floatWord(types.Float64, math.Inf(int(a[0]))) }},
+	"math.Copysign": {total, func(_ *executor, a words) int64 {
 		x, y := floatValue(types.Float64, a[0]), floatValue(types.Float64, a[1])
 		return floatWord(types.Float64, math.Copysign(x, y))
 	}},

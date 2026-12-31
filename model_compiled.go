@@ -12,7 +12,7 @@ import (
 // A block returns true to leave the actor. A change of continuation
 // returns false to reload the top frame. Only the code is shared.
 // The active frame supplies its own instructions and operands.
-type compiledBlock func(*Executor, *frame, int) bool
+type compiledBlock func(*executor, *frame, int) bool
 
 // Block lookup happens once when binding a function. Running an actor
 // jumps directly to its compiled continuation, including after a park.
@@ -93,14 +93,14 @@ func (code compiledBlocks) bind(f *functionCode) {
 
 // Count a failing operation before it runs. A recovered panic resumes
 // with the remaining budget and the PC still at the faulting operation.
-func (v *Executor) chargeBlock() {
+func (v *executor) chargeBlock() {
 	if v.compiledPrefix >= v.stepLimit {
 		panic(limitation(fmt.Sprintf("no scheduling point within %d instructions", v.stepLimit)))
 	}
 	v.compiledPrefix++
 }
 
-func (v *Executor) runCompiled() (unwound bool) {
+func (v *executor) runCompiled() (unwound bool) {
 	defer v.recoverFailure(&unwound)
 	for len(v.t.frames) > 0 {
 		f := v.t.top()

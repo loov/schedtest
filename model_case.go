@@ -31,7 +31,7 @@ func invariant(root *ssa.Function) *ssa.Function {
 }
 
 // input copies a case into model memory and returns the scenario argument.
-func (v *Executor) input(t types.Type, input reflect.Value) int64 {
+func (v *executor) input(t types.Type, input reflect.Value) int64 {
 	ptr, indirect := types.Unalias(t).(*types.Pointer)
 	if indirect {
 		if special(ptr.Elem()) == "github.com/loov/schedtest.History" {
@@ -65,7 +65,7 @@ func (v *Executor) input(t types.Type, input reflect.Value) int64 {
 
 // copyInput writes the fields and elements of a Go value into the model's word
 // layout.
-func (v *Executor) copyInput(addr int64, t types.Type, x reflect.Value) {
+func (v *executor) copyInput(addr int64, t types.Type, x reflect.Value) {
 	// Read narrow numbers from their original storage. Float and Complex
 	// widen the value and can quiet a signaling NaN. Take a single copy
 	// before descending into fields that reflection cannot set.
@@ -77,7 +77,7 @@ func (v *Executor) copyInput(addr int64, t types.Type, x reflect.Value) {
 	v.copyFields(addr, t, x)
 }
 
-func (v *Executor) copyFields(addr int64, t types.Type, x reflect.Value) {
+func (v *executor) copyFields(addr int64, t types.Type, x reflect.Value) {
 	switch u := t.Underlying().(type) {
 	case *types.Struct:
 		if _, opaque := opaqueLayout(t); opaque {

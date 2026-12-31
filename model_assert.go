@@ -28,7 +28,7 @@ func testHandle(t types.Type) bool {
 
 // testCaptures keeps a distinct variable for each capture but shares the
 // handle for aliases of the same test parameter. A zero value stays nil.
-func (v *Executor) testCaptures(root *ssa.Function) []int64 {
+func (v *executor) testCaptures(root *ssa.Function) []int64 {
 	var args []int64
 	handles := map[*ssa.Parameter]int64{}
 	for _, free := range root.FreeVars {
@@ -193,7 +193,7 @@ func testCell(x ssa.Value, setup *ssa.Function) (*ssa.Store, bool) {
 
 // boxed tags an interface value for dispatch and for reading its dynamic
 // type.
-func (v *Executor) boxed(i *ssa.MakeInterface) int64 {
+func (v *executor) boxed(i *ssa.MakeInterface) int64 {
 	x := v.eval(i.X)
 	if x == 0 && mutexLocker(i) {
 		return -stackBase - v.pack(v.locker, x)
@@ -219,7 +219,7 @@ const maxMessage = maxText / 2
 // type such as time.Duration prints its underlying value and a custom error
 // prints its type name. The assertion has failed whatever its message says,
 // so a message the model cannot build must not turn into a limitation.
-func (v *Executor) assertionMessage(name string, args []ssa.Value) string {
+func (v *executor) assertionMessage(name string, args []ssa.Value) string {
 	base, n, _, _ := v.slice(args[len(args)-1])
 	values := make([]any, n)
 	var size int64
@@ -263,7 +263,7 @@ func (v *Executor) assertionMessage(name string, args []ssa.Value) string {
 // Host values carry only the underlying scalar. Substitute the model's
 // dynamic type name for %T. Expand indexes in use order since another
 // verb or a width can refer to the same value.
-func (v *Executor) assertionTypes(format string, values []any, base int64) (string, []any) {
+func (v *executor) assertionTypes(format string, values []any, base int64) (string, []any) {
 	var out strings.Builder
 	var args []any
 	arg, start := 0, 0
@@ -339,7 +339,7 @@ func cutText(text string, limit int) string {
 }
 
 // assertionOperand converts an argument of an assertion for fmt.
-func (v *Executor) assertionOperand(x int64) any {
+func (v *executor) assertionOperand(x int64) any {
 	switch {
 	case x == 0:
 		return nil

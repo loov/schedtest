@@ -20,7 +20,7 @@ type object struct {
 // allocateSlice bounds a single backing array independently of the
 // total heap budget. Callers that multiply by a stride check overflow
 // before computing the word count.
-func (v *Executor) allocateSlice(words int64, elem types.Type) int64 {
+func (v *executor) allocateSlice(words int64, elem types.Type) int64 {
 	if words > maxWords {
 		panic(limitation("model allocation limit exceeded"))
 	}
@@ -28,7 +28,7 @@ func (v *Executor) allocateSlice(words int64, elem types.Type) int64 {
 }
 
 // allocate reserves heap words and records the element type for collection.
-func (v *Executor) allocate(size int64, elem types.Type) int64 {
+func (v *executor) allocate(size int64, elem types.Type) int64 {
 	if v.mode == inInvariant {
 		panic(misuse("heap allocation in invariant"))
 	}

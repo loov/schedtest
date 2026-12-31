@@ -21,7 +21,7 @@ func TestAssertionPackages(t *testing.T) {
 		{types.NewSlice(a), types.NewSlice(b), "interface conversion: interface {} is []p.T, not []p.T (types from different scopes)"},
 		{types.NewPointer(a), types.NewPointer(b), "interface conversion: interface {} is *p.T, not *p.T (types from different scopes)"},
 	} {
-		v := Executor{image: &image{modelExecution: &modelExecution{compiledProgram: new(compiledProgram)}}}
+		v := executor{image: &image{modelExecution: &modelExecution{compiledProgram: new(compiledProgram)}}}
 		v.values = [][]int64{nil, {v.table(tt.from), 0}}
 		got := v.assertionError(types.Universe.Lookup("any").Type(), -stackBase-1, tt.to).text
 		if got != tt.want {

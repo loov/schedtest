@@ -48,7 +48,7 @@ func (s *image) expire(root, dispatch int64) {
 			panic(e)
 		}
 	}()
-	v := Executor{image: s}
+	v := executor{image: s}
 	if root != 0 {
 		v.propagate(root, true)
 	} else {
@@ -80,7 +80,7 @@ func (s *image) expire(root, dispatch int64) {
 			s.tracking.Unknown = true
 		}
 		s.log.start(index)
-		v := Executor{image: s, t: &s.actors[index]}
+		v := executor{image: s, t: &s.actors[index]}
 		v.t.gate = "timer"
 		v.t.variants = 1
 		v.invoke(tm.callback)
@@ -88,7 +88,7 @@ func (s *image) expire(root, dispatch int64) {
 }
 
 // deliverTimer makes a due timer channel readable and advances a ticker.
-func (v *Executor) deliverTimer(tm *timer) {
+func (v *executor) deliverTimer(tm *timer) {
 	ch := v.load(tm.handle + timerDelivery)
 	if v.load(ch+2) == 0 {
 		v.Store(ch+2, 1)
@@ -105,7 +105,7 @@ func (v *Executor) deliverTimer(tm *timer) {
 
 // arm sets the deadline of a new or reset timer. Setup can poll a channel
 // before the scheduler gets its first chance to expire timers.
-func (v *Executor) arm(tm *timer, d int64) {
+func (v *executor) arm(tm *timer, d int64) {
 	tm.due = v.deadline(d)
 	if d <= 0 && tm.callback == 0 && v.runsIn(inSetup) {
 		v.deliverTimer(tm)
@@ -166,7 +166,7 @@ func (p *modelExecution) subTime(t, u int64) int64 {
 
 // changeTimer runs Stop or Reset of a timer or ticker, with the duration d for
 // Reset, and reports whether it was still active.
-func (v *Executor) changeTimer(name string, handle, d int64) int64 {
+func (v *executor) changeTimer(name string, handle, d int64) int64 {
 	if name == "time.Ticker.Reset" && d <= 0 {
 		panic(libraryPanic("non-positive interval for Ticker.Reset"))
 	}
@@ -395,13 +395,13 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 		}
 	} else {
 		t := &s.actors[c.Actor]
-		var v *Executor
+		var v *executor
 		if w != nil {
 			v = &w.executor
 		} else {
-			v = new(Executor)
+			v = new(executor)
 		}
-		*v = Executor{image: s, t: t, variant: int64(c.Variant), work: w}
+		*v = executor{image: s, t: t, variant: int64(c.Variant), work: w}
 		builtin := t.builtin
 		v.resuming, v.resumes = t.started && t.variants > delivered, t.gate
 		t.wake = 0
@@ -467,7 +467,7 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 	s.log = nil
 	defer func() { s.log = log }()
 	for i, fn := range s.checks {
-		v := Executor{image: s, t: &thread{gate: s.checkSites[i]}, mode: inInvariant}
+		v := executor{image: s, t: &thread{gate: s.checkSites[i]}, mode: inInvariant}
 		v.runCallback(fn)
 		if s.failure != "" {
 			return
@@ -488,7 +488,7 @@ func (s *image) checkTypes() {
 		if !s.atRest(c) {
 			continue
 		}
-		v := Executor{image: s, t: new(thread), mode: inInvariant}
+		v := executor{image: s, t: new(thread), mode: inInvariant}
 		v.invoke(v.pack(c.fn), c.addr)
 		v.run()
 		if s.failure != "" {

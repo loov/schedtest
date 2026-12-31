@@ -23,10 +23,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Executor runs generated Go blocks on managed frames. The compiled
-// test binary supplies the frame and memory for each step. Call [Compile]
-// to build a machine that runs these blocks.
-type Executor struct {
+// executor runs generated Go blocks on managed frames.
+type executor struct {
 	work           *workspace
 	compiledPrefix int // completed instructions before a panic in generated code
 
@@ -60,7 +58,7 @@ func (m mode) String() string {
 }
 
 // runsIn reports whether the executor is in mode m or in a contract there.
-func (v *Executor) runsIn(m mode) bool {
+func (v *executor) runsIn(m mode) bool {
 	return v.mode == m || v.mode == inContract && v.outer == m
 }
 
@@ -92,7 +90,7 @@ func (f *frame) site() string {
 }
 
 // push puts captured values and arguments in consecutive registers.
-func (v *Executor) push(f *function, captures, args []int64) {
+func (v *executor) push(f *function, captures, args []int64) {
 	if len(v.t.frames) > v.depthLimit {
 		panic(limitation(fmt.Sprintf("call depth exceeds %d frames", v.depthLimit)))
 	}
@@ -113,7 +111,7 @@ func (v *Executor) push(f *function, captures, args []int64) {
 
 // invoke calls a closure with its captured values before the explicit
 // arguments.
-func (v *Executor) invoke(fn int64, args ...int64) {
+func (v *executor) invoke(fn int64, args ...int64) {
 	if fn == 0 {
 		panic(nilDereference)
 	}
@@ -123,7 +121,7 @@ func (v *Executor) invoke(fn int64, args ...int64) {
 
 // A callback passed directly to a probe or check may be the stop
 // function from context.AfterFunc. It has no managed frame.
-func (v *Executor) runCallback(fn int64, args ...int64) {
+func (v *executor) runCallback(fn int64, args ...int64) {
 	if v.stopFunc(fn) {
 		defer v.recoverFailure(nil)
 		v.result, _ = v.operate(intrinsics["context.stop"], noGap, nil, words{fn})
@@ -134,12 +132,12 @@ func (v *Executor) runCallback(fn int64, args ...int64) {
 }
 
 // args evaluates the call operands in order.
-func (v *Executor) args(xs []ssa.Value) []int64 {
+func (v *executor) args(xs []ssa.Value) []int64 {
 	return v.arguments(nil, xs)
 }
 
 // arguments appends the evaluated operands to dst.
-func (v *Executor) arguments(dst []int64, xs []ssa.Value) []int64 {
+func (v *executor) arguments(dst []int64, xs []ssa.Value) []int64 {
 	for _, x := range xs {
 		dst = append(dst, v.eval(x))
 	}
@@ -183,14 +181,14 @@ func (p *modelExecution) constant(x *ssa.Const) int64 {
 	panic(limitation("unsupported constant " + x.String()))
 }
 
-func (op *operands) input(v *Executor, slot int32, x ssa.Value) int64 {
+func (op *operands) input(v *executor, slot int32, x ssa.Value) int64 {
 	if op.direct {
 		return v.t.top().operand(slot)
 	}
 	return v.eval(x)
 }
 
-func (op *operands) pair(v *Executor, x, y ssa.Value) (int64, int64) {
+func (op *operands) pair(v *executor, x, y ssa.Value) (int64, int64) {
 	if op.direct {
 		f := v.t.top()
 		return f.operand(op.x), f.operand(op.y)
@@ -199,7 +197,7 @@ func (op *operands) pair(v *Executor, x, y ssa.Value) (int64, int64) {
 }
 
 // eval reads a value from the active frame or the program's constants.
-func (v *Executor) eval(x ssa.Value) int64 {
+func (v *executor) eval(x ssa.Value) int64 {
 	switch x := x.(type) {
 	case *ssa.Const:
 		return v.constant(x)
@@ -230,7 +228,7 @@ func (v *Executor) eval(x ssa.Value) int64 {
 
 // mutableGlobal reports whether g lives in a heap cell the scenario can
 // write.
-func (v *Executor) mutableGlobal(g *ssa.Global) bool {
+func (v *executor) mutableGlobal(g *ssa.Global) bool {
 	addr := v.receivers[g]
 	return addr != 0 && !v.receiverWords[addr]
 }
@@ -276,7 +274,7 @@ func narrowKind(x int64, kind types.BasicKind) int64 {
 }
 
 // binary evaluates a binary operation using the operands' Go types.
-func (v *Executor) binary(i *ssa.BinOp, x, y int64) int64 {
+func (v *executor) binary(i *ssa.BinOp, x, y int64) int64 {
 	t := i.X.Type()
 	if floating(t) {
 		return v.numberBinary(t.Underlying().(*types.Basic).Kind(), i.Op, x, y)
@@ -364,7 +362,7 @@ func (v *modelExecution) less(t types.Type, x, y int64) bool {
 
 // Integer applies a signed integer operator to two register words.
 // Generated blocks also use it when the operation can panic.
-func (*Executor) Integer(op token.Token, x, y int64) int64 {
+func (*executor) Integer(op token.Token, x, y int64) int64 {
 	switch op {
 	case token.LSS:
 		return boolWord(x < y)
@@ -414,7 +412,7 @@ func (*Executor) Integer(op token.Token, x, y int64) int64 {
 
 // branch stages all phi inputs before assigning registers so a loop edge can
 // swap two values.
-func (v *Executor) branch(from, to *ssa.BasicBlock) {
+func (v *executor) branch(from, to *ssa.BasicBlock) {
 	f := v.t.top()
 	pred := 0
 	for to.Preds[pred] != from {
@@ -443,7 +441,7 @@ func (v *Executor) branch(from, to *ssa.BasicBlock) {
 // interleaved. Those count as acts, so another actor can still come between
 // them and what follows. The model's code for a library call is no different,
 // see libraryStep.
-func (v *Executor) memoryGate(ins ssa.Instruction) bool {
+func (v *executor) memoryGate(ins ssa.Instruction) bool {
 	var ptr ssa.Value
 	var kind string
 	switch op := ins.(type) {
@@ -557,7 +555,7 @@ func (s *image) limit(msg string) {
 // With a non-nil unwound, a panic that Go lets a deferred function
 // recover starts unwinding the top frame instead, and
 // recoverFailure sets *unwound.
-func (v *Executor) recoverFailure(unwound *bool) {
+func (v *executor) recoverFailure(unwound *bool) {
 	e := recover()
 	if e == nil {
 		return
@@ -651,7 +649,7 @@ func (v *Executor) recoverFailure(unwound *bool) {
 }
 
 // run executes the current actor until it parks or exits.
-func (v *Executor) run() {
+func (v *executor) run() {
 	v.compiledPrefix = 0
 	v.nan = nanCursor{}
 	for v.runCompiled() {
@@ -663,7 +661,7 @@ func (v *Executor) run() {
 
 // returnGap is the gap before a return that finishes a Once or releases
 // the counter of WaitGroup.Go.
-func (v *Executor) returnGap() bool {
+func (v *executor) returnGap() bool {
 	if !v.syncState {
 		return false
 	}
@@ -676,7 +674,7 @@ func (v *Executor) returnGap() bool {
 
 // pop returns x from the top frame to a caller, which takes it only when
 // it is stopped at the call rather than running defers.
-func (v *Executor) pop(x int64) {
+func (v *executor) pop(x int64) {
 	f := v.t.top()
 	v.t.stack = v.t.stack[:f.base]
 	v.t.frames = v.t.frames[:len(v.t.frames)-1]
@@ -697,7 +695,7 @@ func (v *Executor) pop(x int64) {
 // Value operations leave the destination and continuation to the caller.
 type frameOps struct{}
 
-func (frameOps) Jump(v *Executor, f *frame, i *ssa.Jump) bool {
+func (frameOps) Jump(v *executor, f *frame, i *ssa.Jump) bool {
 	if op := &f.ops[f.pc]; op.direct {
 		f.pc = f.target(int32(op.dst))
 		return false
@@ -706,7 +704,7 @@ func (frameOps) Jump(v *Executor, f *frame, i *ssa.Jump) bool {
 	return false
 }
 
-func (frameOps) If(v *Executor, f *frame, i *ssa.If) bool {
+func (frameOps) If(v *executor, f *frame, i *ssa.If) bool {
 	op := &f.ops[f.pc]
 	if op.direct {
 		dst := int32(op.dst)
@@ -724,13 +722,13 @@ func (frameOps) If(v *Executor, f *frame, i *ssa.If) bool {
 	return false
 }
 
-func (frameOps) MapUpdate(v *Executor, f *frame, i *ssa.MapUpdate) bool {
+func (frameOps) MapUpdate(v *executor, f *frame, i *ssa.MapUpdate) bool {
 	v.update(i.Map, i.Key, i.Value)
 	f.pc++
 	return false
 }
 
-func (frameOps) Store(v *Executor, f *frame, i *ssa.Store) bool {
+func (frameOps) Store(v *executor, f *frame, i *ssa.Store) bool {
 	op := &f.ops[f.pc]
 	addr, x := op.pair(v, i.Addr, i.Val)
 	v.write(addr, op.size, x)
@@ -738,7 +736,7 @@ func (frameOps) Store(v *Executor, f *frame, i *ssa.Store) bool {
 	return false
 }
 
-func (frameOps) Go(v *Executor, f *frame, i *ssa.Go) bool {
+func (frameOps) Go(v *executor, f *frame, i *ssa.Go) bool {
 	v.startGo(&i.Call)
 	f.pc++
 	if v.mode != inSetup {
@@ -748,7 +746,7 @@ func (frameOps) Go(v *Executor, f *frame, i *ssa.Go) bool {
 	return false
 }
 
-func (frameOps) Call(v *Executor, f *frame, i *ssa.Call) bool {
+func (frameOps) Call(v *executor, f *frame, i *ssa.Call) bool {
 	stop, _ := (frameOps{}).CallNext(v, f, i)
 	return stop
 }
@@ -756,7 +754,7 @@ func (frameOps) Call(v *Executor, f *frame, i *ssa.Call) bool {
 // CallNext reports whether the actor stopped and whether a generated
 // block can continue at the next instruction. A running actor can still
 // have changed frames or entered a callback.
-func (frameOps) CallNext(v *Executor, f *frame, i *ssa.Call) (stop, next bool) {
+func (frameOps) CallNext(v *executor, f *frame, i *ssa.Call) (stop, next bool) {
 	op := &f.ops[f.pc]
 	switch op.bound {
 	case sliceLength:
@@ -791,13 +789,13 @@ func (frameOps) CallNext(v *Executor, f *frame, i *ssa.Call) (stop, next bool) {
 	}
 }
 
-func (frameOps) Defer(v *Executor, f *frame, i *ssa.Defer) bool {
+func (frameOps) Defer(v *executor, f *frame, i *ssa.Defer) bool {
 	v.deferCall(f, &i.Call)
 	f.pc++
 	return false
 }
 
-func (frameOps) RunDefers(v *Executor, f *frame, i *ssa.RunDefers) bool {
+func (frameOps) RunDefers(v *executor, f *frame, i *ssa.RunDefers) bool {
 	if len(f.defers) == 0 {
 		f.pc++
 		return false
@@ -805,7 +803,7 @@ func (frameOps) RunDefers(v *Executor, f *frame, i *ssa.RunDefers) bool {
 	return v.runDefer(f)
 }
 
-func (frameOps) Return(v *Executor, f *frame, i *ssa.Return) bool {
+func (frameOps) Return(v *executor, f *frame, i *ssa.Return) bool {
 	if v.returnGap() {
 		return true
 	}
@@ -830,7 +828,7 @@ func (frameOps) Return(v *Executor, f *frame, i *ssa.Return) bool {
 	return false
 }
 
-func (frameOps) Panic(v *Executor, f *frame, i *ssa.Panic) bool {
+func (frameOps) Panic(v *executor, f *frame, i *ssa.Panic) bool {
 	if !i.Pos().IsValid() {
 		v.checkRangePanic(i)
 	}
@@ -870,7 +868,7 @@ func (frameOps) Panic(v *Executor, f *frame, i *ssa.Panic) bool {
 	return false
 }
 
-func (frameOps) OperandCheck(v *Executor, f *frame, i *flow.OperandCheck) bool {
+func (frameOps) OperandCheck(v *executor, f *frame, i *flow.OperandCheck) bool {
 	if v.eval(i.Late) != v.eval(i.Early) {
 		panic(limitation(openOrder))
 	}
@@ -882,7 +880,7 @@ func (frameOps) OperandCheck(v *Executor, f *frame, i *flow.OperandCheck) bool {
 // operands it has now. The first word of an entry is the function to call or,
 // for an operation of the model, a negative number that stands for an element
 // of compiledProgram.deferred.
-func (v *Executor) deferCall(f *frame, c *ssa.CallCommon) {
+func (v *executor) deferCall(f *frame, c *ssa.CallCommon) {
 	var buf [8]int64
 	data := buf[:0]
 	switch op := &f.ops[f.pc]; {
@@ -906,7 +904,7 @@ func (v *Executor) deferCall(f *frame, c *ssa.CallCommon) {
 
 // runDefer runs the last deferred call of f and reports whether the actor
 // parked. A deferred function runs in a frame of its own.
-func (v *Executor) runDefer(f *frame) bool {
+func (v *executor) runDefer(f *frame) bool {
 	// Go takes the call off the list before it runs, so a call that panics
 	// does not run again while the frame unwinds.
 	n := len(f.defers)
@@ -958,7 +956,7 @@ func (u unwinding) panicked() unwinding {
 // and reports whether the actor stopped. Once the frame has no deferred
 // calls left, a recovered frame returns through its Recover block, and
 // otherwise the frame passes the panic or exit on to its caller.
-func (v *Executor) unwind(f *frame) bool {
+func (v *executor) unwind(f *frame) bool {
 	if len(f.defers) > 0 {
 		return v.runDefer(f)
 	}
@@ -1010,7 +1008,7 @@ func (v *Executor) unwind(f *frame) bool {
 // Render errors and strings only if they escape. A join can contain
 // an opaque value or even point to itself. Adding the site to a string
 // can exceed the limit even when the payload fits.
-func (v *Executor) delayedPanic(x int64) bool {
+func (v *executor) delayedPanic(x int64) bool {
 	switch kindOf(x) {
 	case wordError, wordSentinel:
 		return true
@@ -1023,7 +1021,7 @@ func (v *Executor) delayedPanic(x int64) bool {
 	return false
 }
 
-func (v *Executor) escapedPanic(f *frame) {
+func (v *executor) escapedPanic(f *frame) {
 	v.projectPanic(f.panicValue)
 	v.failure = v.text[f.panicText]
 	v.panicType = v.panicWordType(f.panicValue)
@@ -1036,7 +1034,7 @@ func (v *Executor) escapedPanic(f *frame) {
 // panicWordType uses the full import path and local type number, as
 // in a Go type argument. Unboxed errors and contexts and the model's
 // copies of runtime errors have their own concrete Go type names.
-func (v *Executor) panicWordType(x int64) string {
+func (v *executor) panicWordType(x int64) string {
 	switch kindOf(x) {
 	case wordBox:
 		switch v.values[-stackBase-x][0] {
@@ -1058,7 +1056,7 @@ func (v *Executor) panicWordType(x int64) string {
 
 // rangeCaller returns the frame running the iterator that received this
 // yield closure, or -1 if the loop has already exited.
-func (v *Executor) rangeCaller(yield int) int {
+func (v *executor) rangeCaller(yield int) int {
 	frames := v.t.frames
 	fn := frames[yield].fn
 	for i := yield - 1; i >= 0; i-- {
@@ -1083,7 +1081,7 @@ func (v *Executor) rangeCaller(yield int) int {
 
 // go/ssa uses positionless string panics for both checks on the
 // range-over-func jump variable. Go raises runtime errors instead.
-func (v *Executor) checkRangePanic(i *ssa.Panic) {
+func (v *executor) checkRangePanic(i *ssa.Panic) {
 	b := i.Block()
 	if len(b.Preds) != 1 {
 		return
@@ -1126,7 +1124,7 @@ var recoverInRange = slices.Contains(gobuild.Default.ReleaseTags, "go1.28")
 
 // recover stops the panic of the frame that called the running deferred
 // function and returns its value. Go returns nil anywhere else.
-func (v *Executor) recover() int64 {
+func (v *executor) recover() int64 {
 	n := len(v.t.frames) - 2
 	for recoverInRange && n >= 0 {
 		if _, body := v.t.frames[n+1].fn.Syntax().(*ast.RangeStmt); !body {
@@ -1177,7 +1175,7 @@ func wrapper(fn *ssa.Function) bool {
 
 // panicText formats a panic value as Go prints it for strings, integers,
 // booleans and modeled errors, and falls back to the SSA operand.
-func (v *Executor) panicText(x ssa.Value) string {
+func (v *executor) panicText(x ssa.Value) string {
 	w, t := v.eval(x), x.Type()
 	if m, ok := x.(*ssa.MakeInterface); ok {
 		w, t = v.eval(m.X), m.X.Type()
@@ -1190,7 +1188,7 @@ func (v *Executor) panicText(x ssa.Value) string {
 
 // formatWord formats a string, integer, boolean or modeled error word of
 // type t, looking through interface boxes.
-func (v *Executor) formatWord(w int64, t types.Type) (string, bool) {
+func (v *executor) formatWord(w int64, t types.Type) (string, bool) {
 	switch {
 	case types.IsInterface(t):
 		if v.builtinError(w) {
@@ -1228,7 +1226,7 @@ func (v *Executor) formatWord(w int64, t types.Type) (string, bool) {
 	return "", false
 }
 
-func (frameOps) Alloc(v *Executor, i *ssa.Alloc, op *operands) int64 {
+func (frameOps) Alloc(v *executor, i *ssa.Alloc, op *operands) int64 {
 	elem := i.Type().Underlying().(*types.Pointer).Elem()
 	n := op.size
 	if i.Heap {
@@ -1258,15 +1256,15 @@ func (frameOps) Alloc(v *Executor, i *ssa.Alloc, op *operands) int64 {
 	return stackBase + base
 }
 
-func (frameOps) MakeMap(v *Executor, i *ssa.MakeMap, op *operands) int64 {
+func (frameOps) MakeMap(v *executor, i *ssa.MakeMap, op *operands) int64 {
 	return v.mapStore(i.Type().Underlying().(*types.Map))
 }
 
-func (frameOps) Lookup(v *Executor, i *ssa.Lookup, op *operands) int64 {
+func (frameOps) Lookup(v *executor, i *ssa.Lookup, op *operands) int64 {
 	return v.lookup(i)
 }
 
-func (frameOps) Range(v *Executor, i *ssa.Range, op *operands) int64 {
+func (frameOps) Range(v *executor, i *ssa.Range, op *operands) int64 {
 	addr := v.eval(i.X)
 	if isText(i.X.Type()) {
 		it := v.allocate(2, types.Typ[types.Int])
@@ -1302,7 +1300,7 @@ func (frameOps) Range(v *Executor, i *ssa.Range, op *operands) int64 {
 	return it
 }
 
-func (frameOps) Next(v *Executor, i *ssa.Next, op *operands) int64 {
+func (frameOps) Next(v *executor, i *ssa.Next, op *operands) int64 {
 	if i.IsString {
 		it := v.eval(i.Iter)
 		s, j := v.text[v.Load(it)], v.Load(it+1)
@@ -1316,11 +1314,11 @@ func (frameOps) Next(v *Executor, i *ssa.Next, op *operands) int64 {
 	return v.next(i)
 }
 
-func (frameOps) MakeChan(v *Executor, i *ssa.MakeChan, op *operands) int64 {
+func (frameOps) MakeChan(v *executor, i *ssa.MakeChan, op *operands) int64 {
 	return v.channel(v.eval(i.Size), i.Type().Underlying().(*types.Chan).Elem())
 }
 
-func (frameOps) MakeClosure(v *Executor, i *ssa.MakeClosure, op *operands) int64 {
+func (frameOps) MakeClosure(v *executor, i *ssa.MakeClosure, op *operands) int64 {
 	// Binding expressions have already run. Analysis omits the body
 	// only when no consumer can read the resulting function value.
 	if op.unusedClosure {
@@ -1330,11 +1328,11 @@ func (frameOps) MakeClosure(v *Executor, i *ssa.MakeClosure, op *operands) int64
 	return v.pack(v.arguments(append(buf[:0], v.function(i.Fn.(*ssa.Function)).id), i.Bindings)...)
 }
 
-func (frameOps) MakeInterface(v *Executor, i *ssa.MakeInterface, op *operands) int64 {
+func (frameOps) MakeInterface(v *executor, i *ssa.MakeInterface, op *operands) int64 {
 	return v.boxed(i)
 }
 
-func (frameOps) TypeAssert(v *Executor, i *ssa.TypeAssert, op *operands) int64 {
+func (frameOps) TypeAssert(v *executor, i *ssa.TypeAssert, op *operands) int64 {
 	x := v.lockerBox(i.X.Type(), v.eval(i.X))
 	var value int64
 	ok := false
@@ -1372,11 +1370,11 @@ func (frameOps) TypeAssert(v *Executor, i *ssa.TypeAssert, op *operands) int64 {
 	return value
 }
 
-func (frameOps) ChangeInterface(v *Executor, i *ssa.ChangeInterface, op *operands) int64 {
+func (frameOps) ChangeInterface(v *executor, i *ssa.ChangeInterface, op *operands) int64 {
 	return v.changeInterface(i.X.Type(), i.Type(), v.eval(i.X))
 }
 
-func (frameOps) ChangeType(v *Executor, i *ssa.ChangeType, op *operands) int64 {
+func (frameOps) ChangeType(v *executor, i *ssa.ChangeType, op *operands) int64 {
 	x := v.eval(i.X)
 	if types.IsInterface(i.Type()) {
 		return v.changeInterface(i.X.Type(), i.Type(), x)
@@ -1390,7 +1388,7 @@ func (frameOps) ChangeType(v *Executor, i *ssa.ChangeType, op *operands) int64 {
 	return x
 }
 
-func (frameOps) Convert(v *Executor, i *ssa.Convert, op *operands) int64 {
+func (frameOps) Convert(v *executor, i *ssa.Convert, op *operands) int64 {
 	if textSliceConversion(i) || isText(i.Type()) {
 		return v.convertText(i)
 	}
@@ -1408,7 +1406,7 @@ func (frameOps) Convert(v *Executor, i *ssa.Convert, op *operands) int64 {
 	return narrow(v.eval(i.X), i.Type())
 }
 
-func (frameOps) UnOp(v *Executor, i *ssa.UnOp, op *operands) int64 {
+func (frameOps) UnOp(v *executor, i *ssa.UnOp, op *operands) int64 {
 	if g, ok := i.X.(*ssa.Global); ok && i.Op == token.MUL {
 		if x, ok := v.globalValues[g]; ok {
 			return x
@@ -1445,7 +1443,7 @@ func (frameOps) UnOp(v *Executor, i *ssa.UnOp, op *operands) int64 {
 	panic(limitation(fmt.Sprintf("unsupported %T: %s", i, i)))
 }
 
-func (frameOps) BinOp(v *Executor, i *ssa.BinOp, op *operands) int64 {
+func (frameOps) BinOp(v *executor, i *ssa.BinOp, op *operands) int64 {
 	x, y := op.pair(v, i.X, i.Y)
 	switch op.bound {
 	case equal:
@@ -1460,11 +1458,11 @@ func (frameOps) BinOp(v *Executor, i *ssa.BinOp, op *operands) int64 {
 	return narrow(v.binary(i, x, y), i.Type())
 }
 
-func (frameOps) Extract(v *Executor, i *ssa.Extract, op *operands) int64 {
+func (frameOps) Extract(v *executor, i *ssa.Extract, op *operands) int64 {
 	return v.values[op.input(v, op.x, i.Tuple)][i.Index]
 }
 
-func (frameOps) FieldAddr(v *Executor, i *ssa.FieldAddr, op *operands) int64 {
+func (frameOps) FieldAddr(v *executor, i *ssa.FieldAddr, op *operands) int64 {
 	return op.fieldAddress(op.input(v, op.x, i.X))
 }
 
@@ -1475,11 +1473,11 @@ func (op *operands) fieldAddress(base int64) int64 {
 	return base + op.offset
 }
 
-func (frameOps) Field(v *Executor, i *ssa.Field, op *operands) int64 {
+func (frameOps) Field(v *executor, i *ssa.Field, op *operands) int64 {
 	return v.part(op.input(v, op.x, i.X), op.total, op.offset, op.size)
 }
 
-func (frameOps) IndexAddr(v *Executor, i *ssa.IndexAddr, op *operands) int64 {
+func (frameOps) IndexAddr(v *executor, i *ssa.IndexAddr, op *operands) int64 {
 	a, n, _, size := v.slice(i.X)
 	j := v.eval(i.Index)
 	if j < 0 || j >= n {
@@ -1488,7 +1486,7 @@ func (frameOps) IndexAddr(v *Executor, i *ssa.IndexAddr, op *operands) int64 {
 	return a + j*size
 }
 
-func (frameOps) Index(v *Executor, i *ssa.Index, op *operands) int64 {
+func (frameOps) Index(v *executor, i *ssa.Index, op *operands) int64 {
 	if isText(i.X.Type()) {
 		text := v.text[v.eval(i.X)]
 		j := v.eval(i.Index)
@@ -1508,7 +1506,7 @@ func (frameOps) Index(v *Executor, i *ssa.Index, op *operands) int64 {
 	return v.part(v.eval(i.X), op.total, j*op.size, op.size)
 }
 
-func (frameOps) MakeSlice(v *Executor, i *ssa.MakeSlice, op *operands) int64 {
+func (frameOps) MakeSlice(v *executor, i *ssa.MakeSlice, op *operands) int64 {
 	n, c := v.eval(i.Len), v.eval(i.Cap)
 	elem := i.Type().Underlying().(*types.Slice).Elem()
 	size := sliceStride(elem)
@@ -1530,7 +1528,7 @@ func (frameOps) MakeSlice(v *Executor, i *ssa.MakeSlice, op *operands) int64 {
 	return v.pack(v.allocateSlice(c*size, elem), n, c)
 }
 
-func (frameOps) Slice(v *Executor, i *ssa.Slice, op *operands) int64 {
+func (frameOps) Slice(v *executor, i *ssa.Slice, op *operands) int64 {
 	if op.direct {
 		f := v.t.top()
 		base := f.operand(op.x)
@@ -1673,7 +1671,7 @@ func zeroSize(t types.Type) bool {
 	return false
 }
 
-func (v *Executor) zeroSizeSlice(elem types.Type, n, c int64) int64 {
+func (v *executor) zeroSizeSlice(elem types.Type, n, c int64) int64 {
 	base := int64(-1)
 	if c > 0 {
 		base = v.allocate(width(elem), elem)
@@ -1683,7 +1681,7 @@ func (v *Executor) zeroSizeSlice(elem types.Type, n, c int64) int64 {
 
 // slice decodes a slice into its base address, length, capacity and element
 // width.
-func (v *Executor) slice(x ssa.Value) (base, n, c, size int64) {
+func (v *executor) slice(x ssa.Value) (base, n, c, size int64) {
 	id := v.eval(x)
 	switch t := x.Type().Underlying().(type) {
 	case *types.Pointer:
