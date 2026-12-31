@@ -4,6 +4,7 @@ package schedtest
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/gob"
 	"errors"
 	"fmt"
@@ -230,10 +231,12 @@ func (o crossOptions) compareModes(m Machine[ModelState]) (fail error, complete 
 	if o.probe {
 		runs, verifyRuns = 1, 1
 	}
-	limit := Options{MaxRuns: runs, MaxSteps: o.maxSteps}
+	steps := cmp.Or(o.maxSteps, defaultMaxSteps)
+	probeSteps := min(steps, crossSteps)
+	limit := Options{MaxRuns: runs, MaxSteps: steps}
 	if m.validate(limit) != nil {
 		// A progress condition needs the whole graph.
-		limit = Options{}
+		limit.MaxRuns = 0
 	}
 	explore := func(m Machine[ModelState], opts Options) (st Stats, err error) {
 		err = command.SearchFresh(func() error {
@@ -248,11 +251,11 @@ func (o crossOptions) compareModes(m Machine[ModelState]) (fail error, complete 
 	}
 	full, fail := explore(m, limit)
 	complete = fail != nil || full.Complete
-	all, err := explore(m, Options{Exhaustive: true, MaxRuns: verifyRuns, MaxSteps: crossSteps})
+	all, err := explore(m, Options{Exhaustive: true, MaxRuns: verifyRuns, MaxSteps: probeSteps})
 	// A bounded exhaustive walk can find a failure even when every
 	// merged search lost its path. A path limit alone proves no bug.
 	if fail == nil && full.Complete && has[*Failure](err) && !has[pathLimit](err) {
-		if same, issue := m.fails(err, nil, crossSteps); issue == nil && same {
+		if same, issue := m.fails(err, nil, probeSteps); issue == nil && same {
 			wrong = append(wrong, fmt.Errorf("plain search missed exhaustive failure: %w", err))
 		}
 	}
@@ -276,7 +279,7 @@ func (o crossOptions) compareModes(m Machine[ModelState]) (fail error, complete 
 		{"partial order with symmetry", Options{Reduction: ReductionPartialOrder, Symmetry: true}, false},
 		{"two workers", Options{Workers: 2}, true},
 	} {
-		mode.opts.MaxSteps = o.maxSteps
+		mode.opts.MaxSteps = steps
 		if !complete {
 			// A different traversal can find a real failure beyond the baseline budget.
 			mode.opts.MaxRuns = verifyRuns
@@ -294,7 +297,7 @@ func (o crossOptions) compareModes(m Machine[ModelState]) (fail error, complete 
 		}
 		if err != nil {
 			// Several bugs can coexist. Each failure must still replay on the plain machine.
-			same, issue := m.fails(err, fail, max(o.maxSteps, defaultMaxSteps))
+			same, issue := m.fails(err, fail, steps)
 			if issue != nil {
 				continue // an incomparable value proves no disagreement
 			}

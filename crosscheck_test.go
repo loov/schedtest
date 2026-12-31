@@ -361,3 +361,23 @@ func TestCrosscheckExhaustiveFailure(t *testing.T) {
 		t.Error(fail, complete, wrong)
 	}
 }
+
+func TestCrosscheckStepLimit(t *testing.T) {
+	m := crossMachine()
+	m.Offer = func(s ModelState, _ int) (string, int) {
+		if s < 3 {
+			return "one", 1
+		}
+		return "", 0
+	}
+	m.Resume = func(s ModelState, _ Choice) ModelState { return s + 1 }
+	for range 2 {
+		for _, limit := range []int{0, 2, 3, defaultMaxSteps + 1} {
+			fail, complete, wrong := (crossOptions{maxSteps: limit}).compareModes(m)
+			if !complete || len(wrong) > 0 || (limit == 2 && !errors.Is(fail, pathLimit(2))) || (limit != 2 && fail != nil) {
+				t.Errorf("limit=%d progress=%t: failure %v complete=%t disagreements %v", limit, m.Eventually != nil, fail, complete, wrong)
+			}
+		}
+		m.Eventually = func(s ModelState) bool { return s == 3 }
+	}
+}
