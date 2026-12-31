@@ -249,10 +249,14 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 		if op, ch := c.channelBuiltin(x); ch != nil {
 			switch op {
 			case types.Universe.Lookup("len"):
-				c.cells[x] = &cell{typ: x.Type(), input: fmt.Sprint(ch.initial)}
+				c.constants[x] = ssa.NewConst(constant.MakeInt64(int64(ch.initial)), x.Type())
 				return nil
 			case types.Universe.Lookup("cap"):
-				c.cells[x] = &cell{typ: x.Type(), input: ch.capacity("w.Channels")}
+				if ch.dynamic {
+					c.cells[x] = &cell{typ: x.Type(), input: ch.capacity("w.Channels")}
+				} else {
+					c.constants[x] = ssa.NewConst(constant.MakeInt64(int64(ch.bound)), x.Type())
+				}
 				return nil
 			case types.Universe.Lookup("close"):
 				if ch.id >= 0 && !ch.closed {
@@ -326,7 +330,7 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 				// The factory validates the size before adding the prefix.
 				c.groupSize = s.operand(args[2])
 				c.groupStart = len(c.entries)
-				if c.groupSize == "" || c.groupStart >= 64 || c.lanes != nil {
+				if c.inputType == "" || c.groupSize == "" || c.groupStart >= 64 || c.lanes != nil {
 					return at(setup, x.Pos(), "need a bounded final group")
 				}
 				size = int64(64 - c.groupStart)
