@@ -515,20 +515,23 @@ func (m *Machine[S]) directSearch(opts Options) searchMethods {
 	return direct
 }
 
-// A user can replace any public Machine callback or start from a
-// different state. Only reuse the original search or replay while the
-// machine is intact.
 func (m *Machine[S]) unmodifiedTypedMachine() searchMethods {
-	if m.execution.specialized() && m.bound == m.built.bound && m.unchanged(m.built, inWalk|searchOnly) {
-		// unchanged compares slice headers. An in-place edit to a
-		// response must also disable the original typed search.
-		if slices.EqualFunc(m.Responses, m.execution.responses, func(a, b Response[S]) bool {
-			return a.Name == b.Name && reflect.ValueOf(a.When) == reflect.ValueOf(b.When) && reflect.ValueOf(a.Then) == reflect.ValueOf(b.Then)
-		}) {
-			return m.execution.typed
-		}
+	if m.execution.specialized() && m.unmodifiedCompiledMachine() {
+		return m.execution.typed
 	}
 	return nil
+}
+
+// Search shortcuts and native replay both run the original callbacks.
+func (m *Machine[S]) unmodifiedCompiledMachine() bool {
+	if m.built == nil || m.bound != m.built.bound || !m.unchanged(m.built, inWalk|searchOnly) {
+		return false
+	}
+	// Managed replay refuses response conditions. Typed searches can
+	// use them, so also check for edits to the backing array.
+	return !m.execution.specialized() || slices.EqualFunc(m.Responses, m.execution.responses, func(a, b Response[S]) bool {
+		return a.Name == b.Name && reflect.ValueOf(a.When) == reflect.ValueOf(b.When) && reflect.ValueOf(a.Then) == reflect.ValueOf(b.Then)
+	})
 }
 
 // Both machines must capture the same Offer and Unstarted at the

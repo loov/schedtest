@@ -84,6 +84,12 @@ func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoo
 	}
 	binding := modelBinding{graph: graph, blocks: compiled.code, shared: cfg.SharedMemory, executionConfig: run}
 	machine = binding.build(cfg.Mode, terminal)
+	// Machines without reductions still need the original hooks for
+	// ReplayNative, including a linear history's terminal check.
+	if machine.built == nil {
+		original := machine
+		machine.built = &original
+	}
 	if check != nil {
 		err = check(cfg, scenario, input, len(history) != 0, func(shared bool) Machine[ModelState] {
 			// Crosscheck can also schedule memory accesses in the same source graph.

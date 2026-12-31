@@ -299,3 +299,44 @@ func TestCaseLockHistory(t *testing.T) {
 		}
 	})
 }
+
+// Projection runs the original Go code. An edit that can change the
+// failure must disable it even when a managed frame runs the search.
+func TestEditedNativeReplay(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
+		setup := func(s *st.Scenario) {
+			n := 0
+			s.Go("actor", func(a *st.Actor) { n = 1 })
+			s.Invariant(func() bool { return n == 0 })
+		}
+		check := func(m st.Machine[st.ModelState], err error) {
+			t.Helper()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, failure := m.Explore(st.Options{})
+			if r, issue := m.ReplayNative(t, failure); issue != nil || !r.Reproduced {
+				t.Fatalf("unmodified: %+v %v, failure %v", r, issue, failure)
+			}
+			for _, edit := range []func(*st.Machine[st.ModelState]){
+				func(m *st.Machine[st.ModelState]) { m.Initial = m.Resume(m.Initial, st.Choice{Actor: 0}) },
+				func(m *st.Machine[st.ModelState]) { m.Check = func(st.ModelState) error { return nil } },
+				func(m *st.Machine[st.ModelState]) { m.Resume = nil },
+				func(m *st.Machine[st.ModelState]) { m.Terminal = func(st.ModelState) error { return nil } },
+			} {
+				copy := m
+				edit(&copy)
+				if r, issue := copy.ReplayNative(t, failure); issue == nil || r.Native != nil || r.Reproduced {
+					t.Errorf("replayed edited machine: %+v, %v", r, issue)
+				}
+			}
+		}
+		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
+			cfg := st.ModelConfig{MaxInstructions: 10000, Mode: mode}
+			check(cfg.Compile(setup))
+			check(st.CompileLinear(cfg, 0, func(s, i int) (int, int) { return s, i }, func(s *st.Scenario, h *st.History[int, int]) {
+				s.Go("bad result", func(a *st.Actor) { h.End(h.Begin(1), 2) })
+			}))
+		}
+	})
+}
