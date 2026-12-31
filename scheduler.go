@@ -91,6 +91,14 @@ type Actor struct {
 	needsPoll, polling bool
 }
 
+// An actor publishes an offer or its return. Only settle consumes
+// offers. The return remains visible to teardown.
+const (
+	inboxEmpty uint32 = iota
+	inboxOffer
+	actorReturned
+)
+
 // offer describes a parked actor's next operation and the conditions that make
 // it runnable.
 type offer struct {
@@ -178,7 +186,7 @@ func (a *Actor) park(o offer) int {
 	}
 	a.stepped = true
 	a.inbox = o
-	a.published.Store(1)
+	a.published.Store(inboxOffer)
 	v, ok := <-a.gate
 	if !ok {
 		a.stopped = true
@@ -211,7 +219,7 @@ func (r *Scheduler) start() {
 	for _, a := range r.actors {
 		go func() {
 			returned := false
-			defer a.published.Store(2)
+			defer a.published.Store(actorReturned)
 			defer func() {
 				if v := recover(); v != nil {
 					a.recordPanic(v, actorPanic)
@@ -290,15 +298,15 @@ func (r *Scheduler) settle() {
 			continue
 		}
 		switch a.published.Load() {
-		case 1:
+		case inboxOffer:
 			a.offer = a.inbox
 			a.inbox = offer{}
-			a.published.Store(0)
+			a.published.Store(inboxEmpty)
 			if a.frame != nil && r.State != nil {
 				a.frame.pending = true
 			}
 			a.needsPoll = a.poll != nil
-		case 2:
+		case actorReturned:
 			a.done = true
 		default:
 			r.nativeWait = true
@@ -475,7 +483,7 @@ func (r *Scheduler) stop() {
 		m.owner = a
 		close(a.gate)
 		synctest.Wait()
-		if m.owner != nil && a.published.Load() != 2 && r.failure == nil {
+		if m.owner != nil && a.published.Load() != actorReturned && r.failure == nil {
 			r.failure = Limitation(fmt.Sprintf("actor %d blocked while unwinding a cancelled lock", a.id))
 		}
 		m.owner = owner
@@ -493,7 +501,7 @@ func (r *Scheduler) stop() {
 	// Released actors return or exit. One still running is blocked in a
 	// native wait, and synctest would panic when the bubble ends.
 	for i, a := range r.actors {
-		if r.failure == nil && a.published.Load() != 2 {
+		if r.failure == nil && a.published.Load() != actorReturned {
 			// The label belongs to the step before the native wait.
 			where := fmt.Sprintf("after %q", a.label)
 			if a.label == "" {
