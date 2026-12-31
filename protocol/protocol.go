@@ -50,6 +50,13 @@ type Response[S comparable] struct {
 	When, Then func(S) bool
 }
 
+func (p Response[S]) triggered(s S, depth int) bool {
+	if p.When == nil {
+		return depth == 0
+	}
+	return p.When(s)
+}
+
 // Step identifies one offer by name and position among all offers.
 type Step struct {
 	Action string
@@ -297,7 +304,7 @@ func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) 
 				missing &^= bit
 				continue
 			}
-			if p.When == nil && depth != 0 || p.When != nil && !p.When(*s) {
+			if !p.triggered(*s, depth) {
 				continue
 			}
 			// Reconstruct a failing suffix only on error.

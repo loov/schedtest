@@ -78,7 +78,7 @@ func (m Model[S]) witness(path []Step, name string, p *Response[S], out *Steps[S
 			}
 		}
 		if p != nil {
-			if p.When == nil && depth == 0 || p.When != nil && p.When(s) {
+			if p.triggered(s, depth) {
 				pending = true
 			}
 			if p.Then(s) {
