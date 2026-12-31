@@ -175,11 +175,7 @@ func (b Build) OverlayFiles() (map[string]string, error) {
 // ReadFile reads a source file as the go command sees it, through the
 // -overlay flag, which can come from GOFLAGS.
 func (b Build) ReadFile(name string) ([]byte, error) {
-	env, err := b.GOFLAGS()
-	if err != nil {
-		return nil, err
-	}
-	replace, err := b.overlay(env)
+	replace, err := b.OverlayFiles()
 	if err != nil {
 		return nil, err
 	}
@@ -212,40 +208,8 @@ type Package struct {
 // List returns the Go package selected by the build settings in dir.
 func List(dir string) (Package, error) { return Build{}.List(dir) }
 
-type listCacheKey struct{}
-
-// WithListCache shares package listings in this context while an overlay
-// stays fixed. The next overlay can add or remove generated source files.
-func (b Build) WithListCache() Build {
-	if b.Context == nil {
-		b.Context = context.Background()
-	}
-	b.Context = context.WithValue(b.Context, listCacheKey{}, new(sync.Map))
-	return b
-}
-
 // List returns the Go package in dir.
-func (b Build) List(dir string) (Package, error) {
-	if b.Context != nil {
-		if cache, ok := b.Context.Value(listCacheKey{}).(*sync.Map); ok {
-			key, err := b.listKey(dir, ".")
-			if err != nil {
-				return Package{}, err
-			}
-			if v, ok := cache.Load(key); ok {
-				pkg := v.(Package)
-				pkg.Build = b
-				return pkg, nil
-			}
-			pkg, err := b.Resolve(dir, ".")
-			if err == nil {
-				cache.Store(key, pkg)
-			}
-			return pkg, err
-		}
-	}
-	return b.Resolve(dir, ".")
-}
+func (b Build) List(dir string) (Package, error) { return b.Resolve(dir, ".") }
 
 // packageFields are the go list fields that fill a Package.
 const packageFields = "Dir,ImportPath,Name,Module,Standard,GoFiles,TestGoFiles,XTestGoFiles,CgoFiles,Error,DepsErrors"
@@ -499,15 +463,15 @@ func (e *Exports) list(args ...string) (last string, err error) {
 	key, keyErr := e.build.listKey(e.dir, "")
 	for _, row := range rows {
 		pkg := row.Package
-		pkg.Build = e.build
 		last = pkg.ImportPath
 		if _, ok := e.files[last]; !ok {
+			pkg.Build = e.build
 			e.deps = append(e.deps, pkg)
 		}
 		e.files[last] = row.Export
 		if keyErr == nil {
 			key.path = last
-			listed.Store(key, pkg)
+			listed.Store(key, row.Package)
 		}
 	}
 	return last, nil
@@ -628,8 +592,8 @@ func (b Build) Sizes(dir string) (types.Sizes, error) {
 	return nil, fmt.Errorf("unknown GOARCH %s", arch)
 }
 
-// goList runs go list with the context and flags of b. Every go list call
-// goes through here.
+// goList runs go list with the context and flags of b. TestInputs runs
+// its own listings with different flags for each graph.
 func (b Build) goList(dir string, args ...string) ([]byte, error) {
 	env, err := b.GOFLAGS()
 	if err != nil {

@@ -141,7 +141,15 @@ func TestImporterLists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	Importer(dir, fset, []*ast.File{file})
+	b := Build{Context: t.Context()}
+	b.Importer(dir, fset, []*ast.File{file})
+	key, err := b.listKey(dir, "m/inner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := listed.Load(key); !ok || v.(Package).Build.Context != nil {
+		t.Error("missing listing or retained build context")
+	}
 	t.Setenv("PATH", "")
 	for _, path := range []string{"m/inner", "slices"} {
 		pkg, err := Resolve(dir, path)
@@ -151,30 +159,6 @@ func TestImporterLists(t *testing.T) {
 	}
 	if _, err := Resolve(dir, "maps"); err == nil {
 		t.Error("maps was not listed, but Resolve did not run go")
-	}
-}
-
-// TestListScope checks that a staged package listing is shared by the test
-// packages in one build, without carrying over flags or a stale listing.
-func TestListScope(t *testing.T) {
-	dir := writeModule(t, map[string]string{
-		"go.mod": "module m\n\ngo 1.26\n",
-		"x.go":   "package x\n", "x_test.go": "package x\n", "ext_test.go": "package x_test\n",
-	})
-	b := Build{}.WithListCache()
-	if _, err := b.List(dir); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", "")
-	if pkg, err := (Build{Context: b.Context}).List(dir); err != nil || len(pkg.TestGoFiles) != 1 || len(pkg.XTestGoFiles) != 1 {
-		t.Fatalf("shared listing: %v, %v", pkg, err)
-	}
-	b.Flags = []string{"-tags=other"}
-	if _, err := b.List(dir); err == nil {
-		t.Fatal("listing leaked across flags")
-	}
-	if _, err := List(dir); err == nil {
-		t.Fatal("listing leaked across builds")
 	}
 }
 
@@ -425,7 +409,7 @@ func TestImporterGOFLAGS(t *testing.T) {
 }
 
 func TestRelativeListKey(t *testing.T) {
-	build := Build{}.WithListCache()
+	build := Build{}
 	for _, name := range []string{"first", "second"} {
 		dir := writeModule(t, map[string]string{"go.mod": "module " + name + "\n\ngo 1.26\n", "x.go": "package x\n"})
 		t.Chdir(dir)
