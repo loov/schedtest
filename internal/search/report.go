@@ -581,7 +581,9 @@ func (m Machine[Snapshot]) diagnose(f *Failure, o Options, shrink bool) {
 	if diverged != nil {
 		f.warnings += fmt.Sprintf("\n  no wait graph: %s", withoutStack(diverged))
 	}
-	if ModelFailure(f.Cause) && !f.Matches(&Failure{Cause: err}) && !SamePanic(f.Cause, err) {
+	if f.script != nil && f.script.predicate {
+		f.warnings += "\n  diagnostic replay omits script predicates"
+	} else if ModelFailure(f.Cause) && !f.Matches(&Failure{Cause: err}) && !SamePanic(f.Cause, err) {
 		f.warnings += fmt.Sprintf("\n  diagnostic replay did not reproduce the failure, it ended with: %s", withoutStack(err))
 	}
 	f.formatDetails()
