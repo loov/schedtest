@@ -17,22 +17,7 @@ func (c *compiler) privateScalar(a *ssa.Alloc) bool {
 	if a.Heap && c.memory || !scalar(a.Type().(*types.Pointer).Elem()) {
 		return false
 	}
-	for _, ins := range *a.Referrers() {
-		switch x := ins.(type) {
-		case *ssa.DebugRef:
-		case *ssa.UnOp:
-			if x.Op != token.MUL || x.X != a {
-				return false
-			}
-		case *ssa.Store:
-			if x.Addr != a {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-	return true
+	return dereferencesOnly(a)
 }
 
 // Only allocations lowered to Go locals kill a variable on store.
