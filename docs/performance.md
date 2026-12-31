@@ -63,11 +63,12 @@ For one producer followed by three interchangeable readers, declare
 `schedtest.Lanes(s, 1, readers)` at the end of setup. Actor 1 owns
 `readers[0]`. Repeat the declaration for each parallel slice.
 
-If reader zero has a special role, declare only the interchangeable
-readers with `schedtest.Lanes(s, 1, readers[1:])` when their actor
-numbers start at one. A captured index of a named int type can start
-at the first actor number or at zero. A loop that picks the first
-eligible reader gives priority to lower indices and breaks symmetry.
+If the first reader has a special role, leave it out of the group.
+With the producer at actor 0 and that reader at actor 1, the remaining
+readers start at actor 2. Declare `schedtest.Lanes(s, 2, readers[1:])`.
+A captured index of a named `int` type can start at zero or at the
+first actor number. A loop that picks the first eligible reader gives
+priority to lower indices and breaks symmetry.
 
 If the readers run the same closure and directly index captured
 slices with the same loop variable, use `schedtest.InferLanes(s, 1, 3)`
@@ -81,163 +82,138 @@ of workers and their data identically. A named index wins over a plain
 int counter, but two captures of the same kind that both count the
 workers are ambiguous.
 
-The model follows the captured index and `a.Index()` through conversions,
-locals, fields, pointers, closures, the functions that the workers call
-and their results. A worker may use its index only to select its own lane:
+#### Using the worker index
 
-- `slots[id]`, `&slots[id]` or `w.slots[id]` in a slice that Lanes or
-  Scratch declares
-- `slots[id : id+1 : id+1]`. Without the third number the capacity, and so
-  the index, would show.
-- the lane of the other worker of two, as in `slots[1-id]` or
-  `slots[(id+1)%2]`. With three workers `slots[(id+1)%3]` puts them in a
-  ring, which not every permutation keeps.
+The model follows the captured index and `a.Index()` through locals,
+pointers, fields, conversions, closures, calls and return values.
+Use the index in ways that give each worker the same role.
 
-It may also compare the index if the result is the same for every worker, as
-in `if id >= len(slots)`, or to skip its own lane in a loop that starts at
-the first slot and visits all of them, as in
-`for i := range slots { if i != id && slots[i] > 0 {`. The loop counter may
-then select only from slices that Lanes or Scratch declares.
+| Expression | Why the workers can trade places |
+| --- | --- |
+| `slots[id]`, `&slots[id]`, `w.slots[id]` | The worker selects its own element of a slice declared with `Lanes` or `Scratch`. |
+| `slots[id : id+1 : id+1]` | Each view has length and capacity one. Omitting the third bound exposes the position through `cap`. |
+| `slots[1-id]` for two workers | Each worker selects the other one. A ring of three workers would impose an order. |
+| `id >= len(slots)` | The comparison gives the same answer for every worker. |
+| `a.Fatalf("worker %d", id)` | The index only changes the failure message. The search reports one of the failures. |
 
-A worker may name itself in the message of a failure, as in
-`a.Fatalf("worker %d", id)` or `panic(fmt.Sprintf("worker %d", id))`. The
-search reports one of the failures that differ in this number alone. Such a
-panic makes symmetry unavailable if the program calls `recover`.
+A loop over all slots can skip the worker's own element with `i != id`
+if the loop index selects only from `Lanes` or `Scratch` slices.
+A panic message can include the index if the program never calls
+`recover`.
 
-Any other use makes symmetry unavailable, and the reason names the line.
-This includes other comparisons, as in `if id == 0` or
-`&slots[id] == &slots[0]`, a subscript of an undeclared slice, array,
-string or map, a map keyed by `&slots[id]`, an argument of `defer` in a
-function that a timer or another actor runs, other slices of the lanes such
-as `slots[id:]`, a change of the index, and a conversion to an interface, as
-for `fmt.Println(id)`.
-Storing or passing the index is fine as long as the model can follow it,
-so not through a channel, a map or a function without Go code, such as
-`strconv.Itoa`.
+Use `Explain` to find the line that prevents symmetry. Common causes
+include testing `id == 0`, comparing `&slots[id]` with `&slots[0]`,
+using the index in an undeclared slice, array, string or map, and
+keying a map by `&slots[id]`. The analysis also rejects changing the
+index or passing it through a channel, a map, an interface such as
+the argument of `fmt.Println`, or a call it cannot follow, such as
+`strconv.Itoa`. Avoid passing it to `defer` in a function a timer or
+another actor can run.
 
-Symmetry treats two states as one if trading workers turns one into the
-other. Only the slots and the workers move. If anything else refers to one
-worker, that worker keeps its place until the reference is gone, and only
-the others trade. This never hides a state, but the search visits more of
-them. A worker keeps its place while
+#### When a worker stays in place
 
-- shared memory, a channel, a timer callback or another actor refers to
-  its slot, as in `owner = &slots[id]`, to its `*schedtest.Actor`, as in
-  `leader = a`, to its element of a Scratch slice, or to setup data that
-  belongs to it
-- another actor has chosen it, for example with `Choose`, and still needs
-  the index
-- a function that captured its index is in shared memory, a timer or a
-  channel, as after `i := id; hook = func() bool { return slots[i] > 0 }`,
-  or another actor runs that function
-- an entry of a table that names it, such as `stats[i]`, no longer has
-  its setup value.
+An outside reference pins a worker for as long as it can identify
+that worker. The other workers can still trade places. For example,
+a worker stays in place while
 
-A worker can hold references to its own slot and data freely. Its data is
-what setup made for it and `Lanes` does not declare, such as a counter, a
-struct, a context or a channel made in the loop that starts the workers.
-Two workers can trade places only if setup gave their data the same
-values, apart from the captured index, and it changed alike since.
-Workers with different weights never trade, even if each weight equals the
-worker's index. If a worker extends a slice, as in `buf[:n]`, that includes
-the elements between the length and the capacity of every slice from setup.
+- shared memory, a channel, a timer callback or another actor holds
+  `&slots[id]`, the worker's `*schedtest.Actor`, a reference to its
+  `Scratch` element or a pointer to its setup data
+- another actor still needs the index it selected with `Choose`
+- a shared closure captures the index, or another actor runs that
+  closure
+- a table entry that identifies the worker differs from its setup
+  value.
 
-No states merge, and `Explain` names the line, if an actor can tell the
-workers apart by position. It does if it keeps what it read at some
-position over a step, as `x := slots[0]` or `old := slices.Clone(slots)`
-do, or stores it in shared memory. It does too if it checks one position,
-such as `slots[0] > 0` or `slots[0] && slots[1]`, even within a step. This
-holds for invariants as well. A number that selects a slot, such as a turn
-counter in shared memory, counts as a position too. Write such a check as a
-loop over all slots.
+Workers can refer to their own data freely. Setup might create a
+counter, a context or a channel for each worker. The model compares
+the initial data and subsequent changes when deciding which workers
+can trade places. Different initial weights distinguish workers even
+if the weights happen to equal their indices. If code can extend a
+slice, the comparison includes elements up to its capacity.
 
-An invariant can also check one slot if setup registers it for every slot,
-as in
-`for i := range slots { s.Invariant(func() bool { return slots[i].n < 2 }) }`.
-The functions may capture different values only for the number of the slot
-and for pointers into it.
+#### Checking all slots
 
-A loop over all slots has to treat them alike. The model accepts one that
-runs within a step, so under one lock and without atomics, and does any of
-these with values that it computes from the slot of the iteration alone:
+A test of `slots[0].ready` singles out the first worker. Saving
+`slots[0]` or `slices.Clone(slots)` across a step also exposes the
+order. So does storing the value in shared memory or choosing the slot
+with a shared turn counter. In these cases the search cannot merge
+states by symmetry.
 
-- `x = x op t` with `+`, `-`, `*`, `&`, `|` or `^` on integers, or `min` or
-  `max`
-- `if t > x { x = t }` with any order comparison
-- `x = c` with the same `c` everywhere, `x = x || t` or `x = x && t`
-- a change of the slot itself
-- a failure if a slot has some property
-- leaving early with the same result from everywhere, as a search for any
-  match does, if the loop does none of the above.
+To check a property of each slot, register the same invariant for
+every position. Only the slot number and pointers into the slot can
+differ between closures.
 
-Conditions on the slot can guard all of these, and functions that the loop
-calls may not change anything. A loop inside another one may compare the two
-counters, as in `if i != j && slots[i] && slots[j]`, to look at every pair.
-In any other loop over the slots no states merge. This includes loops that
-use another table by position, such as `sum += weights[i] * slots[i]` or
-`slots[i].row[i]`,
-change a variable through a closure or a method, read a variable that they
-change with a call or a conversion, such as `slices.Contains(seen, x)` or
-`string(buf)`, keep the position of a match, or range over a function. The same goes for a table whose entries
-lead to the slots but hold different data for each. Code that recovers from
-a panic sees how far a loop got, so no states merge either if a program that
-reads slots by position calls `recover`, or if setup gave every worker
-different data, such as a weight.
+`for i := range slots { s.Invariant(func() bool { return slots[i].n < 2 }) }`
 
-No states merge for code that reads all slots at once, such as
-`string(slots)`, `strings.Join(slots, ",")` or `fmt.Sprint(slots)`, and for
-`copy`, `append` or an assignment that writes several slots. `clear(slots)`
-and `slots = [3]slot{}` are fine. Appending to a shared slice with the
-element type of the slots stops the merging too, since the scan does not
-know that the slice is another one. A copy of a struct that holds the slots
-reads all of them, also through a pointer, as in `t := *table.Load()`.
+A loop can also check all slots in a single step. Keep scheduling
+points such as atomic operations outside the loop. Compute `t` from
+the current slot alone. The model recognizes these operations.
 
-The same goes for a comparison with a reference to a slot that setup left in
-an atomic or in an error, as in `leader.CompareAndSwap(&slots[id], nil)` or
-`errors.Is(err, slots[id].err)`, and for `errors.As` if setup data refers to a
-slot.
+- Accumulate integers with `+`, `-`, `*`, `&`, `|` or `^`.
+- Take a minimum or maximum, including comparisons such as
+  `if t > x { x = t }`.
+- Assign the same constant, or combine booleans with `x = x || t`
+  or `x = x && t`.
+- Update the current slot or report a failure based on its value.
+- Return the same result for any match, provided the loop performs
+  none of the other operations above.
 
-Symmetry is unavailable, with the reason in `Explain`, for more than 64
-workers and for the uses of the index described above.
+A condition on the current slot can guard an operation. Helpers must
+be read-only. Nested loops can compare indices to check every pair,
+as in `i != j && slots[i] && slots[j]`.
 
-A search with `Symmetry` tests this while it runs. It swaps the workers of a
-state, takes the same step from there and compares the result, for each of
-the first 300 states and for a shrinking share of the later ones. It also
-tests that a skipped worker has the same state as an explored one. If a test
-fails, the search starts again without merging, and `Stats.SymmetryDropped`
-tells why. `Search` logs the reason too, and `Explain` gives it from then on.
-The second search visits as many states as one without `Symmetry`. Both share
+Other loop shapes disable merging. Examples include keeping the index
+of a match, ranging over a function, consulting another table by
+position (`weights[i] * slots[i]`), or indexing a row with the same
+counter (`slots[i].row[i]`). The analysis also rejects writes through
+closures or methods and reads of changing data through calls or
+conversions such as `slices.Contains(seen, x)` or `string(buf)`.
+A table that points to slots but holds different data at each position
+can reveal the order. So can `recover` after a panic partway through
+a scan.
+
+Bulk reads such as `string(slots)`, `strings.Join(slots, ",")`,
+`fmt.Sprint(slots)` and copying a struct containing the slots reveal
+their order. Bulk writes with `copy`, `append` or assignment can
+also break symmetry. Clearing every element with `clear(slots)` or
+`slots = [3]slot{}` is safe. Appending to a shared slice of the same
+element type can disable merging even if the slices are distinct.
+
+The analysis checks references that setup leaves in atomics and
+errors, too. Examples that prevent merging include
+`leader.CompareAndSwap(&slots[id], nil)`, `errors.Is(err, slots[id].err)`
+and `errors.As` when setup data refers to a slot.
+
+### Checking symmetry
+
+Start with `Symmetry` and `Verify` on small inputs. Verification
+replays adjacent swaps on the full graph and compares reachable
+states independently of the sorted key. Use `Explain` to see why
+workers cannot trade places. Indexed symmetry supports up to 64 workers.
+
+During a managed search, the [checker](architecture.md#how-the-search-checks-symmetry)
+swaps workers and compares the effects of the same step. It checks
+the first 300 states and a decreasing fraction of later states.
+This covers `Lanes` and `Group`, including searches with DPOR,
+partial order, multiple workers or a recorded graph. Replacing a
+callback such as `Check` can invalidate the analysis. In that case
+the managed search skips symmetry.
+
+If a check fails, the search retries without symmetry.
+`Stats.SymmetryDropped` gives the reason. Both attempts share
 `TimeLimit` and `MaxRuns`, so the result can be incomplete.
 
-Sampling can miss a difference that appears in only a few states.
-With more than three workers, it can also miss a difference that
-requires moving several workers at once. A failed sample means
-the workers differ, even if the difference never affects a check.
+Typed and handwritten machines can also declare symmetry through
+`Interchangeable` or `Canonical`. After a successful search they
+sample the full graph and compare states that share a key. The
+sample budget starts at eight times the search's step count, with a
+minimum of 1,000. It stays at 100,000 between 12,500 and 100,000
+search steps, then matches the search step count. If a limit cuts
+the check short, `Complete` is false and `SymmetryDropped` says why.
 
-The test runs for `Lanes` and for a `Group`, with `ReductionDPOR`,
-`ReductionPartialOrder`, `Workers` and a recorded graph as well. Two cases
-differ.
-
-- After you replace a callback of a compiled machine, such as `Check`, the
-  search does not merge states. The new callback can tell the workers apart,
-  and the test does not see that.
-- A hand-written machine or a typed machine has no workers that the search
-  could swap. After a search with `Interchangeable` or `Canonical` passes, it
-  walks part of the full graph and compares the states that have one key. The
-  walk may take 8 times as many steps as the search did, or 1000 if that is
-  more. Between 12,500 and 100,000 steps the factor falls to one. If a limit
-  ends this walk, `Complete` is false and `SymmetryDropped` says so. A wrong
-  declaration can still pass when few states show it, more often with many
-  actors, so run `Verify` on a small version of the machine.
-
-Sampling adds calls to `Resume` and retains states. Measure both costs
-on your own machine, especially if a step is expensive.
-
-Run `Symmetry` with `Verify` on small inputs first. Verification
-replays adjacent swaps on the full graph and uses those swaps to
-compare reachable states independently of the sorted key. After a swap
-the choice of one of the two workers, or of its slot, corresponds to the
-choice of the other.
+Sampling calls `Resume` and retains states. It can miss a difference
+that occurs rarely or requires moving several workers at once.
 
 ## Speed and memory
 

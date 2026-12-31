@@ -104,18 +104,17 @@ separate bindings. Machines share the instructions and deferred call
 descriptors. Each [execution](../model_state.go) owns its input, limits,
 heap, stacks, saved registers and snapshots.
 
-A program counter selects a block and entry offset, so a return or a
-wakeup can resume partway through a block. Each instruction checks its own budget and shared
-accesses. The [frame tests](../internal/compilertest/boundary/frames_test.go)
+A program counter selects a block and entry offset, so a return or
+wakeup can resume partway through a block. Each instruction checks its
+own budget and shared accesses. The [frame tests](../internal/compilertest/boundary/frames_test.go)
 cover recursive calls, parked closures and shared slices.
 
-For a typed layout, [manual stepping](../boundary_child.go) and
-edited callbacks use stable state IDs. The [ID table](../boundary_ids.go)
-belongs to the machine. A normal typed search uses a separate
-[visited set](../internal/search/visited/), so it can release that memory after a
-search. The ID table can grow as manual steps discover new states.
-Declare interchangeable groups before editing the machine so both
-views start with the same offers and entry checks.
+[Manual stepping](../boundary_child.go) and edited callbacks need
+stable IDs for typed snapshots. The machine keeps its [ID table](../boundary_ids.go)
+as long as callers can reuse those IDs. A normal typed search has a
+separate [visited set](../internal/search/visited/) that it can release
+when the search ends. Declare interchangeable groups before editing
+the machine so both views start with the same offers and entry checks.
 
 ## Managed reductions
 
@@ -165,72 +164,86 @@ Timers that a step started with `time.After`, `NewTimer`, `Tick` or
 `NewTicker` sort by the address of their channel, so it makes no
 difference which actor started one first.
 
-Indexed symmetry sorts the actor continuations and their declared
-columns together. Timers, callback slots and dynamic allocations stay
-in the shared part of the key, with their identities unchanged. Building
-the key follows the references in that part and in every actor. A lane
-that something outside it refers to is pinned, which adds its position to
-its key, so only the other lanes trade places. Setup data that belongs to
-a lane stays in place as well. The key of a lane includes the words of it
-that changed, with references to the lane's own data given by position.
-The [lane analysis](../internal/lane/) tracks worker indices, choices,
-closures and writes to local objects. Each scan keeps its own facts.
-The [runtime](../model_lanescan.go) reads setup memory and follows
-calls until another pass finds no changes.
+### When can workers trade places?
 
-No state shows how far an actor is through the slots, so a scan of the
-code looks for actors that keep an index or a value of one slot over a
-scheduling point, and for actors and invariants that check one position.
-If it finds one, no lanes trade places. The result of an instruction
-depends on a position if any operand does. `laneBody.visit` has the
-exceptions. A value that leads to a slot at some position, or to several
-slots in order, counts as such a value once an instruction loses track of
-it. `laneScan.typed` decides that from the type, and yes is the answer for
-whatever it does not know. `laneLoop` has the forms of loops whose result
-does not, and `laneBody.memoryReads` lists what each instruction reads for it.
-`laneScan.suspends` tells where a step can end.
-`programCode` in the table of modeled calls names the code of the program that
-a call runs, such as a Locker, and `laneBody.runsCode` scans it.
+A [lane](performance.md#indexed-slices) pairs a worker with its
+elements in the declared slices. Two workers can trade places if
+swapping them and their elements leaves the rest of the state and
+the behavior of every step unchanged.
 
-A number can name a lane as well as a reference can. The scan records which
-registers hold a choice of a lane, and which registers and captured values
-hold the index of a worker in code that other actors can run. `laneRole`
-keeps that, and the key pins the lanes that these numbers name. The value of
-a number never decides where it came from.
+For example, a worker can read `slots[id]` because the slot moves
+with the worker. If it saves `&slots[id]` in a shared variable, the
+[key](../model_lanerefs.go) pins that lane by including its position
+until the reference disappears. The other lanes can still move.
+A check such as `slots[0].ready` gives the first position a special
+role. The search cannot merge states by swapping lanes in that case.
 
-The scan can be wrong, so `laneChecker` tests its answer during the search. If
-the step from a renamed state always leads to the renamed next state, every
-reachable state is a renamed one that the search visits. A skipped actor needs
-a swap with an explored one that leaves the state as it is. The tests take
-whole states, not the pairs that the search merged, since the search drops one
-state of each pair and never sees the steps that follow from it.
+The key sorts each worker's continuation and slots together. Timers,
+callback slots and dynamic allocations keep their identities. Setup
+objects stay in place. Each lane's key records changes to its own
+setup data and identifies references into that data by offset.
 
-`Explore` starts the test in every mode that merges states. The lane walk
-calls the checker from `Resume`, and `visitTest` wraps `Check` for the
-searches that keep persistent states, which are DPOR, a recorded graph and
-all searches of a `Group`. `untestable` refuses a compiled machine whose
-callbacks changed. `sampleSymmetry` runs after the search of a machine that
-the model did not build. `Verify` and the `crosscheck` build tag set
-`untested`, because they compare the merged states themselves and a second
-search would hide what they look for. `TestSymmetryModes` fails for a new
-option, reduction or callback until it knows about it.
+### How the analysis finds dependencies
+
+A snapshot alone cannot tell whether an integer is an ordinary count
+or the index of a worker. The [scan](../model_lanescan.go) follows
+indices and choices through calls, closures and local writes. It
+repeats until another pass adds no [facts](../internal/lane/).
+`laneRole` records which registers and captured values name a lane,
+so a choice can pin a worker even when there is no pointer to it.
+
+The [position checks](../model_lanekept.go) follow values such as
+`slots[0]` to branches, writes and scheduling points. If the scan
+loses track of a reference, it assumes the reference can reach a
+lane unless its type rules that out. `laneLoop` recognizes loops
+whose result is independent of slot order. `laneScan.suspends`
+identifies where another actor can run. When a modeled operation
+calls user code, such as a custom `Locker` in `Cond.Wait`,
+`laneBody.runsCode` follows that call too.
+
+### How the search checks symmetry
+
+The [checker](../model_lanecheck.go) tests three properties on
+sampled states.
+
+1. Swapping workers before a step gives the same result as swapping
+   them after the step, including which actors can run.
+2. States with the same key differ only by a permutation of workers.
+3. For each skipped actor, a swap that leaves the state unchanged
+   maps an explored actor to the skipped one.
+
+The checker compares whole states. Comparing just the next steps of
+two merged states could miss a difference that appears later, since
+the search follows only one of them. A mismatch makes `Explore` retry
+without symmetry. [Sampling](performance.md#checking-symmetry) can
+miss a difference, so use `Verify` on small inputs.
+
+The lane walk checks steps in `Resume`. Searches that retain state IDs,
+including DPOR and graph recording, use `visitTest` in `Check`. A
+handwritten machine uses `sampleSymmetry` after a successful search.
+`Verify` and the `crosscheck` build tag compare the reduced search
+directly. A retry would hide the discrepancy they need to report.
+[TestSymmetryModes](../symmetry_modes_test.go) checks the choice of
+strategy for each option, reduction and callback.
+
+### Storage during a search
 
 Each worker in an indexed symmetry search keeps runnable snapshots
 along its current path. Workers share the visited index and transition
-cache. They serialize access to interned values in one machine, so adding workers
-can slow a search. The index sorts the lane IDs, interns each half and
-records visited combinations in bitmaps. Each bit identifies both
-halves and the shared memory exactly. Larger IDs fall back to complete
-keys. For small fixed heaps, it can reuse an actor
-transition after matching the actor's state, including the locks it
-holds, the choice, time and every heap word touched by that transition.
+cache. Adding workers can slow a search because they serialize access
+to interned values. The index sorts the lane IDs, interns each half
+and records visited combinations in bitmaps. Each bit identifies both
+halves and the shared memory exactly. Larger IDs require complete keys.
 
-The optimized model uses the same exact key for state comparison
-and restoration. It records the heap layout and page roots, actor IDs,
-clock, timers and failure status. Each actor ID identifies a suspended
-stack and its wait and join addresses. Actors share immutable frames.
-Each suspension point stores one [base register set](../internal/runtime/registers.go). Sparse changes
-refer directly to that base.
+For small fixed heaps, the search can reuse a transition if the actor's
+state, held locks, choice, time and every heap word the transition
+touched still match.
+
+For managed frames, a state key stores the heap layout and page roots,
+actor IDs, clock, timers and failure status. Each actor ID identifies
+a suspended stack and its wait and join addresses. Actors share
+immutable frames. Sparse register changes refer to the
+[base set](../internal/runtime/registers.go) for the suspension point.
 
 The model appends keys to byte buffers in groups of 256 states.
 A hash table maps 32-bit fingerprints to candidate state IDs. A lookup
@@ -239,12 +252,12 @@ only fingerprints and IDs.
 
 The model keeps two decoded states for stepping and comparing
 neighbors. Backtracking or replay can reload any earlier state by ID.
-Keys, actor records, pages and other interned values stay in the machine
-for its lifetime. Changed [heap pages](../internal/runtime/memory/) update the path to the root. The tree
-grows with the highest written page and shrinks when high pages return
-to zero.
+The machine retains keys, actor records and pages for its lifetime.
+Changing a [heap page](../internal/runtime/memory/) updates the path
+to the root. The tree grows with the highest written page and shrinks
+when high pages return to zero.
 
-When checking linearizability, the model can reuse the sequential
+For linearizability checks, the model can reuse the sequential
 prefix of the previous history up to the first changed or overlapping
 call. The full-copy runner checks from the beginning.
 
@@ -363,17 +376,24 @@ machine metadata. Use the same toolchain and machine for comparisons.
 
 ### Cross-check the compiled model
 
-`(schedtest.ModelConfig{Mode: schedtest.ModelCompare}).Compile(setup)` checks each prefix
-against a second run with a full heap and stack copy. It compares
-readiness, frame positions, clock, failures and scalar setup fields,
-including atomics, mutexes, wait groups and times. It does not compare
-registers, pending timers, objects allocated after setup or words that
-hold references. The reference runner keeps garbage, so it can reach the
-allocation limit first, which the search reports as a limitation.
-`Mode: schedtest.ModelReference` runs the full-copy version alone. It keeps dead
-registers and unreachable objects. Neither mode merges prefixes, so
-`Options.Verify`, which compares states, refuses both. Use small
-inputs or a path budget. Both modes share the compiled operations and synchronization rules.
+Set `ModelConfig.Mode` to `ModelReference` to keep a full copy at
+each schedule prefix. `ModelCompare` checks an optimized step against
+that copy at every prefix. What it checks depends on the layout.
+
+* [Typed snapshots](../boundary_compare.go) compare the whole value
+  returned by `Resume` with the result of a tracked mutation. The test
+  audits the journal, rolls the mutation back and checks that the
+  original state returns. It also compares actor offers, clock delays,
+  check results and transition panics.
+* [Managed frames](../model_reference.go) compare actor readiness,
+  frame positions, clock, failures, panic types and scalar setup fields.
+  The comparison excludes registers, pending timers, later allocations
+  and words that hold references. The full copy retains unreachable
+  objects and can hit the allocation limit first.
+
+Both modes use the same compiled operations as the optimized search.
+Neither merges prefixes, so `Options.Verify` rejects both. Use small
+inputs or a path budget.
 
 ### Cross-check the search modes
 
