@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 // Check both columns before the third row reuses the first slot.
@@ -44,20 +44,20 @@ func (b *Buffer) valid() bool {
 	return b.reason == "" || n == b.stoppedAt && n < rows
 }
 
-func Transfer(s *st.Scenario) {
+func Transfer(s *schedtest.Scenario) {
 	b := NewBuffer()
-	s.Group("writer", 2, func(*st.Actor) { b.Write() })
-	s.Group("reader", 2, func(*st.Actor) { b.Read() })
+	s.Group("writer", 2, func(*schedtest.Actor) { b.Write() })
+	s.Group("reader", 2, func(*schedtest.Actor) { b.Read() })
 	s.Invariant(func() bool { return b.valid() })
 	s.Predicate("done", func() bool { return b.next == rows })
 }
 
-func Interruptible(s *st.Scenario) {
+func Interruptible(s *schedtest.Scenario) {
 	b := NewBuffer()
-	s.Group("writer", 2, func(*st.Actor) { b.Write() })
-	s.Group("reader", 2, func(*st.Actor) { b.Read() })
-	s.Go("cancel", func(*st.Actor) { b.Cancel() })
-	s.Go("timeout", func(*st.Actor) { time.Sleep(time.Millisecond); b.Timeout() })
+	s.Group("writer", 2, func(*schedtest.Actor) { b.Write() })
+	s.Group("reader", 2, func(*schedtest.Actor) { b.Read() })
+	s.Go("cancel", func(*schedtest.Actor) { b.Cancel() })
+	s.Go("timeout", func(*schedtest.Actor) { time.Sleep(time.Millisecond); b.Timeout() })
 	s.Invariant(func() bool { return b.valid() })
 	s.Predicate("done", func() bool { return b.next == rows })
 	s.Predicate("cancelled", func() bool { return b.reason == "cancelled" })
@@ -67,9 +67,9 @@ func Interruptible(s *st.Scenario) {
 	s.Predicate("full", func() bool { return b.next == 0 && b.written[0] == capacity && b.written[1] == 0 })
 }
 
-func predicate(t *testing.T, m st.Compiled, name string) func(st.ModelState) bool {
+func predicate(t *testing.T, m schedtest.Compiled, name string) func(schedtest.ModelState) bool {
 	t.Helper()
-	fn, ok := st.LookupPredicate(m, name)
+	fn, ok := schedtest.LookupPredicate(m, name)
 	if !ok {
 		t.Fatal("missing predicate", name)
 	}
@@ -77,24 +77,24 @@ func predicate(t *testing.T, m st.Compiled, name string) func(st.ModelState) boo
 }
 
 func TestTransfer(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		m, err := st.Compile(Transfer)
+	schedtest.Run(t, func(t *testing.T) {
+		m, err := schedtest.Compile(Transfer)
 		if err != nil {
 			t.Fatal(err)
 		}
 		done := predicate(t, m, "done")
 		terminal := m.Terminal
-		m.Terminal = func(s st.ModelState) error {
+		m.Terminal = func(s schedtest.ModelState) error {
 			if err := terminal(s); err != nil {
 				return err
 			}
 			if !done(s) {
-				return st.Violation("incomplete transfer")
+				return schedtest.Violation("incomplete transfer")
 			}
 			return nil
 		}
-		full := m.Search(t, st.Options{})
-		undo := m.Search(t, st.Options{Compact: true, Audit: true})
+		full := m.Search(t, schedtest.Options{})
+		undo := m.Search(t, schedtest.Options{Compact: true, Audit: true})
 		if !full.Complete || full.States != 1387 || full.Steps != 4332 || undo != full {
 			t.Fatal(full, undo)
 		}
@@ -109,8 +109,8 @@ type outcome struct {
 // A successful transfer and either stop after zero, one or two rows
 // must remain reachable under first-entry symmetry and rollback.
 func TestInterruptible(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		m, err := st.Compile(Interruptible)
+	schedtest.Run(t, func(t *testing.T) {
+		m, err := schedtest.Compile(Interruptible)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -122,10 +122,10 @@ func TestInterruptible(t *testing.T) {
 		}
 		done, cancel, timeout := predicate(t, m, "done"), predicate(t, m, "cancelled"), predicate(t, m, "timeout")
 		one, two := predicate(t, m, "one"), predicate(t, m, "two")
-		search := func(m st.Compiled, opts st.Options) st.Stats {
+		search := func(m schedtest.Compiled, opts schedtest.Options) schedtest.Stats {
 			seen := map[outcome]bool{}
 			terminal := m.Terminal
-			m.Terminal = func(s st.ModelState) error {
+			m.Terminal = func(s schedtest.ModelState) error {
 				if err := terminal(s); err != nil {
 					return err
 				}
@@ -138,7 +138,7 @@ func TestInterruptible(t *testing.T) {
 				case timeout(s):
 					o.reason = "timeout"
 				default:
-					return st.Violation("incomplete transfer without a stop")
+					return schedtest.Violation("incomplete transfer without a stop")
 				}
 				if one(s) {
 					o.delivered = 1
@@ -155,9 +155,9 @@ func TestInterruptible(t *testing.T) {
 			}
 			return got
 		}
-		full := search(m, st.Options{})
-		undo := search(m, st.Options{Compact: true, Audit: true})
-		reduced := search(m.Interchangeable(0, 2).Interchangeable(2, 2), st.Options{Symmetry: true})
+		full := search(m, schedtest.Options{})
+		undo := search(m, schedtest.Options{Compact: true, Audit: true})
+		reduced := search(m.Interchangeable(0, 2).Interchangeable(2, 2), schedtest.Options{Symmetry: true})
 		if undo != full || reduced.States >= full.States {
 			t.Fatal(full, undo, reduced)
 		}
@@ -167,13 +167,13 @@ func TestInterruptible(t *testing.T) {
 // Leave the first writer and both readers waiting. The deadline
 // expires before either contender acquires the lock.
 func TestDeadlineRace(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		m, err := st.Compile(Interruptible)
+	schedtest.Run(t, func(t *testing.T) {
+		m, err := schedtest.Compile(Interruptible)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, winner := range []string{"cancelled", "timeout"} {
-			var script st.Script
+			var script schedtest.Script
 			script.Run("writer[0]")
 			script.Run("reader[0]")
 			script.Run("reader[1]")
@@ -213,8 +213,8 @@ func TestDeadlineRace(t *testing.T) {
 }
 
 func BenchmarkInterruptible(b *testing.B) {
-	st.RunBenchmark(b, func(b *testing.B) {
-		m, err := st.Compile(Interruptible)
+	schedtest.RunBenchmark(b, func(b *testing.B) {
+		m, err := schedtest.Compile(Interruptible)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -224,7 +224,7 @@ func BenchmarkInterruptible(b *testing.B) {
 				if mode == "symmetry" {
 					current = m.Interchangeable(0, 2).Interchangeable(2, 2)
 				}
-				opts := st.Options{Compact: mode == "compact", Symmetry: mode == "symmetry", Auto: mode == "auto"}
+				opts := schedtest.Options{Compact: mode == "compact", Symmetry: mode == "symmetry", Auto: mode == "auto"}
 				b.ReportAllocs()
 				for b.Loop() {
 					if got := current.Search(b, opts); !got.Complete {

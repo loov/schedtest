@@ -38,15 +38,15 @@ func checkReach(t *testing.T, imports string, rows []reachRow) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	for i, row := range rows {
-		_, err := rewriteNative("package box\n" + fmt.Sprintf(header, "; \"testing\"; st \"github.com/loov/schedtest/native\"") + "func hit() {}\n" + row.decl + `
+		_, err := rewriteNative("package box\n" + fmt.Sprintf(header, "; \"testing\"; \"github.com/loov/schedtest/native\"") + "func hit() {}\n" + row.decl + `
 //schedtest:native
 func TestX(t *testing.T) {
-	st.Search(t, func(r *st.Scheduler) {
+	native.Search(t, func(r *native.Scheduler) {
 		b := new(Box)
-		r.Go(func(a *st.Actor) { b.Add(1) })
+		r.Go(func(a *native.Actor) { b.Add(1) })
 		` + row.setup + `
-		r.Go(func(a *st.Actor) { ` + row.body + ` })
-	}, st.Options{})
+		r.Go(func(a *native.Actor) { ` + row.body + ` })
+	}, native.Options{})
 }
 `)
 		if err != nil && !strings.Contains(err.Error(), "may run") {
@@ -172,13 +172,13 @@ func Names(xs []Namer) {}
 func Ints(xs []int) {}
 `,
 			"box_test.go": `package box
-import ("testing";"example.test/overlay/other";st "github.com/loov/schedtest/native")
+import ("testing";"example.test/overlay/other";"github.com/loov/schedtest/native")
 //schedtest:native
 func TestX(t *testing.T) {
-	st.Search(t, func(r *st.Scheduler) {
+	native.Search(t, func(r *native.Scheduler) {
 		b := new(Box)
-		r.Go(func(a *st.Actor){ b.Add(1); ` + tt.expr + ` })
-	},st.Options{})
+		r.Go(func(a *native.Actor){ b.Add(1); ` + tt.expr + ` })
+	},native.Options{})
 }
 `,
 		})

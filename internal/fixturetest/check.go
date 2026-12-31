@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/fixturetest/fixtureargs"
 )
 
@@ -18,7 +18,7 @@ import (
 // counts managed states merged by the specialized layout.
 type Expected = fixtureargs.Graph
 
-type Setup = func(*st.Scenario)
+type Setup = func(*schedtest.Scenario)
 
 type key struct {
 	pc     uintptr

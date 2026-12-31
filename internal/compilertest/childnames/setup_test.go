@@ -3,14 +3,14 @@ package childnames
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestChild(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		got := st.Check(t, func(s *st.Scenario) {
-			s.Go("one", func(a *st.Actor) { a.Step("pause") })
-		}, st.Options{})
+	schedtest.Run(t, func(t *testing.T) {
+		got := schedtest.Check(t, func(s *schedtest.Scenario) {
+			s.Go("one", func(a *schedtest.Actor) { a.Step("pause") })
+		}, schedtest.Options{})
 		if !got.Complete || got.Runs != 1 {
 			t.Fatal(got)
 		}

@@ -5,7 +5,7 @@ package fixturetest
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/fixturetest/fixtureargs"
 )
 
@@ -21,18 +21,18 @@ func (c Lanes[S]) Check(t *testing.T) {
 	if f.Canonical == nil || f.Representative == nil {
 		t.Fatal("missing symmetry callbacks")
 	}
-	options := []st.Options{
+	options := []schedtest.Options{
 		{}, {Compact: true, Audit: true},
 		{Symmetry: true}, {Symmetry: true, Compact: true, Audit: true},
-		{Symmetry: true, Workers: 2}, {Symmetry: true, Reduction: st.ReductionDPOR},
+		{Symmetry: true, Workers: 2}, {Symmetry: true, Reduction: schedtest.ReductionDPOR},
 	}
 	if f.Actors < 4 || c.RejectedSwap >= 0 {
-		options = append(options, st.Options{Symmetry: true, Verify: true})
+		options = append(options, schedtest.Options{Symmetry: true, Verify: true})
 	}
 	for _, opts := range options {
 		got, err := f.Explore(opts)
 		if opts.Verify && c.RejectedSwap >= 0 {
-			if got.Complete || st.RejectedSwap(err) != c.RejectedSwap {
+			if got.Complete || schedtest.RejectedSwap(err) != c.RejectedSwap {
 				t.Fatal("compiled swap", c.RejectedSwap, got, err)
 			}
 			continue
@@ -44,7 +44,7 @@ func (c Lanes[S]) Check(t *testing.T) {
 		if opts.Symmetry {
 			states, steps = c.Reduced, c.Edges
 		}
-		if opts.Reduction == st.ReductionNone && opts.Workers == 0 && !opts.Verify && (got.States != states || got.Steps != steps) {
+		if opts.Reduction == schedtest.ReductionNone && opts.Workers == 0 && !opts.Verify && (got.States != states || got.Steps != steps) {
 			t.Fatal(opts, got, states, steps)
 		}
 	}
@@ -52,7 +52,7 @@ func (c Lanes[S]) Check(t *testing.T) {
 
 func (c Lanes[S]) Compare(t *testing.T) {
 	f := c.Snapshot()
-	m, err := c.Managed(st.ModelConfig{})
+	m, err := c.Managed(schedtest.ModelConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,21 +60,21 @@ func (c Lanes[S]) Compare(t *testing.T) {
 		t.Fatal(m.Actors, f.Actors)
 	}
 	if c.RejectedSwap >= 0 {
-		got, err := m.Explore(st.Options{Symmetry: true, Verify: true})
-		if got.Complete || st.RejectedSwap(err) != c.RejectedSwap {
+		got, err := m.Explore(schedtest.Options{Symmetry: true, Verify: true})
+		if got.Complete || schedtest.RejectedSwap(err) != c.RejectedSwap {
 			t.Fatal("model swap", c.RejectedSwap, got, err)
 		}
 	}
 	managed := c.ManagedCounts
 	projection := managed != (fixtureargs.Counts{})
 	type pair struct {
-		a st.ModelState
+		a schedtest.ModelState
 		b S
 	}
-	forward := map[st.ModelState]S{}
-	reverse := map[S]st.ModelState{}
-	reduced := map[st.ModelState]S{}
-	classes := map[S]st.ModelState{}
+	forward := map[schedtest.ModelState]S{}
+	reverse := map[S]schedtest.ModelState{}
+	reduced := map[schedtest.ModelState]S{}
+	classes := map[S]schedtest.ModelState{}
 	// Check both equivalence relations on the full graph. Totals alone
 	// would miss a lost merge that cancels an extra one.
 	queue := []pair{{m.Initial, f.Initial}}
@@ -112,14 +112,14 @@ func (c Lanes[S]) Compare(t *testing.T) {
 			label, count := f.Offer(b, i)
 			want := l
 			if m.Unstarted(a, i) {
-				want = st.EntryLabel(m, a, i)
+				want = schedtest.EntryLabel(m, a, i)
 			}
 			if n != count || n != 0 && want != label {
 				t.Fatal(i, want, n, label, count, b)
 			}
 			for v := range n {
 				leaf = false
-				c := st.Choice{Actor: i, Label: l, Variant: v}
+				c := schedtest.Choice{Actor: i, Label: l, Variant: v}
 				next := m.Resume(a, c)
 				c.Label = label
 				queue = append(queue, pair{next, f.Resume(b, c)})
@@ -137,11 +137,11 @@ func (c Lanes[S]) Compare(t *testing.T) {
 		t.Fatal("state projection", len(forward), len(reverse), len(reduced), len(classes))
 	}
 	for _, sym := range []bool{false, true} {
-		want, err := m.Explore(st.Options{Symmetry: sym, Graph: new(st.StateGraph)})
+		want, err := m.Explore(schedtest.Options{Symmetry: sym, Graph: new(schedtest.StateGraph)})
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := f.Explore(st.Options{Symmetry: sym, Graph: new(st.StateGraph)})
+		got, err := f.Explore(schedtest.Options{Symmetry: sym, Graph: new(schedtest.StateGraph)})
 		if projection {
 			states, steps := managed.States, managed.Steps
 			if sym {

@@ -296,22 +296,22 @@ func TestPass(t *testing.T){native.Check(t,func(s *schedtest.Scenario){s.Go("ok"
 // once and exposes the expected gates.
 func TestNativeOverlay(t *testing.T) {
 	const source = `package box
-import ("testing"; st "github.com/loov/schedtest"; "github.com/loov/schedtest/native")
+import ("testing"; "github.com/loov/schedtest"; "github.com/loov/schedtest/native")
 //schedtest:native
 func TestBox(t *testing.T) {
 	var seen, gates int
 	native.Search(t, func(r *native.Scheduler) {
 		var b Box
 		r.State = func(s *native.State){s.Int(b.n)}
-		r.Before = func(c st.Choice){if c.Label=="Box.Add"{gates++}}
-		r.Go(func(a *st.Actor){
+		r.Before = func(c schedtest.Choice){if c.Label=="Box.Add"{gates++}}
+		r.Go(func(a *schedtest.Actor){
 			v:=a.Choose("pick",2)
 			calls:=0
 			next:=func() int {calls++;return 1}
 			if b.Add(next())!=1 || calls!=1 {panic("argument count")}
 			seen |= 1<<v
 		})
-	}, st.Options{Exact:true})
+	}, schedtest.Options{Exact:true})
 	if gates!=2 || seen!=3 { t.Fatalf("gates=%d seen=%d",gates,seen) }
 }`
 	module(t, "native", map[string]string{

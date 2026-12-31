@@ -4,16 +4,16 @@ import (
 	"sync"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestCaseTryLock(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		for _, x := range []int{1, 7} {
-			m, err := st.CompileCase(x, func(s *st.Scenario, n int) {
+			m, err := schedtest.CompileCase(x, func(s *schedtest.Scenario, n int) {
 				var mu sync.RWMutex
 				var value int
-				s.Go("read", func(a *st.Actor) {
+				s.Go("read", func(a *schedtest.Actor) {
 					mu.RLock()
 					before := value
 					a.Step("hold")
@@ -22,7 +22,7 @@ func TestCaseTryLock(t *testing.T) {
 					}
 					mu.RUnlock()
 				})
-				s.Go("write", func(a *st.Actor) {
+				s.Go("write", func(a *schedtest.Actor) {
 					if !mu.TryLock() {
 						a.Step("miss")
 						return
@@ -35,7 +35,7 @@ func TestCaseTryLock(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, opts := range []st.Options{{Exhaustive: true}, {Compact: true, Audit: true}} {
+			for _, opts := range []schedtest.Options{{Exhaustive: true}, {Compact: true, Audit: true}} {
 				got, err := m.Explore(opts)
 				if err != nil || !got.Complete || opts.Exhaustive && got.Runs != 44 {
 					t.Fatal(x, opts, got, err)
@@ -48,23 +48,23 @@ func TestCaseTryLock(t *testing.T) {
 // Resuming Step runs through the unlock and the increment. A reduction
 // must see both writes even though there is a separate unlock PC.
 func TestCaseTryLockAccess(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		m, err := st.Compile(func(s *st.Scenario) {
+	schedtest.Run(t, func(t *testing.T) {
+		m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 			var mu sync.Mutex
 			var n int
-			s.Go("holder", func(a *st.Actor) {
+			s.Go("holder", func(a *schedtest.Actor) {
 				if mu.TryLock() {
 					a.Step("held")
 					mu.Unlock()
 					n++
 				}
 			})
-			s.Go("change", func(*st.Actor) { n++ })
+			s.Go("change", func(*schedtest.Actor) { n++ })
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		c := st.Choice{Actor: 0}
+		c := schedtest.Choice{Actor: 0}
 		try := m.Resume(m.Initial, c)
 		held := m.Resume(try, c)
 		lock := m.Access(try, 0)

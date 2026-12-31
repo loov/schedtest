@@ -3,19 +3,19 @@ package laneobserver
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/fixturetest"
 )
 
 func TestShared(t *testing.T) {
-	for name, setup := range map[string]func(*st.Scenario){"Direct": Direct, "Callback": Callback, "Sum": Sum} {
+	for name, setup := range map[string]func(*schedtest.Scenario){"Direct": Direct, "Callback": Callback, "Sum": Sum} {
 		t.Run(name, func(t *testing.T) {
-			m, err := (st.ModelConfig{SharedMemory: true}).Compile(setup)
+			m, err := (schedtest.ModelConfig{SharedMemory: true}).Compile(setup)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, r := range []st.Reduction{st.ReductionNone, st.ReductionEntry, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
-				got, err := m.Explore(st.Options{Reduction: r, Verify: r != st.ReductionNone})
+			for _, r := range []schedtest.Reduction{schedtest.ReductionNone, schedtest.ReductionEntry, schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR} {
+				got, err := m.Explore(schedtest.Options{Reduction: r, Verify: r != schedtest.ReductionNone})
 				if err != nil || !got.Complete {
 					t.Fatal(r, got, err)
 				}
@@ -25,7 +25,7 @@ func TestShared(t *testing.T) {
 }
 
 func TestCaseObserver(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		m, err := fixturetest.CompileSwap(Callback, 1)
 		if err != nil {
 			t.Fatal(err)
@@ -44,9 +44,9 @@ func TestCaseObserver(t *testing.T) {
 			probe := m
 			checks := 0
 			if edited {
-				probe.Check = func(st.ModelState) error { checks++; return nil }
+				probe.Check = func(schedtest.ModelState) error { checks++; return nil }
 			}
-			for _, opts := range []st.Options{
+			for _, opts := range []schedtest.Options{
 				{Symmetry: true, Verify: true},
 				{Verify: true},
 			} {
@@ -55,7 +55,7 @@ func TestCaseObserver(t *testing.T) {
 				}
 			}
 			checks = 0
-			got, err := probe.Explore(st.Options{Symmetry: true})
+			got, err := probe.Explore(schedtest.Options{Symmetry: true})
 			if err != nil || !got.Complete || got.States != 13 || got.Steps != 25 || (got.SymmetryDropped != "") != edited {
 				t.Fatal("ordinary search changed", edited, got, err)
 			}
@@ -66,12 +66,12 @@ func TestCaseObserver(t *testing.T) {
 		// Only actor one can enable variant one. A write after the
 		// reader parks must leave the number of choices unchanged.
 		for _, path := range []string{"1,0,0.1,2", "2,0,1,0"} {
-			got, err := m.Explore(st.Options{Schedule: path})
+			got, err := m.Explore(schedtest.Options{Schedule: path})
 			if err != nil || !got.Replayed || got.Steps != 4 {
 				t.Fatal(path, got, err)
 			}
 		}
-		got, err := m.Explore(st.Options{Schedule: "2,0,1,0.1"})
+		got, err := m.Explore(schedtest.Options{Schedule: "2,0,1,0.1"})
 		if err == nil || got.Steps != 3 {
 			t.Fatal("late write changed a parked offer", got, err)
 		}

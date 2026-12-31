@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 // The shared-memory model adds access steps. Check that it still
@@ -13,7 +13,7 @@ import (
 func TestFaultSharedMemory(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		setup func(*st.Scenario)
+		setup func(*schedtest.Scenario)
 		last  string
 	}{
 		{"Bounds", DeferredBounds, "finish"},
@@ -28,24 +28,24 @@ func TestFaultSharedMemory(t *testing.T) {
 		{"PayloadReplacement", PayloadReplacement, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, err := (st.ModelConfig{SharedMemory: true}).Compile(tc.setup)
+			m, err := (schedtest.ModelConfig{SharedMemory: true}).Compile(tc.setup)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, r := range []st.Reduction{st.ReductionNone, st.ReductionEntry, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
-				got, err := m.Explore(st.Options{Reduction: r, Verify: r != st.ReductionNone})
+			for _, r := range []schedtest.Reduction{schedtest.ReductionNone, schedtest.ReductionEntry, schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR} {
+				got, err := m.Explore(schedtest.Options{Reduction: r, Verify: r != schedtest.ReductionNone})
 				if tc.last == "" {
 					if err != nil || !got.Complete {
 						t.Fatal(r, got, err)
 					}
 					continue
 				}
-				f, ok := errors.AsType[*st.Failure](err)
-				if !ok || !slices.ContainsFunc(f.Path, func(c st.Choice) bool { return c.Label == tc.last }) {
+				f, ok := errors.AsType[*schedtest.Failure](err)
+				if !ok || !slices.ContainsFunc(f.Path, func(c schedtest.Choice) bool { return c.Label == tc.last }) {
 					t.Fatal(r, got, err)
 				}
-				_, err = m.Explore(st.Options{Schedule: st.Schedule(f.Path)})
-				replay, ok := errors.AsType[*st.Failure](err)
+				_, err = m.Explore(schedtest.Options{Schedule: schedtest.Schedule(f.Path)})
+				replay, ok := errors.AsType[*schedtest.Failure](err)
 				if !ok || replay.Cause != f.Cause {
 					t.Fatal(r, f, err)
 				}

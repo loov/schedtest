@@ -3,12 +3,12 @@ package selectcase
 import (
 	"sync"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
-func ScalarPanic(s *st.Scenario) {
+func ScalarPanic(s *schedtest.Scenario) {
 	var mu sync.Mutex
-	s.Go("run", func(a *st.Actor) {
+	s.Go("run", func(a *schedtest.Actor) {
 		n := a.Choose("payload", 7)
 		mu.Lock()
 		defer mu.Unlock()
@@ -29,15 +29,15 @@ func ScalarPanic(s *st.Scenario) {
 	})
 }
 
-func PointerPanic(s *st.Scenario) {
+func PointerPanic(s *schedtest.Scenario) {
 	var n int
-	s.Go("run", func(*st.Actor) { panic(&n) })
+	s.Go("run", func(*schedtest.Actor) { panic(&n) })
 }
-func NilPanic(s *st.Scenario) {
-	s.Go("run", func(*st.Actor) { panic(nil) })
+func NilPanic(s *schedtest.Scenario) {
+	s.Go("run", func(*schedtest.Actor) { panic(nil) })
 }
-func BoxedPanic(s *st.Scenario) {
-	s.Go("run", func(a *st.Actor) {
+func BoxedPanic(s *schedtest.Scenario) {
+	s.Go("run", func(a *schedtest.Actor) {
 		var v any = true
 		if a.Choose("pick", 2) > 0 {
 			v = "true"
@@ -45,14 +45,14 @@ func BoxedPanic(s *st.Scenario) {
 		panic(v)
 	})
 }
-func RecoverPanic(s *st.Scenario) {
-	s.Go("run", func(*st.Actor) {
+func RecoverPanic(s *schedtest.Scenario) {
+	s.Go("run", func(*schedtest.Actor) {
 		defer func() { recover() }()
 		panic(1)
 	})
 }
 
-func panicAt(a *st.Actor, n int) int {
+func panicAt(a *schedtest.Actor, n int) int {
 	switch n {
 	case 1:
 		panic(n)
@@ -70,9 +70,9 @@ func panicAt(a *st.Actor, n int) int {
 	return n
 }
 
-func HelperPanic(s *st.Scenario) {
+func HelperPanic(s *schedtest.Scenario) {
 	var mu sync.Mutex
-	s.Go("run", func(a *st.Actor) {
+	s.Go("run", func(a *schedtest.Actor) {
 		n := a.Choose("payload", 7)
 		mu.Lock()
 		defer mu.Unlock()
@@ -82,7 +82,7 @@ func HelperPanic(s *st.Scenario) {
 	})
 }
 
-func closurePanic(a *st.Actor, n int) {
+func closurePanic(a *schedtest.Actor, n int) {
 	f := func() {
 		if n != 0 {
 			panic(n)
@@ -94,9 +94,9 @@ func closurePanic(a *st.Actor, n int) {
 	f()
 }
 
-func ClosurePanic(s *st.Scenario) {
+func ClosurePanic(s *schedtest.Scenario) {
 	var mu sync.Mutex
-	s.Go("run", func(a *st.Actor) {
+	s.Go("run", func(a *schedtest.Actor) {
 		n := a.Choose("payload", 7)
 		mu.Lock()
 		defer mu.Unlock()
@@ -110,14 +110,14 @@ func panicPointer(n int) {
 	}
 }
 
-func helperPointerPanic(s *st.Scenario) {
-	s.Go("run", func(a *st.Actor) { panicPointer(a.Choose("payload", 2)) })
+func helperPointerPanic(s *schedtest.Scenario) {
+	s.Go("run", func(a *schedtest.Actor) { panicPointer(a.Choose("payload", 2)) })
 }
 
 type panicCode[T any] int
 type panicAlias = panicCode[string]
 
-func alwaysPanic(a *st.Actor, n int) {
+func alwaysPanic(a *schedtest.Actor, n int) {
 	switch n {
 	case 1:
 		panic(n)
@@ -135,9 +135,9 @@ func alwaysPanic(a *st.Actor, n int) {
 	}
 }
 
-func PanicOnly(s *st.Scenario) {
+func PanicOnly(s *schedtest.Scenario) {
 	var mu sync.Mutex
-	s.Go("run", func(a *st.Actor) {
+	s.Go("run", func(a *schedtest.Actor) {
 		n := a.Choose("payload", 7)
 		mu.Lock()
 		defer mu.Unlock()
@@ -150,19 +150,19 @@ func PanicOnly(s *st.Scenario) {
 
 type panicString int
 
-func (panicString) String() string { return "custom" }
-func methodPanic()                 { panic(panicString(3)) }
-func MethodPanic(s *st.Scenario)   { s.Go("run", func(*st.Actor) { methodPanic() }) }
-func latePanic()                   { panic(3) }
-func NonterminalPanic(s *st.Scenario) {
-	s.Go("run", func(a *st.Actor) {
+func (panicString) String() string      { return "custom" }
+func methodPanic()                      { panic(panicString(3)) }
+func MethodPanic(s *schedtest.Scenario) { s.Go("run", func(*schedtest.Actor) { methodPanic() }) }
+func latePanic()                        { panic(3) }
+func NonterminalPanic(s *schedtest.Scenario) {
+	s.Go("run", func(a *schedtest.Actor) {
 		defer latePanic()
 		a.Step("must run first")
 	})
 }
-func DivideDefer(s *st.Scenario) {
+func DivideDefer(s *schedtest.Scenario) {
 	var mu sync.Mutex
-	s.Go("run", func(a *st.Actor) {
+	s.Go("run", func(a *schedtest.Actor) {
 		mu.Lock()
 		defer mu.Unlock()
 		_ = 1 % a.Choose("divisor", 2)
@@ -171,14 +171,14 @@ func DivideDefer(s *st.Scenario) {
 
 func consume() { recover() }
 
-func NestedRecover(s *st.Scenario) {
-	s.Go("run", func(*st.Actor) {
+func NestedRecover(s *schedtest.Scenario) {
+	s.Go("run", func(*schedtest.Actor) {
 		defer func() { consume() }()
 		panic(1)
 	})
 }
-func RecoverBuiltin(s *st.Scenario) {
-	s.Go("run", func(*st.Actor) {
+func RecoverBuiltin(s *schedtest.Scenario) {
+	s.Go("run", func(*schedtest.Actor) {
 		defer recover()
 		panic(1)
 	})
@@ -187,17 +187,17 @@ func catchInHelper() {
 	defer consume()
 	panic(1)
 }
-func HelperRecover(s *st.Scenario) {
-	s.Go("run", func(a *st.Actor) {
+func HelperRecover(s *schedtest.Scenario) {
+	s.Go("run", func(a *schedtest.Actor) {
 		catchInHelper()
 		a.Step("continue")
 	})
 }
 
-func ErrorNilPanic(s *st.Scenario) {
-	s.Go("run", func(*st.Actor) { panic(error(nil)) })
+func ErrorNilPanic(s *schedtest.Scenario) {
+	s.Go("run", func(*schedtest.Actor) { panic(error(nil)) })
 }
 
-func TypedNilPanic(s *st.Scenario) {
-	s.Go("run", func(*st.Actor) { panic((*int)(nil)) })
+func TypedNilPanic(s *schedtest.Scenario) {
+	s.Go("run", func(*schedtest.Actor) { panic((*int)(nil)) })
 }

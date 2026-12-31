@@ -3,7 +3,7 @@ package lanes
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestLaneShared(t *testing.T) {
@@ -14,26 +14,26 @@ func TestLaneShared(t *testing.T) {
 	t.Run("PrivateLock", func(t *testing.T) { checkShared(t, PrivateLock) })
 }
 
-func checkShared(t *testing.T, setup func(*st.Scenario)) {
-	m, err := (st.ModelConfig{SharedMemory: true}).Compile(setup)
+func checkShared(t *testing.T, setup func(*schedtest.Scenario)) {
+	m, err := (schedtest.ModelConfig{SharedMemory: true}).Compile(setup)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range []st.Reduction{st.ReductionNone, st.ReductionEntry, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
-		got, err := m.Explore(st.Options{Reduction: r, Verify: r != st.ReductionNone})
+	for _, r := range []schedtest.Reduction{schedtest.ReductionNone, schedtest.ReductionEntry, schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR} {
+		got, err := m.Explore(schedtest.Options{Reduction: r, Verify: r != schedtest.ReductionNone})
 		if err != nil || !got.Complete {
 			t.Fatal(r, got, err)
 		}
 	}
-	got, err := m.Explore(st.Options{Symmetry: true, Verify: true})
+	got, err := m.Explore(schedtest.Options{Symmetry: true, Verify: true})
 	if err != nil || !got.Complete || got.SymmetryDropped != "" {
 		t.Fatal(got, err)
 	}
 }
 
 func TestCaseLaneCallback(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		m, err := st.Compile(Callback)
+	schedtest.Run(t, func(t *testing.T) {
+		m, err := schedtest.Compile(Callback)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -42,20 +42,20 @@ func TestCaseLaneCallback(t *testing.T) {
 			t.Fatal("expected interchangeable workers at entry")
 		}
 		// Once just one worker advances, either worker can run.
-		step := func(id int) st.ModelState {
+		step := func(id int) schedtest.ModelState {
 			label, _ := m.Offer(m.Initial, id)
-			return m.Resume(m.Initial, st.Choice{Actor: id, Label: label})
+			return m.Resume(m.Initial, schedtest.Choice{Actor: id, Label: label})
 		}
 		left, right := step(0), step(1)
 		if left == right || m.Canonical(left) != m.Canonical(right) ||
 			!m.Representative(left, 1) || !m.Representative(right, 1) {
 			t.Fatal("incorrect worker partition after entry")
 		}
-		got, err := m.Explore(st.Options{Symmetry: true, Compact: true, Audit: true})
+		got, err := m.Explore(schedtest.Options{Symmetry: true, Compact: true, Audit: true})
 		if err != nil || !got.Complete || got.States != 20 || got.Steps != 30 || got.SymmetryDropped != "" {
 			t.Fatal(got, err)
 		}
-		got, err = m.Explore(st.Options{Exhaustive: true})
+		got, err = m.Explore(schedtest.Options{Exhaustive: true})
 		if err != nil || !got.Complete || got.Runs != 80 {
 			t.Fatal(got, err)
 		}
@@ -63,11 +63,11 @@ func TestCaseLaneCallback(t *testing.T) {
 }
 
 func TestLaneCallbackRestrictions(t *testing.T) {
-	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelReference}} {
+	for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelReference}} {
 		// Inference in the managed model requires a direct index.
 		// The typed compiler can follow this concrete callback.
 		inferred, err := cfg.Compile(InferredCallback)
-		if cfg.Mode == st.ModelOptimized {
+		if cfg.Mode == schedtest.ModelOptimized {
 			if err == nil {
 				t.Fatal("managed inference accepted an indirect index")
 			}
@@ -75,7 +75,7 @@ func TestLaneCallbackRestrictions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, err := inferred.Explore(st.Options{Exhaustive: true}); err != nil || !got.Complete || got.Runs != 2 {
+			if got, err := inferred.Explore(schedtest.Options{Exhaustive: true}); err != nil || !got.Complete || got.Runs != 2 {
 				t.Fatal(got, err)
 			}
 		}
@@ -83,34 +83,34 @@ func TestLaneCallbackRestrictions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := m.Explore(st.Options{}); err != nil || !got.Complete {
+		if got, err := m.Explore(schedtest.Options{}); err != nil || !got.Complete {
 			t.Fatal(got, err)
 		}
-		if _, err := m.Explore(st.Options{Symmetry: true}); err == nil {
+		if _, err := m.Explore(schedtest.Options{Symmetry: true}); err == nil {
 			t.Fatal("accepted a slice with worker-dependent capacity")
 		}
 	}
 }
 
 func TestCaseLaneTransfer(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		// Swapping parked receivers permutes the sender's variants.
 		// The first worker is actor 1 for Rendezvous. In Select each
 		// worker offers two cases on the same channel.
-		a, err := st.Compile(Rendezvous)
+		a, err := schedtest.Compile(Rendezvous)
 		if err != nil {
 			t.Fatal(err)
 		}
-		b, err := st.Compile(Select)
+		b, err := schedtest.Compile(Select)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, m := range []st.Compiled{a, b} {
+		for _, m := range []schedtest.Compiled{a, b} {
 			for _, edited := range []bool{false, true} {
 				if edited {
-					m.Check = func(st.ModelState) error { return nil }
+					m.Check = func(schedtest.ModelState) error { return nil }
 				}
-				got, err := m.Explore(st.Options{Symmetry: true, Verify: true, Compact: !edited, Audit: !edited})
+				got, err := m.Explore(schedtest.Options{Symmetry: true, Verify: true, Compact: !edited, Audit: !edited})
 				if err != nil || !got.Complete || got.SymmetryDropped != "" {
 					t.Fatal(edited, got, err)
 				}

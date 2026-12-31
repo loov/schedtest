@@ -6,33 +6,33 @@ import (
 	"strings"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
-func fatalArgs(s *st.Scenario) {
+func fatalArgs(s *schedtest.Scenario) {
 	n := 3
-	s.Go("fail", func(a *st.Actor) {
+	s.Go("fail", func(a *schedtest.Actor) {
 		a.Fatalf("values %d %d", n, n+1)
 	})
 }
 
 func TestModelAssertionWrites(t *testing.T) { checkAssertionWrites(t, false) }
 func TestAssertionWrites(t *testing.T) {
-	st.Run(t, func(t *testing.T) { checkAssertionWrites(t, true) })
+	schedtest.Run(t, func(t *testing.T) { checkAssertionWrites(t, true) })
 }
 
 func checkAssertionWrites(t *testing.T, compiled bool) {
-	m, err := (st.ModelConfig{SharedMemory: true}).Compile(fatalArgs)
+	m, err := (schedtest.ModelConfig{SharedMemory: true}).Compile(fatalArgs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	checks := []st.Options{{}, {Reduction: st.ReductionDPOR, Verify: true}}
+	checks := []schedtest.Options{{}, {Reduction: schedtest.ReductionDPOR, Verify: true}}
 	if compiled {
-		checks = append(checks, st.Options{Compact: true, Audit: true})
+		checks = append(checks, schedtest.Options{Compact: true, Audit: true})
 	}
 	for _, opts := range checks {
 		_, err := m.Explore(opts)
-		f, ok := errors.AsType[*st.Failure](err)
+		f, ok := errors.AsType[*schedtest.Failure](err)
 		if !ok || !strings.Contains(f.Cause.Error(), "values 3 4") {
 			t.Fatal(err)
 		}

@@ -7,22 +7,22 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest/internal/search"
-	runner "github.com/loov/schedtest/native"
+	"github.com/loov/schedtest/native"
 )
 
 // TestReplayStepLimit checks that a path over MaxSteps fails again when its
 // schedule replays, and that a replay with room to spare still passes.
 func TestReplayStepLimit(t *testing.T) {
-	native := func(o search.Options) (search.Stats, error) {
-		return runner.Explore(t, func(s *runner.Scenario) {
-			s.Go("a", func(a *runner.Actor) {
+	runNative := func(o search.Options) (search.Stats, error) {
+		return native.Explore(t, func(s *native.Scenario) {
+			s.Go("a", func(a *native.Actor) {
 				for range 5 {
 					a.Step("x")
 				}
 			})
 		}, o)
 	}
-	for name, explore := range map[string]func(search.Options) (search.Stats, error){"native": native, "value": search.TwoWriters().Explore} {
+	for name, explore := range map[string]func(search.Options) (search.Stats, error){"native": runNative, "value": search.TwoWriters().Explore} {
 		_, err := explore(search.Options{MaxSteps: 3})
 		f, ok := errors.AsType[*search.Failure](err)
 		if !ok || len(f.Path) != 3 {
@@ -76,11 +76,11 @@ func TestReplayLongSchedule(t *testing.T) {
 		}
 		plain := value
 		plain.Site = nil
-		native := func(o search.Options) (search.Stats, error) {
-			return runner.Explore(t, func(s *runner.Scenario) {
+		runNative := func(o search.Options) (search.Stats, error) {
+			return native.Explore(t, func(s *native.Scenario) {
 				n := 0
 				s.Check = func() error { return check(n) }
-				s.Go("a", func(a *runner.Actor) {
+				s.Go("a", func(a *native.Actor) {
 					n++
 					for range 3 {
 						a.Step("x")
@@ -90,7 +90,7 @@ func TestReplayLongSchedule(t *testing.T) {
 				})
 			}, o)
 		}
-		return map[string]func(search.Options) (search.Stats, error){"value": value.Explore, "plain": plain.Explore, "native": native}
+		return map[string]func(search.Options) (search.Stats, error){"value": value.Explore, "plain": plain.Explore, "native": runNative}
 	}
 	for _, tt := range []struct {
 		name     string

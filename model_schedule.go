@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	modelruntime "github.com/loov/schedtest/internal/runtime"
+	"github.com/loov/schedtest/internal/runtime"
 )
 
 // A machine needs a fixed actor count. Reserve slots for outstanding
@@ -125,10 +125,10 @@ func (s *image) deadline(d int64) int64 {
 }
 
 const (
-	timeSplit = modelruntime.InstantSplit
-	timeEpoch = modelruntime.TimeEpoch
-	lastTime  = modelruntime.LastTime
-	lastClock = modelruntime.LastClock
+	timeSplit = runtime.InstantSplit
+	timeEpoch = runtime.TimeEpoch
+	lastTime  = runtime.LastTime
+	lastClock = runtime.LastClock
 )
 
 func timeAt(clock int64) int64 {

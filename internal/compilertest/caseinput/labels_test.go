@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 type labelInput struct {
@@ -12,16 +12,16 @@ type labelInput struct {
 	N    int
 }
 
-func namedActors(s *st.Scenario, x *labelInput) {
-	s.Go("fixed", func(a *st.Actor) {})
-	s.Go(x.Name, func(a *st.Actor) { a.Step("pause") })
-	s.Group(x.Name, x.N, func(a *st.Actor) {})
+func namedActors(s *schedtest.Scenario, x *labelInput) {
+	s.Go("fixed", func(a *schedtest.Actor) {})
+	s.Go(x.Name, func(a *schedtest.Actor) { a.Step("pause") })
+	s.Group(x.Name, x.N, func(a *schedtest.Actor) {})
 }
 
 func TestCaseLabels(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		build := func(x *labelInput) st.Compiled {
-			m, err := st.CompileCase(x, namedActors)
+	schedtest.Run(t, func(t *testing.T) {
+		build := func(x *labelInput) schedtest.Compiled {
+			m, err := schedtest.CompileCase(x, namedActors)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -31,11 +31,11 @@ func TestCaseLabels(t *testing.T) {
 		first := build(x)
 		*x = labelInput{"", 1}
 		second := build(x)
-		check := func(m st.Compiled, names ...string) {
+		check := func(m schedtest.Compiled, names ...string) {
 			if m.Actors != len(names) {
 				t.Fatal(m.Actors, names)
 			}
-			var script st.Script
+			var script schedtest.Script
 			for i, name := range names {
 				got, n := m.Offer(m.Initial, i)
 				// Managed frames start with the filename. A typed
@@ -49,7 +49,7 @@ func TestCaseLabels(t *testing.T) {
 			if got := script.Check(t, m); len(got) != len(names)+1 {
 				t.Fatal(got)
 			}
-			for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
+			for _, opts := range []schedtest.Options{{}, {Compact: true, Audit: true}, {Reduction: schedtest.ReductionDPOR, Verify: true}} {
 				if stats, err := m.Explore(opts); err != nil || !stats.Complete {
 					t.Fatal(opts, stats, err)
 				}

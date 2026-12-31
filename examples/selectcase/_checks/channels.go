@@ -5,33 +5,33 @@ import (
 
 	"maps"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 type counts struct{ states, steps, paths, all int }
 
-func checkCounts[S comparable](t *testing.T, m st.Machine[S], want counts) {
+func checkCounts[S comparable](t *testing.T, m schedtest.Machine[S], want counts) {
 	t.Helper()
-	got, err := m.Explore(st.Options{})
+	got, err := m.Explore(schedtest.Options{})
 	if err != nil || !got.Complete || got.States != want.states || got.Steps != want.steps || got.Runs != want.paths {
 		t.Fatal(got, err)
 	}
-	all, err := m.Explore(st.Options{Exhaustive: true})
+	all, err := m.Explore(schedtest.Options{Exhaustive: true})
 	if err != nil || !all.Complete || all.Runs != want.all {
 		t.Fatal(all, err)
 	}
 }
 
-func take[S comparable](t *testing.T, m st.Machine[S], s S, i, v int) S {
+func take[S comparable](t *testing.T, m schedtest.Machine[S], s S, i, v int) S {
 	t.Helper()
 	l, n := m.Offer(s, i)
 	if v >= n {
 		t.Fatal(i, v, l, n)
 	}
-	return m.Resume(s, st.Choice{Actor: i, Label: l, Variant: v})
+	return m.Resume(s, schedtest.Choice{Actor: i, Label: l, Variant: v})
 }
 
-func choices[S comparable](t *testing.T, m st.Machine[S], s S, i, want int) {
+func choices[S comparable](t *testing.T, m schedtest.Machine[S], s S, i, want int) {
 	t.Helper()
 	if label, n := m.Offer(s, i); n != want {
 		t.Fatalf("actor %d at %q offered %d choices, want %d", i, label, n, want)
@@ -87,7 +87,7 @@ func TestChannelSchedules(t *testing.T) {
 }
 
 // Count complete schedules, including distinct paths to the same state.
-func checkOutcomes[S, O comparable](t *testing.T, m st.Machine[S], project func(S) O, want map[O]int) {
+func checkOutcomes[S, O comparable](t *testing.T, m schedtest.Machine[S], project func(S) O, want map[O]int) {
 	t.Helper()
 	got := make(map[O]int)
 	var walk func(S, int)
@@ -100,7 +100,7 @@ func checkOutcomes[S, O comparable](t *testing.T, m st.Machine[S], project func(
 			label, n := m.Offer(s, i)
 			for v := range n {
 				done = false
-				next := m.Resume(s, st.Choice{Actor: i, Label: label, Variant: v})
+				next := m.Resume(s, schedtest.Choice{Actor: i, Label: label, Variant: v})
 				if err := m.Check(next); err != nil {
 					t.Fatal(err)
 				}
@@ -122,7 +122,7 @@ func checkOutcomes[S, O comparable](t *testing.T, m st.Machine[S], project func(
 	}
 }
 
-func replayOutcome[S, O comparable](t *testing.T, m st.Machine[S], project func(S) O, schedule string, want O) {
+func replayOutcome[S, O comparable](t *testing.T, m schedtest.Machine[S], project func(S) O, schedule string, want O) {
 	t.Helper()
 	last := m.Initial
 	check := m.Check
@@ -130,7 +130,7 @@ func replayOutcome[S, O comparable](t *testing.T, m st.Machine[S], project func(
 		last = s
 		return check(s)
 	}
-	if _, err := m.Explore(st.Options{Schedule: schedule}); err != nil {
+	if _, err := m.Explore(schedtest.Options{Schedule: schedule}); err != nil {
 		t.Fatal(schedule, err)
 	}
 	for i := range m.Actors {

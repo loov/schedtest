@@ -3,34 +3,34 @@ package effects
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
-func runtimeShift(s *st.Scenario) {
-	s.Go("shift", func(a *st.Actor) {
+func runtimeShift(s *schedtest.Scenario) {
+	s.Go("shift", func(a *schedtest.Actor) {
 		defer func() { recover() }()
 		n := a.Choose("n", 2) - 1
 		_ = 1 << n
 	})
 }
 
-func runtimeReslice(s *st.Scenario) {
-	s.Go("slice", func(a *st.Actor) {
+func runtimeReslice(s *schedtest.Scenario) {
+	s.Go("slice", func(a *schedtest.Actor) {
 		defer func() { recover() }()
 		q := []int{1}
 		_ = q[:a.Choose("n", 3)]
 	})
 }
 
-func runtimeMakeSlice(s *st.Scenario) {
-	s.Go("make", func(a *st.Actor) {
+func runtimeMakeSlice(s *schedtest.Scenario) {
+	s.Go("make", func(a *schedtest.Actor) {
 		defer func() { recover() }()
 		_ = make([]int, a.Choose("n", 3), 1)
 	})
 }
 
-func runtimePointer(s *st.Scenario) {
-	s.Go("nil", func(a *st.Actor) {
+func runtimePointer(s *schedtest.Scenario) {
+	s.Go("nil", func(a *schedtest.Actor) {
 		defer func() { recover() }()
 		q := []int{1}
 		p := &q[0]
@@ -41,8 +41,8 @@ func runtimePointer(s *st.Scenario) {
 	})
 }
 
-func runtimeShiftHelper(s *st.Scenario) {
-	s.Go("shift", func(a *st.Actor) {
+func runtimeShiftHelper(s *schedtest.Scenario) {
+	s.Go("shift", func(a *schedtest.Actor) {
 		n := int16(a.Choose("n", 2) - 1)
 		if caughtShift(n) != (n < 0) {
 			a.Fatal("wrong recovery result")
@@ -56,8 +56,8 @@ func caughtShift[T ~int16](n T) (caught bool) {
 	return false
 }
 
-func runtimePointerRead(s *st.Scenario) {
-	s.Go("read", func(a *st.Actor) {
+func runtimePointerRead(s *schedtest.Scenario) {
+	s.Go("read", func(a *schedtest.Actor) {
 		defer func() { recover() }()
 		q := []int{1}
 		p := &q[0]
@@ -69,8 +69,8 @@ func runtimePointerRead(s *st.Scenario) {
 	})
 }
 
-func runtimePointerEntry(s *st.Scenario) {
-	s.Go("load", func(a *st.Actor) {
+func runtimePointerEntry(s *schedtest.Scenario) {
+	s.Go("load", func(a *schedtest.Actor) {
 		defer func() { recover() }()
 		var links [2]*int
 		var cell int
@@ -81,8 +81,8 @@ func runtimePointerEntry(s *st.Scenario) {
 	})
 }
 
-func runtimeResliceThree(s *st.Scenario) {
-	s.Go("full", func(a *st.Actor) {
+func runtimeResliceThree(s *schedtest.Scenario) {
+	s.Go("full", func(a *schedtest.Actor) {
 		defer func() { recover() }()
 		q := []int{1, 2}
 		n := a.Choose("n", 4) - 1
@@ -90,8 +90,8 @@ func runtimeResliceThree(s *st.Scenario) {
 	})
 }
 
-func runtimeMakeNegative(s *st.Scenario) {
-	s.Go("negative", func(a *st.Actor) {
+func runtimeMakeNegative(s *schedtest.Scenario) {
+	s.Go("negative", func(a *schedtest.Actor) {
 		defer func() { recover() }()
 		n := a.Choose("n", 2) - 1
 		_ = make([]int, n, 3)
@@ -101,7 +101,7 @@ func runtimeMakeNegative(s *st.Scenario) {
 func TestCompiledRecoverRuntimeFaults(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		setup func(*st.Scenario)
+		setup func(*schedtest.Scenario)
 		runs  int
 	}{
 		{"shift", runtimeShift, 2},

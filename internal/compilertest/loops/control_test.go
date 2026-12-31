@@ -3,13 +3,13 @@ package loops
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 // The next iteration needs pick even though nothing uses it between
 // the pause and the back edge. Its final use precedes the last pause.
-func branch(s *st.Scenario) {
-	s.Go("branch", func(a *st.Actor) {
+func branch(s *schedtest.Scenario) {
+	s.Go("branch", func(a *schedtest.Actor) {
 		pick := a.Choose("pick", 3)
 		x, y := 1, 2
 		for i := 0; i < 3; i++ {
@@ -28,46 +28,46 @@ func branch(s *st.Scenario) {
 
 // Resuming a pause can reach the shared update through a back edge.
 // A reduction needs to see that access on both iterations.
-func updates(s *st.Scenario) {
+func updates(s *schedtest.Scenario) {
 	var n int
-	s.Group("add", 2, func(a *st.Actor) {
+	s.Group("add", 2, func(a *schedtest.Actor) {
 		for range 2 {
 			n++
 			a.Step("again")
 		}
 	})
-	s.Go("clear", func(a *st.Actor) { n = 0 })
+	s.Go("clear", func(a *schedtest.Actor) { n = 0 })
 }
 
 func TestUpdatesShared(t *testing.T) {
-	m, err := (st.ModelConfig{SharedMemory: true}).Compile(updates)
+	m, err := (schedtest.ModelConfig{SharedMemory: true}).Compile(updates)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range []st.Reduction{st.ReductionNone, st.ReductionEntry, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
-		got, err := m.Explore(st.Options{Reduction: r, Verify: r != st.ReductionNone})
+	for _, r := range []schedtest.Reduction{schedtest.ReductionNone, schedtest.ReductionEntry, schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR} {
+		got, err := m.Explore(schedtest.Options{Reduction: r, Verify: r != schedtest.ReductionNone})
 		if err != nil || !got.Complete {
 			t.Fatal(r, got, err)
 		}
 	}
 }
 
-func unlimited(s *st.Scenario) {
-	s.Go("loop", func(a *st.Actor) {
+func unlimited(s *schedtest.Scenario) {
+	s.Go("loop", func(a *schedtest.Actor) {
 		for {
 			a.Step("forever")
 		}
 	})
 }
-func descending(s *st.Scenario) {
-	s.Go("loop", func(a *st.Actor) {
+func descending(s *schedtest.Scenario) {
+	s.Go("loop", func(a *schedtest.Actor) {
 		for i := 0; i < 3; i-- {
 			a.Step("again")
 		}
 	})
 }
-func overBudget(s *st.Scenario) {
-	s.Go("loop", func(a *st.Actor) {
+func overBudget(s *schedtest.Scenario) {
+	s.Go("loop", func(a *schedtest.Actor) {
 		for range 2048 {
 			for range 2048 {
 				a.Step("again")
@@ -75,8 +75,8 @@ func overBudget(s *st.Scenario) {
 		}
 	})
 }
-func skipIncrement(s *st.Scenario) {
-	s.Go("loop", func(a *st.Actor) {
+func skipIncrement(s *schedtest.Scenario) {
+	s.Go("loop", func(a *schedtest.Actor) {
 		for i := 0; i < 2; {
 			if a.Step("again") {
 				continue
@@ -85,23 +85,23 @@ func skipIncrement(s *st.Scenario) {
 		}
 	})
 }
-func skipTest(s *st.Scenario) {
-	s.Go("loop", func(a *st.Actor) {
+func skipTest(s *schedtest.Scenario) {
+	s.Go("loop", func(a *schedtest.Actor) {
 		for i := 0; i < 2 || a.Step("again"); i++ {
 		}
 	})
 }
-func changing(s *st.Scenario) {
+func changing(s *schedtest.Scenario) {
 	data := []int{1, 2}
-	s.Go("loop", func(a *st.Actor) {
+	s.Go("loop", func(a *schedtest.Actor) {
 		for range data {
 			a.Step("again")
 		}
 	})
-	s.Go("resize", func(*st.Actor) { data = data[:1] })
+	s.Go("resize", func(*schedtest.Actor) { data = data[:1] })
 }
-func allocating(s *st.Scenario) {
-	s.Go("loop", func(a *st.Actor) {
+func allocating(s *schedtest.Scenario) {
+	s.Go("loop", func(a *schedtest.Actor) {
 		for i := 0; i < 2; i++ {
 			data := []int{i}
 			a.Step("again")
@@ -111,16 +111,16 @@ func allocating(s *st.Scenario) {
 		}
 	})
 }
-func wrapping(s *st.Scenario) {
-	s.Go("loop", func(a *st.Actor) {
+func wrapping(s *schedtest.Scenario) {
+	s.Go("loop", func(a *schedtest.Actor) {
 		for i := uint8(0); i <= 255; i++ {
 			a.Step("again")
 		}
 	})
 }
 
-func growingText(s *st.Scenario) {
-	s.Go("loop", func(a *st.Actor) {
+func growingText(s *schedtest.Scenario) {
+	s.Go("loop", func(a *schedtest.Actor) {
 		text := "a"
 		for range 50 {
 			text += text
@@ -141,9 +141,9 @@ func fold(v int8) int8  { return -v ^ int8(uint8(v)+1) }
 
 // Both specializations are reachable from the same actor. Preserve
 // the narrow intermediate as well as the result over the pause.
-func arithmetic(s *st.Scenario) {
+func arithmetic(s *schedtest.Scenario) {
 	var n uint64
-	s.Go("calculate", func(a *st.Actor) {
+	s.Go("calculate", func(a *schedtest.Actor) {
 		x, y := int8(126), uint64(1<<63)
 		for range 2 {
 			x = mix(x, int8(5))
@@ -160,23 +160,23 @@ func arithmetic(s *st.Scenario) {
 }
 
 func quotient(x, y int) int { return x / y }
-func division(s *st.Scenario) {
-	s.Go("divide", func(a *st.Actor) { _ = quotient(2, a.Choose("d", 2)) })
+func division(s *schedtest.Scenario) {
+	s.Go("divide", func(a *schedtest.Actor) { _ = quotient(2, a.Choose("d", 2)) })
 }
 func increment(p *int) int { *p++; return *p }
-func writeHelper(s *st.Scenario) {
+func writeHelper(s *schedtest.Scenario) {
 	var n int
-	s.Go("write", func(a *st.Actor) { _ = increment(&n) })
+	s.Go("write", func(a *schedtest.Actor) { _ = increment(&n) })
 }
-func capturedHelper(s *st.Scenario) {
-	s.Go("choose", func(a *st.Actor) {
+func capturedHelper(s *schedtest.Scenario) {
+	s.Go("choose", func(a *schedtest.Actor) {
 		k := a.Choose("factor", 2)
 		f := func(x int) int { return x * k }
 		_ = f(3)
 	})
 }
-func helperBudget(s *st.Scenario) {
-	s.Go("loop", func(a *st.Actor) {
+func helperBudget(s *schedtest.Scenario) {
+	s.Go("loop", func(a *schedtest.Actor) {
 		v := 1
 		for range 30000 {
 			v = next(next(next(next(next(next(next(next(v))))))))
@@ -201,9 +201,9 @@ func signedSum() int8 {
 	a, b := int8(127), int8(1)
 	return a + b
 }
-func wraps(s *st.Scenario) {
+func wraps(s *schedtest.Scenario) {
 	var ok bool
-	s.Go("wrap", func(a *st.Actor) {
+	s.Go("wrap", func(a *schedtest.Actor) {
 		n := 257
 		u := uint8(0)
 		left, right := uint8(250), uint8(10)
@@ -222,9 +222,9 @@ func wraps(s *st.Scenario) {
 
 // The Go compiler evaluates the call before reading n in the sum.
 // An explicit earlier assignment must still read the old value.
-func operandOrder(s *st.Scenario) {
+func operandOrder(s *schedtest.Scenario) {
 	n := 4
-	s.Go("sum", func(a *st.Actor) {
+	s.Go("sum", func(a *schedtest.Actor) {
 		saved := n
 		sum := n + increment(&n)
 		a.Step("check")
@@ -234,8 +234,8 @@ func operandOrder(s *st.Scenario) {
 	})
 }
 
-func capturedGroup(s *st.Scenario) {
-	s.Group("pair", 2, func(a *st.Actor) {
+func capturedGroup(s *schedtest.Scenario) {
+	s.Group("pair", 2, func(a *schedtest.Actor) {
 		n := a.Index()
 		step := func() {
 			n++

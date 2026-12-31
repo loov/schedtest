@@ -3,7 +3,7 @@ package mutex
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 // Counter holds the lock across the update step. Reset has two atomic
@@ -14,7 +14,7 @@ type referenceState struct {
 	pc      [3]int
 }
 
-func referenceMachine(reset bool) st.Machine[referenceState] {
+func referenceMachine(reset bool) schedtest.Machine[referenceState] {
 	const (
 		start = iota
 		choose
@@ -22,7 +22,7 @@ func referenceMachine(reset bool) st.Machine[referenceState] {
 		update
 		done
 	)
-	return st.Machine[referenceState]{
+	return schedtest.Machine[referenceState]{
 		Actors: 3,
 		Offer: func(s referenceState, i int) (string, int) {
 			switch s.pc[i] {
@@ -39,7 +39,7 @@ func referenceMachine(reset bool) st.Machine[referenceState] {
 			}
 			return "", 0
 		},
-		Resume: func(s referenceState, c st.Choice) referenceState {
+		Resume: func(s referenceState, c schedtest.Choice) referenceState {
 			i := c.Actor
 			switch s.pc[i] {
 			case start:
@@ -74,14 +74,14 @@ func referenceMachine(reset bool) st.Machine[referenceState] {
 		},
 		Check: func(s referenceState) error {
 			if s.n > 3 {
-				return st.Violation("count exceeded three")
+				return schedtest.Violation("count exceeded three")
 			}
 			return nil
 		},
 		Terminal: func(s referenceState) error {
 			for i, pc := range s.pc {
 				if pc != done {
-					return st.Deadlock(i)
+					return schedtest.Deadlock(i)
 				}
 			}
 			return nil
@@ -114,11 +114,11 @@ func TestCounterPlan(t *testing.T) {
 	})
 }
 
-func checkPlan[S comparable](t *testing.T, f st.Machine[S], want counterPlan, fields func(S) (bool, int)) {
+func checkPlan[S comparable](t *testing.T, f schedtest.Machine[S], want counterPlan, fields func(S) (bool, int)) {
 	t.Helper()
 	p := referenceMachine(want.reset)
-	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}} {
-		a, err := p.Explore(st.Options{Symmetry: opts.Symmetry})
+	for _, opts := range []schedtest.Options{{}, {Compact: true, Audit: true}} {
+		a, err := p.Explore(schedtest.Options{Symmetry: opts.Symmetry})
 		if err != nil || !a.Complete {
 			t.Fatal(opts, a, err)
 		}
@@ -152,8 +152,8 @@ func checkPlan[S comparable](t *testing.T, f st.Machine[S], want counterPlan, fi
 			}
 			for v := range n {
 				steps++
-				x := p.Resume(a, st.Choice{Actor: id, Label: l, Variant: v})
-				y := f.Resume(b, st.Choice{Actor: id, Label: label, Variant: v})
+				x := p.Resume(a, schedtest.Choice{Actor: id, Label: l, Variant: v})
+				y := f.Resume(b, schedtest.Choice{Actor: id, Label: label, Variant: v})
 				if old, ok := fixed[x]; ok {
 					if old != y {
 						t.Fatal("lost merge", x, old, y)

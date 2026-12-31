@@ -4,29 +4,29 @@ import (
 	"errors"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/fixturetest"
 )
 
-func indexOutcomes[S comparable](t *testing.T, m st.Machine[S]) error {
+func indexOutcomes[S comparable](t *testing.T, m schedtest.Machine[S]) error {
 	t.Helper()
-	_, err := m.Explore(st.Options{Schedule: "0,0,0"})
+	_, err := m.Explore(schedtest.Options{Schedule: "0,0,0"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = m.Explore(st.Options{Schedule: "0,0.1,0"})
-	p, ok := errors.AsType[st.ModelPanic](err)
+	_, err = m.Explore(schedtest.Options{Schedule: "0,0.1,0"})
+	p, ok := errors.AsType[schedtest.ModelPanic](err)
 	if !ok {
 		t.Fatal(err)
 	}
 	return p
 }
 
-func checkIndexFault[S comparable](t *testing.T, setup fixturetest.Setup, m st.Machine[S]) {
+func checkIndexFault[S comparable](t *testing.T, setup fixturetest.Setup, m schedtest.Machine[S]) {
 	t.Helper()
 	want := indexOutcomes(t, m)
-	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelReference}} {
-		m, err := st.ManagedFixture(cfg, setup)
+	for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelReference}} {
+		m, err := schedtest.ManagedFixture(cfg, setup)
 		if err != nil {
 			t.Fatal(err)
 		}

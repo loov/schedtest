@@ -5,7 +5,7 @@ import (
 	_ "embed"
 	"fmt"
 	"go/ast"
-	gobuild "go/build"
+	"go/build"
 	"go/parser"
 	"go/token"
 	"os/exec"
@@ -223,14 +223,14 @@ func (d *fixtureDriver) build(t *testing.T, dir, pkg string, files map[string]st
 	driver := fmt.Sprintf(`package %s
 
 import (
- testingSSA "testing"
- fixturetestSSA "github.com/loov/schedtest/internal/fixturetest"
+ "testing"
+ "github.com/loov/schedtest/internal/fixturetest"
  %s
 )
 
-func TestSchedtestFixture(t *testingSSA.T) {
+func TestSchedtestFixture(t *testing.T) {
  %s
- fixturetestSSA.Run(t,map[string]func(*testingSSA.T){%s})
+ fixturetest.Run(t,map[string]func(*testing.T){%s})
 }
 `, pkg, imports, strings.Join(d.machines, "\n"), strings.Join(d.entries, "\n"))
 	return buildMachineTest(t, dir, []byte(driver), files)
@@ -269,11 +269,11 @@ func TestFixtureDispatch(t *testing.T) {
 	setTestOverlay(t, base)
 
 	d := fixtureDriver{}
-	d.add("inline.1", `func(t *testingSSA.T){_ = fromCaller}`)
-	d.add("removed", `func(t *testingSSA.T){t.Run("compiled",func(t *testingSSA.T){})}`)
-	d.add("inlineX1", `func(t *testingSSA.T){t.Fatal("wrong sibling")}`)
-	d.add("frame", `func(t *testingSSA.T){t.Skip("probe")}`)
-	d.add("partial", `func(t *testingSSA.T){t.Run("child",func(t *testingSSA.T){t.Skip("probe")})}`)
+	d.add("inline.1", `func(t *testing.T){_ = fromCaller}`)
+	d.add("removed", `func(t *testing.T){t.Run("compiled",func(t *testing.T){})}`)
+	d.add("inlineX1", `func(t *testing.T){t.Fatal("wrong sibling")}`)
+	d.add("frame", `func(t *testing.T){t.Skip("probe")}`)
+	d.add("partial", `func(t *testing.T){t.Run("child",func(t *testing.T){t.Skip("probe")})}`)
 	bin := d.build(t, dir, "dispatch", map[string]string{})
 	info, err := buildinfo.ReadFile(bin)
 	if err != nil {
@@ -331,7 +331,7 @@ func (d *fixtureDriver) bind(prefix string, fn *ssa.Function, checks machineChec
 	var setup compiler.Source
 	compare := false
 	if checks.needsFactory(fn) {
-		setup.Line("@m := fixturetestSSA.Machine[@worldSSA]{Snapshot:@machineSSA, Managed:@modelSSA}")
+		setup.Line("@m := fixturetest.Machine[@worldSSA]{Snapshot:@machineSSA, Managed:@modelSSA}")
 	}
 	if p := checks.probe; p != nil {
 		setup.Line("@probe := %s", p.call(fn))
@@ -394,7 +394,7 @@ func runMachineChecks(t *testing.T, dir string, fn *ssa.Function, code []byte, c
 // A missing embed fails at build time. Check the reverse direction too
 // so a new embedded probe cannot be left out of the test binary.
 func TestEmbeddedProbes(t *testing.T) {
-	pkg, err := gobuild.ImportDir(".", 0)
+	pkg, err := build.ImportDir(".", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,16 +5,16 @@ import (
 	"slices"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestScript(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		m, err := st.Compile(Publish)
+	schedtest.Run(t, func(t *testing.T) {
+		m, err := schedtest.Compile(Publish)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var script st.Script
+		var script schedtest.Script
 		script.Expect("initial")
 		if path := script.Check(t, m); len(path) != 0 {
 			t.Fatal(path)
@@ -23,53 +23,53 @@ func TestScript(t *testing.T) {
 		script.Expect("published")
 		script.Run("writer")
 		script.Expect("finished")
-		if path := script.Check(t, m); st.Schedule(path) != "0,0" {
+		if path := script.Check(t, m); schedtest.Schedule(path) != "0,0" {
 			t.Fatal(path)
 		}
 		script.Expect("initial")
-		if path, err := script.Resolve(m); len(path) != 2 || !errors.As(err, new(*st.Failure)) {
+		if path, err := script.Resolve(m); len(path) != 2 || !errors.As(err, new(*schedtest.Failure)) {
 			t.Fatal(path, err)
 		}
-		var through st.Script
+		var through schedtest.Script
 		through.Through("writer", "writer")
 		if path, err := through.Resolve(m); err != nil || len(path) != 2 {
 			t.Fatal(path, err)
 		}
 		checkWitnesses(t, m, true)
-		m.Terminal = func(st.ModelState) error { return nil }
+		m.Terminal = func(schedtest.ModelState) error { return nil }
 		checkWitnesses(t, m, true)
 	})
 }
 
 func TestModelWitnesses(t *testing.T) {
-	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelReference}, {Mode: st.ModelCompare}, {SharedMemory: true}} {
+	for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelReference}, {Mode: schedtest.ModelCompare}, {SharedMemory: true}} {
 		m, err := cfg.Compile(Publish)
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkWitnesses(t, m, cfg.Mode == st.ModelOptimized)
+		checkWitnesses(t, m, cfg.Mode == schedtest.ModelOptimized)
 	}
 }
 
-func checkWitnesses(t *testing.T, m st.Compiled, merged bool) {
+func checkWitnesses(t *testing.T, m schedtest.Compiled, merged bool) {
 	t.Helper()
-	options := []st.Options{{}, {Auto: true}}
+	options := []schedtest.Options{{}, {Auto: true}}
 	// Reference and comparison searches keep every prefix. Reductions
 	// and Verify require a machine that merges states.
 	if merged {
-		for _, r := range []st.Reduction{st.ReductionEntry, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
-			options = append(options, st.Options{Reduction: r, Verify: true})
+		for _, r := range []schedtest.Reduction{schedtest.ReductionEntry, schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR} {
+			options = append(options, schedtest.Options{Reduction: r, Verify: true})
 		}
 	}
 	for _, opts := range options {
-		var hits []st.Witness
-		opts.OnCover = func(w st.Witness) { hits = append(hits, w) }
+		var hits []schedtest.Witness
+		opts.OnCover = func(w schedtest.Witness) { hits = append(hits, w) }
 		if _, err := m.Explore(opts); err != nil || len(hits) != 2 || hits[0].Name != "initial" || len(hits[0].Path) != 0 || hits[1].Name != "finished" || len(hits[1].Reduced) < 2 {
 			t.Fatal(opts, hits, err)
 		}
 		for _, w := range hits {
 			reached := false
-			_, err := m.Explore(st.Options{Schedule: st.Schedule(w.Reduced), OnCover: func(v st.Witness) { reached = reached || v.Name == w.Name }})
+			_, err := m.Explore(schedtest.Options{Schedule: schedtest.Schedule(w.Reduced), OnCover: func(v schedtest.Witness) { reached = reached || v.Name == w.Name }})
 			if err != nil || !reached {
 				t.Fatal(w, err)
 			}
@@ -78,9 +78,9 @@ func checkWitnesses(t *testing.T, m st.Compiled, merged bool) {
 }
 
 func TestLabels(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		for n := 1; n <= 2; n++ {
-			m, err := st.CompileCase(n, Workers)
+			m, err := schedtest.CompileCase(n, Workers)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -93,7 +93,7 @@ func TestLabels(t *testing.T) {
 			if _, err := m.ActorID("dup"); err == nil {
 				t.Fatal("ambiguous actor")
 			}
-			var pick st.Script
+			var pick schedtest.Script
 			pick.Choose("worker[0]", "pick", "missing")
 			if path, err := pick.Resolve(m); err == nil || len(path) != 1 {
 				t.Fatal(path, err)
@@ -107,29 +107,29 @@ func TestLabels(t *testing.T) {
 }
 
 func TestChanges(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		m, err := st.Compile(Details)
+	schedtest.Run(t, func(t *testing.T) {
+		m, err := schedtest.Compile(Details)
 		if err != nil {
 			t.Fatal(err)
 		}
-		s := m.Resume(m.Initial, st.Choice{})
+		s := m.Resume(m.Initial, schedtest.Choice{})
 		if m.Changes == nil {
 			t.Fatal("missing source changes")
 		}
 		changes := m.Changes(m.Initial, s)
-		if !slices.Equal(changes, []st.Change{{Field: "words[1]", Before: `""`, After: `"ok\n"`}, {Field: "ready", Before: "false", After: "true"}, {Field: "count", Before: "0", After: "9223372036854775808"}}) {
+		if !slices.Equal(changes, []schedtest.Change{{Field: "words[1]", Before: `""`, After: `"ok\n"`}, {Field: "ready", Before: "false", After: "true"}, {Field: "count", Before: "0", After: "9223372036854775808"}}) {
 			t.Fatal(changes)
 		}
-		if diff := m.Changes(s, m.Resume(s, st.Choice{})); len(diff) != 0 {
+		if diff := m.Changes(s, m.Resume(s, schedtest.Choice{})); len(diff) != 0 {
 			t.Fatal(diff)
 		}
 	})
 }
 
 func TestRecordChanges(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		for _, shared := range []bool{false, true} {
-			cfg := st.ModelConfig{SharedMemory: shared}
+			cfg := schedtest.ModelConfig{SharedMemory: shared}
 			m, err := cfg.Compile(recordChanges)
 			if err != nil {
 				t.Fatal(err)
@@ -138,22 +138,22 @@ func TestRecordChanges(t *testing.T) {
 				t.Fatalf("shared %t: missing source changes", shared)
 			}
 			s := m.Initial
-			var got []st.Change
+			var got []schedtest.Change
 			for steps := 0; steps < 20; steps++ {
 				if _, n := m.Offer(s, 0); n == 0 {
 					break
 				}
-				next := m.Resume(s, st.Choice{})
+				next := m.Resume(s, schedtest.Choice{})
 				got = append(got, m.Changes(s, next)...)
 				s = next
 			}
-			var values []st.Change
+			var values []schedtest.Change
 			for _, c := range got {
 				if c.Field != "box.mu" {
 					values = append(values, c)
 				}
 			}
-			want := []st.Change{
+			want := []schedtest.Change{
 				{Field: "box.rows[1].words[1]", Before: `""`, After: `"ok\n"`},
 				{Field: "box.rows[1].count", Before: "0", After: "2"},
 				{Field: "done", Before: "false", After: "true"},
@@ -168,9 +168,9 @@ func TestRecordChanges(t *testing.T) {
 type changeInput = struct{ Rows [2]changeRow }
 
 func TestRecordInputChanges(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		m, err := st.CompileCase(&changeInput{}, func(s *st.Scenario, input *changeInput) {
-			s.Go("writer", func(*st.Actor) {
+	schedtest.Run(t, func(t *testing.T) {
+		m, err := schedtest.CompileCase(&changeInput{}, func(s *schedtest.Scenario, input *changeInput) {
+			s.Go("writer", func(*schedtest.Actor) {
 				input.Rows[0].count++
 			})
 		})
@@ -180,8 +180,8 @@ func TestRecordInputChanges(t *testing.T) {
 		if m.Changes == nil {
 			t.Fatal("missing source changes")
 		}
-		s := m.Resume(m.Initial, st.Choice{})
-		want := []st.Change{{Field: "input.Rows[0].count", Before: "0", After: "1"}}
+		s := m.Resume(m.Initial, schedtest.Choice{})
+		want := []schedtest.Change{{Field: "input.Rows[0].count", Before: "0", After: "1"}}
 		if got := m.Changes(m.Initial, s); !slices.Equal(got, want) {
 			t.Fatalf("got %+v, want %+v", got, want)
 		}

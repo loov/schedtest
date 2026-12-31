@@ -4,13 +4,13 @@ import (
 	"errors"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestShared(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
-		setup    func(*st.Scenario)
+		setup    func(*schedtest.Scenario)
 		deadlock bool
 	}{
 		{"Setup", Setup, false},
@@ -20,15 +20,15 @@ func TestShared(t *testing.T) {
 		{"Recursive", Recursive, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, err := (st.ModelConfig{SharedMemory: true}).Compile(tc.setup)
+			m, err := (schedtest.ModelConfig{SharedMemory: true}).Compile(tc.setup)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, r := range []st.Reduction{st.ReductionNone, st.ReductionEntry, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
-				got, err := m.Explore(st.Options{Reduction: r, Verify: r != st.ReductionNone})
+			for _, r := range []schedtest.Reduction{schedtest.ReductionNone, schedtest.ReductionEntry, schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR} {
+				got, err := m.Explore(schedtest.Options{Reduction: r, Verify: r != schedtest.ReductionNone})
 				if tc.deadlock {
-					f, ok := errors.AsType[*st.Failure](err)
-					if !ok || f.Cause != st.Deadlock(0) {
+					f, ok := errors.AsType[*schedtest.Failure](err)
+					if !ok || f.Cause != schedtest.Deadlock(0) {
 						t.Fatal(r, err)
 					}
 				} else if err != nil || !got.Complete {

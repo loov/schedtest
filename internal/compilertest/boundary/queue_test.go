@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 type message struct {
@@ -13,13 +13,13 @@ type message struct {
 	read    func() int
 }
 
-func second[T any](a *st.Actor, xs []T) *T {
+func second[T any](a *schedtest.Actor, xs []T) *T {
 	p := &xs[1]
 	a.Step("pointer")
 	return p
 }
 
-func enqueue(a *st.Actor, ch chan<- message) {
+func enqueue(a *schedtest.Actor, ch chan<- message) {
 	ch <- message{current: []int{0, 0}}
 	xs := []int{1, 7}
 	view := xs[1:]
@@ -27,9 +27,9 @@ func enqueue(a *st.Actor, ch chan<- message) {
 	ch <- message{xs, p, func() int { return view[0] }}
 }
 
-func queuedPointer(s *st.Scenario) {
+func queuedPointer(s *schedtest.Scenario) {
 	ch := make(chan message, 2)
-	s.Go("queue", func(a *st.Actor) {
+	s.Go("queue", func(a *schedtest.Actor) {
 		enqueue(a, ch)
 		// Drop the first array. Only the second queued message now
 		// roots the live array, its interior pointer and the closure.
@@ -52,17 +52,17 @@ func queuedPointer(s *st.Scenario) {
 }
 
 // Replay the two suffixes in both orders from the same immutable queue.
-func queuePaths(t *testing.T, cfg st.ModelConfig) [][]st.Choice {
+func queuePaths(t *testing.T, cfg schedtest.ModelConfig) [][]schedtest.Choice {
 	t.Helper()
 	m, err := cfg.Compile(queuedPointer)
 	if err != nil {
 		t.Fatal(err)
 	}
 	state := m.Initial
-	var path []st.Choice
+	var path []schedtest.Choice
 	step := func(label string, variant int) {
 		t.Helper()
-		c := st.Choice{Label: label, Variant: variant}
+		c := schedtest.Choice{Label: label, Variant: variant}
 		path = append(path, c)
 		state = m.Resume(state, c)
 		if err := m.Check(state); err != nil {
@@ -84,7 +84,7 @@ func queuePaths(t *testing.T, cfg st.ModelConfig) [][]st.Choice {
 	}
 	advance(2)
 	saved, prefix := state, len(path)
-	paths := make([][]st.Choice, 2)
+	paths := make([][]schedtest.Choice, 2)
 	for _, grow := range []int{0, 1, 1, 0} {
 		state, path = saved, path[:prefix]
 		label, n := m.Offer(state, 0)

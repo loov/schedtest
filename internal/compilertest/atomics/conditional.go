@@ -3,7 +3,7 @@ package atomics
 import (
 	"sync/atomic"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 type flag = atomic.Int32
@@ -11,9 +11,9 @@ type flag = atomic.Int32
 // The first two arms share an earlier store and differ in both
 // arguments and stack depth. The last two reach the same pause with
 // exactly the same pending calls and can still merge.
-func ConditionalStores(s *st.Scenario) {
+func ConditionalStores(s *schedtest.Scenario) {
 	var n flag
-	s.Go("write", func(a *st.Actor) {
+	s.Go("write", func(a *schedtest.Actor) {
 		defer n.Store(9)
 		switch i := a.Choose("pick", 4); i {
 		case 0:
@@ -27,7 +27,7 @@ func ConditionalStores(s *st.Scenario) {
 		a.Step("wait")
 		a.Step("again")
 	})
-	s.Go("read", func(a *st.Actor) {
+	s.Go("read", func(a *schedtest.Actor) {
 		switch n.Load() {
 		case 0:
 			a.Step("initial")
@@ -47,9 +47,9 @@ func ConditionalStores(s *st.Scenario) {
 
 // A value arriving from different arms needs a phi. Copying its
 // incoming edges with the tail would read an uninitialized operand.
-func ConditionalPhi(s *st.Scenario) {
+func ConditionalPhi(s *schedtest.Scenario) {
 	var n atomic.Int32
-	s.Go("write", func(a *st.Actor) {
+	s.Go("write", func(a *schedtest.Actor) {
 		v := int32(0)
 		if a.Choose("pick", 2) != 0 {
 			defer n.Store(1)

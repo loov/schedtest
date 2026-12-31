@@ -3,7 +3,7 @@ package structcase
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestStackRootsLayout(t *testing.T) {
@@ -15,7 +15,7 @@ func TestStackSwapRootsLayout(t *testing.T) {
 
 // Each active writer owns its array until it returns. Only the last
 // published result survives. Check both ownership and replay at every step.
-func checkRootStack[S comparable](t *testing.T, m st.Machine[S], values [3][2]int, local func(S, int) [2]int, result func(S) [2]int) {
+func checkRootStack[S comparable](t *testing.T, m schedtest.Machine[S], values [3][2]int, local func(S, int) [2]int, result func(S) [2]int) {
 	paths := 0
 	var walk func(S, [2]int, int)
 	walk = func(s S, steps [2]int, published int) {
@@ -52,7 +52,7 @@ func checkRootStack[S comparable](t *testing.T, m st.Machine[S], values [3][2]in
 			if n != 1 {
 				t.Fatal("missing step", id, steps, s)
 			}
-			c := st.Choice{Actor: id, Label: label}
+			c := schedtest.Choice{Actor: id, Label: label}
 			next := m.Resume(s, c)
 			after, owner := steps, published
 			after[id]++

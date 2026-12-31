@@ -9,7 +9,7 @@ import (
 	"go/token"
 	"path/filepath"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
@@ -24,7 +24,7 @@ func Main(opts ...Option) {
 		opt(h)
 	}
 	compiler.TestHost = h
-	st.CompiledTestMain(nil)
+	schedtest.CompiledTestMain(nil)
 }
 
 // RequireAllSnapshots fails the package build if any default setup lacks a
@@ -37,13 +37,13 @@ func WithLanes() Option { return func(h *host) { h.lanes = true } }
 
 // CompileCaseProbe compiles a setup for inspecting initial offers. Under
 // crosscheck each search probes one path through the group.
-func CompileCaseProbe[C any](input C, setup func(*st.Scenario, C)) (st.Compiled, error) {
-	return st.CompileCase(input, setup)
+func CompileCaseProbe[C any](input C, setup func(*schedtest.Scenario, C)) (schedtest.Compiled, error) {
+	return schedtest.CompileCase(input, setup)
 }
 
 // CompileSwap uses the normal factory for a declared invalid worker swap.
-func CompileSwap(setup Setup, left int) (st.Compiled, error) {
-	return st.Compile(setup)
+func CompileSwap(setup Setup, left int) (schedtest.Compiled, error) {
+	return schedtest.Compile(setup)
 }
 
 type host struct {

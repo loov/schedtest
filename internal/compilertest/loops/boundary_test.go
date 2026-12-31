@@ -5,13 +5,13 @@ import (
 	"reflect"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func chain(v int) int { return v*7 + 5 }
 
-func boundary(s *st.Scenario) {
-	s.Go("helper", func(a *st.Actor) {
+func boundary(s *schedtest.Scenario) {
+	s.Go("helper", func(a *schedtest.Actor) {
 		expected := false
 		defer func() {
 			if recover() == nil || !expected {
@@ -38,34 +38,34 @@ func boundary(s *st.Scenario) {
 
 func TestCompiledBoundary(t *testing.T) {
 	type outcome struct {
-		stats st.Stats
+		stats schedtest.Stats
 		setup bool
 		cause reflect.Type
 	}
-	run := func(cfg st.ModelConfig) outcome {
+	run := func(cfg schedtest.ModelConfig) outcome {
 		m, err := cfg.Compile(boundary)
 		if err != nil {
 			return outcome{setup: true, cause: reflect.TypeOf(err)}
 		}
-		stats, err := m.Explore(st.Options{})
-		var failure *st.Failure
+		stats, err := m.Explore(schedtest.Options{})
+		var failure *schedtest.Failure
 		if errors.As(err, &failure) {
 			err = failure.Cause
 		}
 		return outcome{stats: stats, cause: reflect.TypeOf(err)}
 	}
-	m, err := st.Compile(boundary)
+	m, err := schedtest.Compile(boundary)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stats, err := m.Explore(st.Options{}); err != nil || !stats.Complete {
+	if stats, err := m.Explore(schedtest.Options{}); err != nil || !stats.Complete {
 		t.Fatal(stats, err)
 	}
 	for _, depth := range []int{1, 2, 3} {
 		for n := 1; n <= 95; n++ {
-			cfg := st.ModelConfig{MaxInstructions: n, MaxCallDepth: depth}
+			cfg := schedtest.ModelConfig{MaxInstructions: n, MaxCallDepth: depth}
 			got := run(cfg)
-			cfg.Mode = st.ModelReference
+			cfg.Mode = schedtest.ModelReference
 			if want := run(cfg); got != want {
 				t.Fatalf("depth %d limit %d: compiled %+v reference %+v", depth, n, got, want)
 			}

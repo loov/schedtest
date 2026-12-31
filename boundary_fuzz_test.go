@@ -11,8 +11,8 @@ import (
 const packageHost = `//go:build !schedtest_ssa
 
 package example
-import ("testing"; st "github.com/loov/schedtest")
-func TestMain(*testing.M){ st.CompiledTestMain(nil) }
+import ("testing"; "github.com/loov/schedtest")
+func TestMain(*testing.M){ schedtest.CompiledTestMain(nil) }
 `
 
 func TestChildFuzzCoverage(t *testing.T) {

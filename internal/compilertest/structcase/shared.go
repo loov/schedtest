@@ -1,12 +1,12 @@
 package structcase
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
 // Both invocations can suspend with the same argument. The first
 // return writes x. The second needs the first result and writes y.
-func SharedReturns(s *st.Scenario) {
+func SharedReturns(s *schedtest.Scenario) {
 	var x, y int
-	s.Go("caller", func(a *st.Actor) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		n := a.Choose("input", 2)
 		first := pick(a, n)
 		x = first
@@ -21,7 +21,7 @@ func SharedReturns(s *st.Scenario) {
 
 // A recursive edge assigns the next parameter registers in parallel.
 // Returning reads each frame's own first argument.
-func swapDepth(a *st.Actor, depth, x, y int) int {
+func swapDepth(a *schedtest.Actor, depth, x, y int) int {
 	if depth == 0 {
 		a.Step("leaf")
 		return x
@@ -31,8 +31,8 @@ func swapDepth(a *st.Actor, depth, x, y int) int {
 	return 10*n + x
 }
 
-func SwapDepths(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func SwapDepths(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		if swapDepth(a, 3, 1, 2) != 2121 {
 			panic("wrong arguments")
 		}
@@ -41,7 +41,7 @@ func SwapDepths(s *st.Scenario) {
 
 // The final expansion moves the prefix before its depth guard into
 // the parent block. Sharing that block would execute this step twice.
-func beforeGuard(a *st.Actor, n int) int {
+func beforeGuard(a *schedtest.Actor, n int) int {
 	a.Step("before")
 	if n == 0 {
 		return 1
@@ -49,15 +49,15 @@ func beforeGuard(a *st.Actor, n int) int {
 	return 1 + beforeGuard(a, n-1)
 }
 
-func GuardPrefix(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func GuardPrefix(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		if beforeGuard(a, 1) != 2 {
 			panic("wrong count")
 		}
 	})
 }
 
-func sumDepth(a *st.Actor, n int) int {
+func sumDepth(a *schedtest.Actor, n int) int {
 	if n == 0 {
 		a.Step("leaf")
 		return 0
@@ -67,8 +67,8 @@ func sumDepth(a *st.Actor, n int) int {
 	return sum + n
 }
 
-func DeepSum(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func DeepSum(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		if sumDepth(a, 16) != 136 {
 			panic("lost a frame")
 		}
@@ -77,9 +77,9 @@ func DeepSum(s *st.Scenario) {
 
 // The last add returns directly into a shared store. Its PC is the
 // same as the earlier add, which only modifies private registers.
-func StackWrite(s *st.Scenario) {
+func StackWrite(s *schedtest.Scenario) {
 	var x int
-	s.Go("caller", func(a *st.Actor) { x = sumDepth(a, 2) })
-	s.Go("writer", func(*st.Actor) { x = -1 })
+	s.Go("caller", func(a *schedtest.Actor) { x = sumDepth(a, 2) })
+	s.Go("writer", func(*schedtest.Actor) { x = -1 })
 	s.Invariant(func() bool { return x == 0 || x == -1 || x == 3 })
 }

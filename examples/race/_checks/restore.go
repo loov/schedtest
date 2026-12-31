@@ -5,15 +5,15 @@ import (
 	"strings"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/native"
 )
 
 func checkCompiled(t *testing.T) {
 	m := machineSSA()
-	_, nativeErr := native.Explore(t, Restore, st.Options{Exhaustive: true})
-	var original *st.Failure
-	if !errors.As(nativeErr, &original) || st.Schedule(original.Path) != "1,0" {
+	_, nativeErr := native.Explore(t, Restore, schedtest.Options{Exhaustive: true})
+	var original *schedtest.Failure
+	if !errors.As(nativeErr, &original) || schedtest.Schedule(original.Path) != "1,0" {
 		t.Fatal(nativeErr)
 	}
 	for i, want := range []string{"restore", "handler"} {
@@ -25,18 +25,18 @@ func checkCompiled(t *testing.T) {
 			t.Fatal(i, a)
 		}
 	}
-	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
+	for _, opts := range []schedtest.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: schedtest.ReductionPartialOrder, Verify: true}, {Reduction: schedtest.ReductionDynamicOrder, Verify: true}, {Reduction: schedtest.ReductionDPOR, Verify: true}} {
 		_, err := m.Explore(opts)
-		var failure *st.Failure
-		if !errors.As(err, &failure) || st.Schedule(failure.Path) != "1,0" {
+		var failure *schedtest.Failure
+		if !errors.As(err, &failure) || schedtest.Schedule(failure.Path) != "1,0" {
 			t.Fatal(opts, err)
 		}
-		_, err = m.Explore(st.Options{Schedule: st.Schedule(failure.Reproducer())})
-		if !errors.As(err, &failure) || st.Schedule(failure.Path) != "1,0" {
+		_, err = m.Explore(schedtest.Options{Schedule: schedtest.Schedule(failure.Reproducer())})
+		if !errors.As(err, &failure) || schedtest.Schedule(failure.Path) != "1,0" {
 			t.Fatal(err)
 		}
 	}
-	if _, err := m.Explore(st.Options{Schedule: "0,1"}); err != nil {
+	if _, err := m.Explore(schedtest.Options{Schedule: "0,1"}); err != nil {
 		t.Fatal(err)
 	}
 }

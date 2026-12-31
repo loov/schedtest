@@ -36,12 +36,12 @@ func TestScenarioOffsets(t *testing.T) {
 	first := filepath.Join(meta.Dir, "a.go")
 	second := filepath.Join(meta.Dir, "b.go")
 	const source = `package modeltest
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 //line generated.go:100
-func setupA(*st.Scenario) {}
+func setupA(*schedtest.Scenario) {}
 type receiverA struct{}
 func (receiverA) run() {
-	_, _ = func(*st.Scenario) {}, func(*st.Scenario, *int) {}
+	_, _ = func(*schedtest.Scenario) {}, func(*schedtest.Scenario, *int) {}
 }
 `
 	load := func(prefix string) *ssa.Package {

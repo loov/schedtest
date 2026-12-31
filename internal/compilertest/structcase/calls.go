@@ -3,16 +3,16 @@ package structcase
 import (
 	"sync"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
-func split[T ~int](a *st.Actor, n T) (T, bool) {
+func split[T ~int](a *schedtest.Actor, n T) (T, bool) {
 	first := a.Choose("first", 2)
 	a.Step("between")
 	return n + T(first), first != 0
 }
 
-func double(a *st.Actor, n int) (bool, int) {
+func double(a *schedtest.Actor, n int) (bool, int) {
 	v, ok := split(a, n)
 	a.Step("save")
 	return ok, v * 2
@@ -20,8 +20,8 @@ func double(a *st.Actor, n int) (bool, int) {
 
 // Two copies of the same call site must have distinct result registers.
 // Keep both results from the first alive through the second call.
-func Multi(s *st.Scenario) {
-	s.Go("pair", func(a *st.Actor) {
+func Multi(s *schedtest.Scenario) {
+	s.Go("pair", func(a *schedtest.Actor) {
 		ok, x := double(a, 1)
 		other, y := double(a, 3)
 		a.Step("check")
@@ -31,8 +31,8 @@ func Multi(s *st.Scenario) {
 	})
 }
 
-func Ignored(s *st.Scenario) {
-	s.Go("pair", func(a *st.Actor) {
+func Ignored(s *schedtest.Scenario) {
+	s.Go("pair", func(a *schedtest.Actor) {
 		total := 0
 		for i := range 2 {
 			v, _ := split(a, i)
@@ -45,14 +45,14 @@ func Ignored(s *st.Scenario) {
 	})
 }
 
-func addressPair(a *st.Actor, n *int) (int, *int) {
+func addressPair(a *schedtest.Actor, n *int) (int, *int) {
 	a.Step("pointer")
 	return *n, n
 }
 
-func PointerResult(s *st.Scenario) {
+func PointerResult(s *schedtest.Scenario) {
 	var n int
-	s.Go("pointer", func(a *st.Actor) {
+	s.Go("pointer", func(a *schedtest.Actor) {
 		before, p := addressPair(a, &n)
 		a.Step("returned")
 		*p = before + 2
@@ -61,7 +61,7 @@ func PointerResult(s *st.Scenario) {
 			panic("lost shared cell")
 		}
 	})
-	s.Go("writer", func(*st.Actor) { n = 1 })
+	s.Go("writer", func(*schedtest.Actor) { n = 1 })
 }
 
 type branchBox struct {
@@ -69,7 +69,7 @@ type branchBox struct {
 	value int
 }
 
-func (b *branchBox) change(a *st.Actor, n int) (int, bool) {
+func (b *branchBox) change(a *schedtest.Actor, n int) (int, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	old := b.value
@@ -83,9 +83,9 @@ func (b *branchBox) change(a *st.Actor, n int) (int, bool) {
 	return old, false
 }
 
-func BranchCalls(s *st.Scenario) {
+func BranchCalls(s *schedtest.Scenario) {
 	var b branchBox
-	s.Group("work", 2, func(a *st.Actor) {
+	s.Group("work", 2, func(a *schedtest.Actor) {
 		n := a.Index() + 1
 		old, add := b.change(a, n)
 		a.Step("after")
@@ -96,7 +96,7 @@ func BranchCalls(s *st.Scenario) {
 	s.Invariant(func() bool { return b.value >= -3 && b.value <= 3 })
 }
 
-func pick(a *st.Actor, base int) int {
+func pick(a *schedtest.Actor, base int) int {
 	n := base
 	if a.Choose("left", 2) != 0 {
 		n += 2
@@ -105,8 +105,8 @@ func pick(a *st.Actor, base int) int {
 	return n
 }
 
-func BranchLoop(s *st.Scenario) {
-	s.Go("sum", func(a *st.Actor) {
+func BranchLoop(s *schedtest.Scenario) {
+	s.Go("sum", func(a *schedtest.Actor) {
 		sum := 0
 		for i := range 2 {
 			sum += pick(a, i)
@@ -117,7 +117,7 @@ func BranchLoop(s *st.Scenario) {
 	})
 }
 
-func repeat(a *st.Actor, n int) int {
+func repeat(a *schedtest.Actor, n int) int {
 	for range 2 {
 		n = pick(a, n)
 	}
@@ -126,8 +126,8 @@ func repeat(a *st.Actor, n int) int {
 
 // A back edge inside a helper returns to the same invocation. The
 // next call starts with new locals and can take different branches.
-func NestedBranches(s *st.Scenario) {
-	s.Go("nested", func(a *st.Actor) {
+func NestedBranches(s *schedtest.Scenario) {
+	s.Go("nested", func(a *schedtest.Actor) {
 		left := repeat(a, 1)
 		right := repeat(a, 10)
 		if left > 5 || left < 1 || right < 10 || right > 14 {
@@ -139,26 +139,26 @@ func NestedBranches(s *st.Scenario) {
 	})
 }
 
-func unbounded(a *st.Actor, n int) int {
+func unbounded(a *schedtest.Actor, n int) int {
 	for n > 0 {
 		n += a.Choose("delta", 2)
 	}
 	return n
 }
 
-func UnboundedCall(s *st.Scenario) {
-	s.Go("spin", func(a *st.Actor) { unbounded(a, 1) })
+func UnboundedCall(s *schedtest.Scenario) {
+	s.Go("spin", func(a *schedtest.Actor) { unbounded(a, 1) })
 }
 
-func LargeCall(s *st.Scenario) {
-	s.Go("budget", func(a *st.Actor) {
+func LargeCall(s *schedtest.Scenario) {
+	s.Go("budget", func(a *schedtest.Actor) {
 		for range 100000 {
 			repeat(a, 1)
 		}
 	})
 }
 
-func conditional(b *branchBox, a *st.Actor) (value int) {
+func conditional(b *branchBox, a *schedtest.Actor) (value int) {
 	b.mu.Lock()
 	if a.Choose("release", 2) == 1 {
 		defer b.mu.Unlock()
@@ -166,13 +166,13 @@ func conditional(b *branchBox, a *st.Actor) (value int) {
 	return b.value
 }
 
-func ConditionalDefer(s *st.Scenario) {
+func ConditionalDefer(s *schedtest.Scenario) {
 	var b branchBox
-	s.Go("caller", func(a *st.Actor) { conditional(&b, a) })
+	s.Go("caller", func(a *schedtest.Actor) { conditional(&b, a) })
 }
 
-func FramedCalls(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func FramedCalls(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		original := a.Choose("input", 2)
 		first := pick(a, 1)
 		second := pick(a, 3)
@@ -186,7 +186,7 @@ func FramedCalls(s *st.Scenario) {
 	})
 }
 
-func maybeFault(a *st.Actor, v int) int {
+func maybeFault(a *schedtest.Actor, v int) int {
 	a.Step("before fault")
 	if v == 1 {
 		panic("fault in callee")
@@ -194,8 +194,8 @@ func maybeFault(a *st.Actor, v int) int {
 	return v + 3
 }
 
-func FramedFault(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func FramedFault(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		v := a.Choose("input", 2)
 		result := maybeFault(a, v)
 		if result != v+3 {
@@ -206,14 +206,14 @@ func FramedFault(s *st.Scenario) {
 
 // Group entry labels start at zero even after another registration.
 // The actor index passed through the helper is scenario-wide.
-func ActorEntries(s *st.Scenario) {
-	s.Go("", func(*st.Actor) {})
-	s.Group("work", 2, func(a *st.Actor) {
+func ActorEntries(s *schedtest.Scenario) {
+	s.Go("", func(*schedtest.Actor) {})
+	s.Group("work", 2, func(a *schedtest.Actor) {
 		id := a.Index()
 		checkIndex(a, id)
 	})
 }
-func checkIndex(a *st.Actor, id int) {
+func checkIndex(a *schedtest.Actor, id int) {
 	if id == 1 {
 		a.Step("left")
 	} else if id == 2 {
@@ -226,12 +226,12 @@ func checkIndex(a *st.Actor, id int) {
 	}
 }
 
-func storeOutput[T ~int](a *st.Actor, p *T) {
+func storeOutput[T ~int](a *schedtest.Actor, p *T) {
 	*p = 7
 	a.Step("stored")
 }
 
-func localOutput(a *st.Actor) {
+func localOutput(a *schedtest.Actor) {
 	var x int
 	if x != 0 {
 		panic("stale output")
@@ -242,12 +242,12 @@ func localOutput(a *st.Actor) {
 	}
 }
 
-func LocalOutput(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) { localOutput(a) })
+func LocalOutput(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) { localOutput(a) })
 }
 
-func RepeatedOutput(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func RepeatedOutput(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		for range 2 {
 			localOutput(a)
 		}

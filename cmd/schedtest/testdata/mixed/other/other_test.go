@@ -3,12 +3,12 @@ package other
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
-func Other(s *st.Scenario) {
-	s.Go("other", func(a *st.Actor) { a.Step("start") })
+func Other(s *schedtest.Scenario) {
+	s.Go("other", func(a *schedtest.Actor) { a.Step("start") })
 }
 func TestCompiledSetup(t *testing.T) {
-	st.Run(t, func(t *testing.T) { st.Check(t, Other, st.Options{}) })
+	schedtest.Run(t, func(t *testing.T) { schedtest.Check(t, Other, schedtest.Options{}) })
 }

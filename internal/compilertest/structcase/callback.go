@@ -1,13 +1,13 @@
 package structcase
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
 func callOnce[T any](f func(T) T, v T) T { return f(v) }
 
 func forwardInt(f func(int) int, n int) int { return callOnce(f, n) }
 
-func Callback(s *st.Scenario) {
-	s.Go("actor", func(a *st.Actor) {
+func Callback(s *schedtest.Scenario) {
+	s.Go("actor", func(a *schedtest.Actor) {
 		total := a.Choose("start", 2)
 		f := func(n int) int { total += n; a.Step("add"); return total }
 		alias := f
@@ -21,8 +21,8 @@ func Callback(s *st.Scenario) {
 
 func plusOne(n int) int { return n + 1 }
 
-func SelectedCallback(s *st.Scenario) {
-	s.Go("actor", func(a *st.Actor) {
+func SelectedCallback(s *schedtest.Scenario) {
+	s.Go("actor", func(a *schedtest.Actor) {
 		n := 3
 		f := func(x int) int { return n + x }
 		pick := a.Choose("pick", 2)
@@ -41,8 +41,8 @@ func wrapInt(f func(int) int) func(int) int {
 	return func(n int) int { return forwardInt(f, n) + 1 }
 }
 
-func WrappedCallback(s *st.Scenario) {
-	s.Go("actor", func(a *st.Actor) {
+func WrappedCallback(s *schedtest.Scenario) {
+	s.Go("actor", func(a *schedtest.Actor) {
 		n := a.Choose("pick", 2)
 		inc := wrapInt(plusOne)
 		add := wrapInt(func(x int) int { n += x; return n })
@@ -64,8 +64,8 @@ func changeInt(f func(int) int) {
 	f(1)
 }
 
-func ReplaceCallback(s *st.Scenario) {
-	s.Go("actor", func(*st.Actor) { changeInt(func(x int) int { return x }) })
+func ReplaceCallback(s *schedtest.Scenario) {
+	s.Go("actor", func(*schedtest.Actor) { changeInt(func(x int) int { return x }) })
 }
 
 func resetInt(f *func(int) int) { *f = plusOne }
@@ -76,12 +76,12 @@ func escapeInt(f func(int) int) int {
 	return f(1)
 }
 
-func EscapeCallback(s *st.Scenario) {
-	s.Go("actor", func(*st.Actor) { _ = escapeInt(plusOne) })
+func EscapeCallback(s *schedtest.Scenario) {
+	s.Go("actor", func(*schedtest.Actor) { _ = escapeInt(plusOne) })
 }
 
-func NilCallback(s *st.Scenario) {
-	s.Go("actor", func(*st.Actor) { _ = forwardInt(nil, 1) })
+func NilCallback(s *schedtest.Scenario) {
+	s.Go("actor", func(*schedtest.Actor) { _ = forwardInt(nil, 1) })
 }
 
 func callIf(enabled bool, n *int, _ int, f func()) {
@@ -92,8 +92,8 @@ func callIf(enabled bool, n *int, _ int, f func()) {
 	*n++
 }
 
-func GuardedCallback(s *st.Scenario) {
-	s.Go("actor", func(a *st.Actor) {
+func GuardedCallback(s *schedtest.Scenario) {
+	s.Go("actor", func(a *schedtest.Actor) {
 		n := 0
 		arg := func() int { n++; return n }
 		callIf(false, &n, arg(), func() { n += 100 })
@@ -106,9 +106,9 @@ func GuardedCallback(s *st.Scenario) {
 	})
 }
 
-func CallbackSites(s *st.Scenario) {
+func CallbackSites(s *schedtest.Scenario) {
 	n := 0
-	s.Go("caller", func(a *st.Actor) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		add := func() { n++; a.Step("add") }
 		for range 2 {
 			invokeThen(add, true)
@@ -128,8 +128,8 @@ func accumulator[T ~int](start, scale T) func(T) T {
 	}
 }
 
-func InterleavedClosures(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func InterleavedClosures(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		left := accumulator(1, 2)
 		right := accumulator(5, 3)
 		alias := left
@@ -141,8 +141,8 @@ func InterleavedClosures(s *st.Scenario) {
 	})
 }
 
-func RepeatedClosure(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func RepeatedClosure(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		for i := range 2 {
 			f := accumulator(i, 2)
 			a.Step("held")

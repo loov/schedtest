@@ -3,10 +3,10 @@ package structcase
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
-func addDepth(a *st.Actor, n int, p *int) int {
+func addDepth(a *schedtest.Actor, n int, p *int) int {
 	if n == 0 {
 		a.Step("leaf")
 		return 0
@@ -20,9 +20,9 @@ func addDepth(a *st.Actor, n int, p *int) int {
 // Each writer publishes at the same allocation site. The second
 // publication moves the first writer's array while its two callers
 // and the actor's original view still refer to the second element.
-func StackRoots(s *st.Scenario) {
+func StackRoots(s *schedtest.Scenario) {
 	data := []int{1, 7}
-	s.Group("writer", 2, func(a *st.Actor) {
+	s.Group("writer", 2, func(a *schedtest.Actor) {
 		saved := []int{1, 7 + a.Index()}
 		data = saved
 		view := saved[1:]
@@ -34,7 +34,7 @@ func StackRoots(s *st.Scenario) {
 	s.Invariant(func() bool { return data[0] == 1 })
 }
 
-func swapElements(a *st.Actor, n int, p, q *int) int {
+func swapElements(a *schedtest.Actor, n int, p, q *int) int {
 	if n == 0 {
 		a.Step("leaf")
 		return 0
@@ -48,9 +48,9 @@ func swapElements(a *st.Actor, n int, p, q *int) int {
 
 // The two pointers share an allocation but the offsets change places
 // at each call. Every return must restore both original offsets.
-func StackSwapRoots(s *st.Scenario) {
+func StackSwapRoots(s *schedtest.Scenario) {
 	data := []int{1, 7}
-	s.Group("writer", 2, func(a *st.Actor) {
+	s.Group("writer", 2, func(a *schedtest.Actor) {
 		saved := []int{1, 7 + a.Index()}
 		data = saved
 		sum := swapElements(a, 2, &saved[1], &saved[0])
@@ -62,7 +62,7 @@ func StackSwapRoots(s *st.Scenario) {
 }
 
 // A pause before the guard must still run once at the last depth.
-func enterDepth(a *st.Actor, n int, p *int) int {
+func enterDepth(a *schedtest.Actor, n int, p *int) int {
 	a.Step("enter")
 	if n == 0 {
 		return 0
@@ -72,9 +72,9 @@ func enterDepth(a *st.Actor, n int, p *int) int {
 	return x + n
 }
 
-func StackRootPrefix(s *st.Scenario) {
+func StackRootPrefix(s *schedtest.Scenario) {
 	data := []int{1, 7}
-	s.Go("caller", func(a *st.Actor) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		if enterDepth(a, 2, &data[1]) != 3 || data[1] != 10 {
 			panic("wrong recursive prefix")
 		}
@@ -82,7 +82,7 @@ func StackRootPrefix(s *st.Scenario) {
 }
 
 // Only p is dereferenced. At odd depths it points into the other array.
-func writeDepth(a *st.Actor, n int, p, q *int) int {
+func writeDepth(a *schedtest.Actor, n int, p, q *int) int {
 	if n == 0 {
 		a.Step("leaf")
 		return 0
@@ -95,19 +95,19 @@ func writeDepth(a *st.Actor, n int, p, q *int) int {
 	return x + n
 }
 
-func StackFixedRoots(s *st.Scenario) {
+func StackFixedRoots(s *schedtest.Scenario) {
 	var left, right [2]int
-	s.Go("caller", func(a *st.Actor) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		writeDepth(a, 2, &left[1], &right[0])
 	})
-	s.Go("left", func(*st.Actor) { left[1] += 10 })
-	s.Go("right", func(*st.Actor) { right[0] += 10 })
+	s.Go("left", func(*schedtest.Actor) { left[1] += 10 })
+	s.Go("right", func(*schedtest.Actor) { right[0] += 10 })
 }
 
 func TestStackRootsSharedMemory(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		setup func(*st.Scenario)
+		setup func(*schedtest.Scenario)
 		pause string
 	}{
 		{"StackRoots", StackRoots, "wrote"},
@@ -146,14 +146,14 @@ func TestStackRootsSharedMemory(t *testing.T) {
 		{"ViewCallbacks", ViewCallbacks, "append"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, err := (st.ModelConfig{SharedMemory: true}).Compile(tc.setup)
+			m, err := (schedtest.ModelConfig{SharedMemory: true}).Compile(tc.setup)
 			if err != nil {
 				t.Fatal(err)
 			}
 			run := func(verify bool) {
 				t.Helper()
-				for _, r := range []st.Reduction{st.ReductionNone, st.ReductionEntry, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
-					if got, err := m.Explore(st.Options{Reduction: r, Verify: verify && r != st.ReductionNone}); err != nil || !got.Complete {
+				for _, r := range []schedtest.Reduction{schedtest.ReductionNone, schedtest.ReductionEntry, schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR} {
+					if got, err := m.Explore(schedtest.Options{Reduction: r, Verify: verify && r != schedtest.ReductionNone}); err != nil || !got.Complete {
 						t.Fatal(r, got, err)
 					}
 				}
@@ -173,7 +173,7 @@ func TestStackRootsSharedMemory(t *testing.T) {
 						if n != 1 {
 							t.Fatal(id, label, n)
 						}
-						m.Initial = m.Resume(m.Initial, st.Choice{Actor: id, Label: label})
+						m.Initial = m.Resume(m.Initial, schedtest.Choice{Actor: id, Label: label})
 					}
 				}
 			}
@@ -182,7 +182,7 @@ func TestStackRootsSharedMemory(t *testing.T) {
 	}
 }
 
-func readDepth(a *st.Actor, n int, p, q *int) int {
+func readDepth(a *schedtest.Actor, n int, p, q *int) int {
 	if n == 0 {
 		a.Step("leaf")
 		return *p
@@ -195,10 +195,10 @@ func readDepth(a *st.Actor, n int, p, q *int) int {
 // Only the outermost saved p still reaches the first writer's
 // allocation after the second publication. The same parameter points
 // into the fixed array in every other frame, including the leaf.
-func StackLastOwner(s *st.Scenario) {
+func StackLastOwner(s *schedtest.Scenario) {
 	var fixed [2]int
 	data := []int{1, 7}
-	s.Group("writer", 2, func(a *st.Actor) {
+	s.Group("writer", 2, func(a *schedtest.Actor) {
 		saved := []int{1, 7 + a.Index()}
 		data = saved
 		if readDepth(a, 2, &saved[1], &fixed[a.Index()]) != 10+a.Index() {
@@ -210,9 +210,9 @@ func StackLastOwner(s *st.Scenario) {
 
 // A writer can return through recovery. Its last publication must
 // survive when the scheduler drops the actor's stack.
-func PublishRecover(s *st.Scenario) {
+func PublishRecover(s *schedtest.Scenario) {
 	data := []int{1}
-	s.Go("writer", func(a *st.Actor) {
+	s.Go("writer", func(a *schedtest.Actor) {
 		defer func() { recover() }()
 		data = []int{2}
 		a.Step("published")
@@ -222,9 +222,9 @@ func PublishRecover(s *st.Scenario) {
 }
 
 // The same exit can pause after recovery in an earlier deferred call.
-func PublishCleanup(s *st.Scenario) {
+func PublishCleanup(s *schedtest.Scenario) {
 	data := []int{1}
-	s.Go("writer", func(a *st.Actor) {
+	s.Go("writer", func(a *schedtest.Actor) {
 		defer func() { a.Step("cleanup") }()
 		defer func() { recover() }()
 		data = []int{2}

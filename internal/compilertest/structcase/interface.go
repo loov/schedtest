@@ -1,24 +1,26 @@
 package structcase
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
-type transform interface{ apply(*st.Actor, int) int }
+type transform interface {
+	apply(*schedtest.Actor, int) int
+}
 type addValue[T ~int] struct{ n T }
 type doubleValue struct{}
 
-func (d addValue[T]) apply(a *st.Actor, n int) int {
+func (d addValue[T]) apply(a *schedtest.Actor, n int) int {
 	a.Step("add")
 	return n + int(d.n)
 }
-func (doubleValue) apply(a *st.Actor, n int) int {
+func (doubleValue) apply(a *schedtest.Actor, n int) int {
 	a.Step("double")
 	return 2 * n
 }
 
 // The argument must run once before dispatch. The receiver is a value
 // copy even when the local changes before the suspended call resumes.
-func InterfaceCall(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func InterfaceCall(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		n := a.Choose("receiver", 2)
 		type alias = addValue[int]
 		d := alias{3}
@@ -35,8 +37,8 @@ func InterfaceCall(s *st.Scenario) {
 	})
 }
 
-func DirectInterface(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func DirectInterface(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		n := a.Choose("n", 2)
 		var fn transform = addValue[int]{n}
 		if fn.apply(a, 1) != n+1 {
@@ -45,8 +47,8 @@ func DirectInterface(s *st.Scenario) {
 	})
 }
 
-func NilInterface(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func NilInterface(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		var fn transform
 		if a.Choose("n", 2) == 1 {
 			fn = doubleValue{}
@@ -55,16 +57,16 @@ func NilInterface(s *st.Scenario) {
 	})
 }
 
-func PointerInterface(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func PointerInterface(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		var d *doubleValue
 		var fn transform = d
 		fn.apply(a, 1)
 	})
 }
 
-func ReadInterface(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func ReadInterface(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		var fn transform = doubleValue{}
 		if a.Choose("n", 2) == 1 {
 			fn = addValue[int]{3}
@@ -76,8 +78,8 @@ func ReadInterface(s *st.Scenario) {
 	})
 }
 
-func BranchReceiver(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func BranchReceiver(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		var fn transform = doubleValue{}
 		want := 2
 		if a.Choose("n", 2) != 0 {
@@ -92,8 +94,8 @@ func BranchReceiver(s *st.Scenario) {
 	})
 }
 
-func BranchCopies(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func BranchCopies(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		var fn transform
 		var want int
 		if a.Choose("n", 2) == 0 {
@@ -112,8 +114,8 @@ func BranchCopies(s *st.Scenario) {
 	})
 }
 
-func ThreeReceivers(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func ThreeReceivers(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		var fn transform
 		n := a.Choose("n", 3)
 		switch n {
@@ -132,8 +134,8 @@ func ThreeReceivers(s *st.Scenario) {
 	})
 }
 
-func FiveReceivers(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func FiveReceivers(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		type alias = addValue[int]
 		n := a.Choose("receiver", 5)
 		var fn transform
@@ -156,23 +158,23 @@ func FiveReceivers(s *st.Scenario) {
 	})
 }
 
-func callChosen(f func(*st.Actor), a *st.Actor) {
+func callChosen(f func(*schedtest.Actor), a *schedtest.Actor) {
 	a.Step("before")
 	f(a)
 }
 
-func ThreeCallbacks(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
-		var f func(*st.Actor)
+func ThreeCallbacks(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
+		var f func(*schedtest.Actor)
 		var seen int
 		n := a.Choose("n", 3)
 		switch n {
 		case 0:
-			f = func(a *st.Actor) { a.Step("zero"); seen = 1 }
+			f = func(a *schedtest.Actor) { a.Step("zero"); seen = 1 }
 		case 1:
-			f = func(a *st.Actor) { a.Step("one"); seen = 2 }
+			f = func(a *schedtest.Actor) { a.Step("one"); seen = 2 }
 		default:
-			f = func(a *st.Actor) { a.Step("two"); seen = 3 }
+			f = func(a *schedtest.Actor) { a.Step("two"); seen = 3 }
 		}
 		callChosen(f, a)
 		if seen != n+1 {
@@ -181,8 +183,8 @@ func ThreeCallbacks(s *st.Scenario) {
 	})
 }
 
-func PartialSwitch(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func PartialSwitch(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		var fn transform
 		switch a.Choose("n", 3) {
 		case 0:
@@ -194,8 +196,8 @@ func PartialSwitch(s *st.Scenario) {
 	})
 }
 
-func PointerSwitch(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func PointerSwitch(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		var fn transform
 		switch a.Choose("n", 3) {
 		case 0:
@@ -209,16 +211,16 @@ func PointerSwitch(s *st.Scenario) {
 	})
 }
 
-func CapturedReceiver(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func CapturedReceiver(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		var fn transform = doubleValue{}
 		f := func() { fn.apply(a, 1) }
 		f()
 	})
 }
 
-func LoopReceiver(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func LoopReceiver(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		var fn transform = doubleValue{}
 		for range 2 {
 			fn.apply(a, 1)
@@ -227,17 +229,17 @@ func LoopReceiver(s *st.Scenario) {
 	})
 }
 
-func callTransform(f transform, a *st.Actor, arg int) int {
+func callTransform(f transform, a *schedtest.Actor, arg int) int {
 	a.Step("calling")
 	return f.apply(a, arg)
 }
 
-func forwardTransform[T ~int](a *st.Actor, arg T, f transform) int {
+func forwardTransform[T ~int](a *schedtest.Actor, arg T, f transform) int {
 	return callTransform(f, a, int(arg))
 }
 
-func ForwardReceiver(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func ForwardReceiver(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		type alias = transform
 		n := a.Choose("receiver", 2)
 		var fn alias = doubleValue{}
@@ -252,8 +254,8 @@ func ForwardReceiver(s *st.Scenario) {
 	})
 }
 
-func DirectForward(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func DirectForward(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		n := a.Choose("field", 2)
 		if callTransform(addValue[int]{n}, a, 3) != n+3 {
 			panic("wrong field")
@@ -261,8 +263,8 @@ func DirectForward(s *st.Scenario) {
 	})
 }
 
-func ClosureForward(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func ClosureForward(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		f := func(t transform) int { return t.apply(a, 2) }
 		n := a.Choose("field", 2)
 		if f(addValue[int]{n}) != n+2 {
@@ -271,13 +273,13 @@ func ClosureForward(s *st.Scenario) {
 	})
 }
 
-func localTransform[T ~int](a *st.Actor, n T) int {
+func localTransform[T ~int](a *schedtest.Actor, n T) int {
 	var fn transform = addValue[T]{n}
 	return callTransform(fn, a, 1)
 }
 
-func HelperReceiver(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func HelperReceiver(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		n := a.Choose("field", 2)
 		first := localTransform(a, n)
 		second := localTransform(a, n+2)
@@ -287,27 +289,27 @@ func HelperReceiver(s *st.Scenario) {
 	})
 }
 
-func maybeCall(f transform, a *st.Actor) int {
+func maybeCall(f transform, a *schedtest.Actor) int {
 	if f == nil {
 		return 0
 	}
 	return f.apply(a, 2)
 }
 
-func ReadForward(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func ReadForward(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		maybeCall(doubleValue{}, a)
 	})
 }
 
-func PointerForward(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func PointerForward(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		callTransform((*doubleValue)(nil), a, 3)
 	})
 }
 
-func LoopForward(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func LoopForward(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		var fn transform = doubleValue{}
 		for range 2 {
 			callTransform(fn, a, 1)

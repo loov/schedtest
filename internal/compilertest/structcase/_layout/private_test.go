@@ -3,7 +3,7 @@ package structcase
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestStackFixedRootsLayout(t *testing.T) {
@@ -34,7 +34,7 @@ func TestStackFixedRootsLayout(t *testing.T) {
 		if a.Unknown || s.Shared.X0[1] != step.left && a.Write&left.Write == 0 || s.Shared.X1[0] != step.right && a.Write&right.Write == 0 {
 			t.Fatal("lost recursive store", step, a, left, right)
 		}
-		s = m.Resume(s, st.Choice{Label: label})
+		s = m.Resume(s, schedtest.Choice{Label: label})
 		if int(s.Actors[0].depth) != step.depth+1 || s.Shared.X0 != [2]int{0, step.left} || s.Shared.X1 != [2]int{step.right, 0} {
 			t.Fatal("wrong backing or offset", step, s)
 		}

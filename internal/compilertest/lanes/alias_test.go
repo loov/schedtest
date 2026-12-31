@@ -3,15 +3,15 @@ package lanes
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 // Use one column without a choice for the exhaustive shared-memory
 // reference. The compiled tests exercise both columns at a pause.
-func sharedAlias(s *st.Scenario, change update) {
+func sharedAlias(s *schedtest.Scenario, change update) {
 	slots := make([]int, 2)
 	for i := range worker(2) {
-		s.Go("worker", func(*st.Actor) {
+		s.Go("worker", func(*schedtest.Actor) {
 			if change(i, slots) != 1 {
 				panic("wrong slot")
 			}
@@ -21,19 +21,19 @@ func sharedAlias(s *st.Scenario, change update) {
 }
 
 func TestSharedAliases(t *testing.T) {
-	t.Run("IndirectIndex", func(t *testing.T) { checkShared(t, func(s *st.Scenario) { sharedAlias(s, indirectIndex) }) })
-	t.Run("CopiedSlot", func(t *testing.T) { checkShared(t, func(s *st.Scenario) { sharedAlias(s, copiedSlot) }) })
+	t.Run("IndirectIndex", func(t *testing.T) { checkShared(t, func(s *schedtest.Scenario) { sharedAlias(s, indirectIndex) }) })
+	t.Run("CopiedSlot", func(t *testing.T) { checkShared(t, func(s *schedtest.Scenario) { sharedAlias(s, copiedSlot) }) })
 }
 
 func TestCaseAliases(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		for _, setup := range []func(*st.Scenario){IndirectIndex, CopiedSlot} {
-			m, err := st.Compile(setup)
+	schedtest.Run(t, func(t *testing.T) {
+		for _, setup := range []func(*schedtest.Scenario){IndirectIndex, CopiedSlot} {
+			m, err := schedtest.Compile(setup)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, r := range []st.Reduction{st.ReductionNone, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
-				got, err := m.Explore(st.Options{Reduction: r, Verify: true})
+			for _, r := range []schedtest.Reduction{schedtest.ReductionNone, schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR} {
+				got, err := m.Explore(schedtest.Options{Reduction: r, Verify: true})
 				if err != nil || !got.Complete {
 					t.Fatal(r, got, err)
 				}

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func sum[T ~int](xs []T, visit func(T) T) T {
@@ -21,9 +21,9 @@ func sum[T ~int](xs []T, visit func(T) T) T {
 
 // Each recursive call suspends with a live closure. The spawned child
 // keeps an alias to the same map entry after its parent has parked.
-func frameSetup(s *st.Scenario) {
+func frameSetup(s *schedtest.Scenario) {
 	m := make(map[int][]int)
-	s.Go("parent", func(a *st.Actor) {
+	s.Go("parent", func(a *schedtest.Actor) {
 		n := a.Choose("delta", 2)
 		m[1] = []int{1, n}
 		ch := make(chan int)
@@ -38,34 +38,34 @@ func frameSetup(s *st.Scenario) {
 
 func framePaths(t *testing.T) {
 	testFrameHistory(t)
-	var paths [][]st.Choice
+	var paths [][]schedtest.Choice
 	var budgets []frameBudget
 	for _, shared := range []bool{false, true} {
 		budgets = append(budgets, frameBudgets(t, shared)...)
-		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
-			cfg := st.ModelConfig{Mode: mode, SharedMemory: shared}
+		for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference, schedtest.ModelCompare} {
+			cfg := schedtest.ModelConfig{Mode: mode, SharedMemory: shared}
 			paths = append(paths, queuePaths(t, cfg)...)
-			cfg.Check(t, frameOperands, st.Options{})
-			cfg.Check(t, frameSlices, st.Options{})
-			cfg.Check(t, frameCalls, st.Options{})
+			cfg.Check(t, frameOperands, schedtest.Options{})
+			cfg.Check(t, frameSlices, schedtest.Options{})
+			cfg.Check(t, frameCalls, schedtest.Options{})
 			bound := cfg
 			bound.MaxInstructions = 10000
-			bound.Check(t, frameExits, st.Options{})
-			cfg.Check(t, frameEdges, st.Options{})
-			if got := cfg.Check(t, frameLabels, st.Options{Exhaustive: true}); got.Runs != 4 {
+			bound.Check(t, frameExits, schedtest.Options{})
+			cfg.Check(t, frameEdges, schedtest.Options{})
+			if got := cfg.Check(t, frameLabels, schedtest.Options{Exhaustive: true}); got.Runs != 4 {
 				t.Fatal("wrong number of choices", got)
 			}
 			m, err := cfg.Compile(frameSetup)
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := m.Explore(st.Options{Exhaustive: true, Trace: func(path []st.Choice) { paths = append(paths, slices.Clone(path)) }})
+			got, err := m.Explore(schedtest.Options{Exhaustive: true, Trace: func(path []schedtest.Choice) { paths = append(paths, slices.Clone(path)) }})
 			if err != nil || !got.Complete || got.Runs < 2 {
 				t.Fatal(got, err)
 			}
-			if mode == st.ModelOptimized {
-				for _, r := range []st.Reduction{st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR, st.ReductionEntry} {
-					if _, err := m.Explore(st.Options{Reduction: r, Verify: true}); err != nil {
+			if mode == schedtest.ModelOptimized {
+				for _, r := range []schedtest.Reduction{schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR, schedtest.ReductionEntry} {
+					if _, err := m.Explore(schedtest.Options{Reduction: r, Verify: true}); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -73,7 +73,7 @@ func framePaths(t *testing.T) {
 		}
 	}
 	data, err := json.Marshal(struct {
-		Paths   [][]st.Choice
+		Paths   [][]schedtest.Choice
 		Budgets []frameBudget
 	}{paths, budgets})
 	if err != nil {
@@ -86,11 +86,11 @@ func framePaths(t *testing.T) {
 	}
 }
 
-func TestFrameCompiled(t *testing.T) { st.Run(t, framePaths) }
+func TestFrameCompiled(t *testing.T) { schedtest.Run(t, framePaths) }
 
 type frameBudget struct {
 	Setup bool
-	Stats st.Stats
+	Stats schedtest.Stats
 }
 
 // Compare the exact limits where setup, a step and the complete search
@@ -98,13 +98,13 @@ type frameBudget struct {
 func frameBudgets(t *testing.T, shared bool) []frameBudget {
 	var results []frameBudget
 	for n := 1; n <= 96; n++ {
-		cfg := st.ModelConfig{MaxInstructions: n, SharedMemory: shared}
+		cfg := schedtest.ModelConfig{MaxInstructions: n, SharedMemory: shared}
 		m, err := cfg.Compile(frameRecovery)
 		result := frameBudget{Setup: err == nil}
 		if err == nil {
-			result.Stats, err = m.Explore(st.Options{})
+			result.Stats, err = m.Explore(schedtest.Options{})
 		}
-		if err != nil && !errors.As(err, new(st.Limitation)) {
+		if err != nil && !errors.As(err, new(schedtest.Limitation)) {
 			t.Fatal(shared, n, err)
 		}
 		results = append(results, result)
@@ -116,9 +116,9 @@ func frameBudgets(t *testing.T, shared bool) []frameBudget {
 	return nil
 }
 
-func frameRecovery(s *st.Scenario) {
+func frameRecovery(s *schedtest.Scenario) {
 	p := &frameCounter{}
-	s.Go("recover", func(a *st.Actor) {
+	s.Go("recover", func(a *schedtest.Actor) {
 		for i := 1; i <= 2; i++ {
 			a.Step("loop")
 			if !nilIndex[int](nil, i) || p.add(1) != i {
@@ -132,21 +132,21 @@ func frameRecovery(s *st.Scenario) {
 // with an incorrect result must fail even after the first one passed.
 func testFrameHistory(t *testing.T) {
 	step := func(state, x int) (int, int) { return state + x, state + x }
-	setup := func(s *st.Scenario, h *st.History[int, int], delta *int) {
-		s.Go("add", func(a *st.Actor) {
+	setup := func(s *schedtest.Scenario, h *schedtest.History[int, int], delta *int) {
+		s.Go("add", func(a *schedtest.Actor) {
 			id := h.Begin(2)
 			a.Step("apply")
 			h.End(id, 2+*delta)
 		})
 	}
 	for _, shared := range []bool{false, true} {
-		cfg := st.ModelConfig{Mode: st.ModelCompare, SharedMemory: shared}
+		cfg := schedtest.ModelConfig{Mode: schedtest.ModelCompare, SharedMemory: shared}
 		for _, delta := range []int{0, 1, 0} {
 			m, err := cfg.CompileLinearCase(0, step, delta, setup)
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := m.Explore(st.Options{})
+			got, err := m.Explore(schedtest.Options{})
 			if (err == nil) != (delta == 0) || got.Complete != (delta == 0) {
 				t.Fatal(shared, delta, got, err)
 			}
@@ -156,10 +156,10 @@ func testFrameHistory(t *testing.T) {
 
 // A managed loop reuses its instruction bindings across choices and
 // suspensions. Its registers and the objects they point at change.
-func frameOperands(s *st.Scenario) {
+func frameOperands(s *schedtest.Scenario) {
 	type pair struct{ left, right uint64 }
 	type alias = pair
-	s.Go("operands", func(a *st.Actor) {
+	s.Go("operands", func(a *schedtest.Actor) {
 		n := uint64(a.Choose("delta", 2))
 		rows := make([]alias, 2)
 		x, y := n, n+2
@@ -206,8 +206,8 @@ func badPrefix[T ~int | ~uint64](p *prefixPair, n T) (caught bool) {
 	return false
 }
 
-func frameSlices(s *st.Scenario) {
-	s.Go("slice", func(a *st.Actor) {
+func frameSlices(s *schedtest.Scenario) {
+	s.Go("slice", func(a *schedtest.Actor) {
 		var data prefixPair
 		p := &data
 		for n := 0; n <= 2; n++ {
@@ -236,7 +236,7 @@ func (c *frameCounter) add(x int) int {
 	return c.n
 }
 
-func descend[T ~int](a *st.Actor, n T) T {
+func descend[T ~int](a *schedtest.Actor, n T) T {
 	if n == 0 {
 		a.Step("leaf")
 		return 0
@@ -247,8 +247,8 @@ func descend[T ~int](a *st.Actor, n T) T {
 // Each return resumes a different caller at the same recursive call
 // site. A captured function and a slice length must still use the
 // values from the current iteration.
-func frameCalls(s *st.Scenario) {
-	s.Go("calls", func(a *st.Actor) {
+func frameCalls(s *schedtest.Scenario) {
+	s.Go("calls", func(a *schedtest.Actor) {
 		var counter frameCounter
 		p := &counter
 		var xs []int
@@ -273,8 +273,8 @@ func callFrameClosure(read func() int) int { return read() }
 
 // Each visit to the same call site has a different number of choices.
 // The dynamic step uses the name selected before it suspended.
-func frameLabels(s *st.Scenario) {
-	s.Go("labels", func(a *st.Actor) {
+func frameLabels(s *schedtest.Scenario) {
+	s.Go("labels", func(a *schedtest.Actor) {
 		names := []string{"left", "right"}
 		for n := 1; n <= len(names); n++ {
 			i := a.ChooseNamed("name", names[:n])
@@ -288,8 +288,8 @@ func frameLabels(s *st.Scenario) {
 
 // The back edge swaps live registers. The incoming edge carries a
 // string literal and must still work when it can't bind all the moves.
-func frameEdges(s *st.Scenario) {
-	s.Go("edges", func(a *st.Actor) {
+func frameEdges(s *schedtest.Scenario) {
+	s.Go("edges", func(a *schedtest.Actor) {
 		type count uint8
 		n := a.Choose("count", 2) + 1
 		x, y := count(255), count(1)
@@ -313,7 +313,7 @@ func frameEdges(s *st.Scenario) {
 
 // A defer captures its receiver now. Change the local pointer and
 // suspend before returning two live values through the same call site.
-func frameExitPair[T ~int](a *st.Actor, p, q *sync.Mutex, x T) (T, T) {
+func frameExitPair[T ~int](a *schedtest.Actor, p, q *sync.Mutex, x T) (T, T) {
 	p.Lock()
 	defer p.Unlock()
 	p = q
@@ -325,9 +325,9 @@ func frameExitPair[T ~int](a *st.Actor, p, q *sync.Mutex, x T) (T, T) {
 	return x + 1, x
 }
 
-func frameExits(s *st.Scenario) {
+func frameExits(s *schedtest.Scenario) {
 	var p, q sync.Mutex
-	s.Go("pair", func(a *st.Actor) {
+	s.Go("pair", func(a *schedtest.Actor) {
 		type count int
 		held, other := &p, &q
 		for i := count(1); i <= 3; i++ {

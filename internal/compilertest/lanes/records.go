@@ -3,7 +3,7 @@ package lanes
 import (
 	"sync"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 type cell[T any] struct{ value T }
@@ -13,10 +13,10 @@ type item struct {
 }
 type recordAlias = item
 
-func Records(s *st.Scenario) {
+func Records(s *schedtest.Scenario) {
 	rows := make([]recordAlias, 2)
 	for id := range worker(2) {
-		s.Go("worker", func(a *st.Actor) {
+		s.Go("worker", func(a *schedtest.Actor) {
 			p := &rows[id].count.value
 			*p = a.Choose("value", 2)
 			rows[id].marked = a.Choose("mark", 2) == 1
@@ -29,13 +29,13 @@ func Records(s *st.Scenario) {
 	s.Lanes(0, rows)
 }
 
-func InitialFields(s *st.Scenario) {
+func InitialFields(s *schedtest.Scenario) {
 	rows := []item{{count: cell[int]{value: 3}, marked: true}, {count: cell[int]{value: 1}}}
 	rows[1].count.value = rows[0].count.value - 1
 	added := []int{2, 3}
 	var sum int
 	for i := range worker(2) {
-		s.Go("worker", func(a *st.Actor) {
+		s.Go("worker", func(a *schedtest.Actor) {
 			v := rows[i].count.value
 			if rows[i].marked {
 				v++
@@ -49,10 +49,10 @@ func InitialFields(s *st.Scenario) {
 	s.Lanes(0, rows)
 }
 
-func InferredFields(s *st.Scenario) {
+func InferredFields(s *schedtest.Scenario) {
 	rows := make([]item, 2)
 	for i := range worker(2) {
-		s.Go("worker", func(a *st.Actor) {
+		s.Go("worker", func(a *schedtest.Actor) {
 			p := &rows[i].count.value
 			for range 2 {
 				*p++
@@ -63,9 +63,9 @@ func InferredFields(s *st.Scenario) {
 	s.InferLanes(0, 2)
 }
 
-func FieldGroup(s *st.Scenario) {
+func FieldGroup(s *schedtest.Scenario) {
 	rows := make([]struct{ a, b int }, 2)
-	s.Group("work", 2, func(a *st.Actor) {
+	s.Group("work", 2, func(a *schedtest.Actor) {
 		r := &rows[a.Index()]
 		r.a = a.Choose("choose", 2)
 		a.Step("use")
@@ -74,38 +74,38 @@ func FieldGroup(s *st.Scenario) {
 	s.Lanes(0, rows)
 }
 
-func FieldPointer(s *st.Scenario) {
+func FieldPointer(s *schedtest.Scenario) {
 	rows := make([]item, 2)
 	var shared *int
 	for i := range worker(2) {
-		s.Go("worker", func(*st.Actor) { shared = &rows[i].count.value; *shared++ })
+		s.Go("worker", func(*schedtest.Actor) { shared = &rows[i].count.value; *shared++ })
 	}
 	s.Lanes(0, rows)
 }
 
 func inc[T ~int](p *T) { *p++ }
-func FieldHelper(s *st.Scenario) {
+func FieldHelper(s *schedtest.Scenario) {
 	rows := make([]item, 2)
 	for i := range worker(2) {
-		s.Go("worker", func(*st.Actor) { inc(&rows[i].count.value) })
+		s.Go("worker", func(*schedtest.Actor) { inc(&rows[i].count.value) })
 	}
 	s.Lanes(0, rows)
 }
 
-func FieldObserver(s *st.Scenario) {
+func FieldObserver(s *schedtest.Scenario) {
 	rows := make([]item, 2)
 	reader := rows
 	for i := range worker(2) {
-		s.Go("worker", func(*st.Actor) { rows[i].count.value++ })
+		s.Go("worker", func(*schedtest.Actor) { rows[i].count.value++ })
 	}
 	s.Invariant(func() bool { return reader[0].count.value == 0 })
 	s.Lanes(0, rows)
 }
 
-func FieldClosure(s *st.Scenario) {
+func FieldClosure(s *schedtest.Scenario) {
 	rows := make([]item, 2)
 	for i := range worker(2) {
-		s.Go("worker", func(*st.Actor) {
+		s.Go("worker", func(*schedtest.Actor) {
 			p := &rows[i].count.value
 			next := func() { *p++ }
 			next()
@@ -114,42 +114,42 @@ func FieldClosure(s *st.Scenario) {
 	s.Lanes(0, rows)
 }
 
-func OtherField(s *st.Scenario) {
+func OtherField(s *schedtest.Scenario) {
 	rows := make([]item, 2)
 	for i := range worker(2) {
-		s.Go("worker", func(*st.Actor) { rows[1-i].count.value++ })
+		s.Go("worker", func(*schedtest.Actor) { rows[1-i].count.value++ })
 	}
 	s.Lanes(0, rows)
 }
 
-func PointerRecord(s *st.Scenario) {
+func PointerRecord(s *schedtest.Scenario) {
 	rows := make([]cell[*int], 2)
 	for i := range worker(2) {
-		s.Go("worker", func(*st.Actor) { rows[i].value = nil })
+		s.Go("worker", func(*schedtest.Actor) { rows[i].value = nil })
 	}
 	s.Lanes(0, rows)
 }
 
-func WholeRecord(s *st.Scenario) {
+func WholeRecord(s *schedtest.Scenario) {
 	rows := make([]item, 2)
 	for i := range worker(2) {
-		s.Go("worker", func(*st.Actor) { tmp := rows[i]; tmp.marked = true; rows[i] = tmp })
+		s.Go("worker", func(*schedtest.Actor) { tmp := rows[i]; tmp.marked = true; rows[i] = tmp })
 	}
 	s.Lanes(0, rows)
 }
 
-func Undeclared(s *st.Scenario) {
+func Undeclared(s *schedtest.Scenario) {
 	rows := make([]item, 2)
-	s.Go("worker", func(*st.Actor) { rows[0].marked = true })
+	s.Go("worker", func(*schedtest.Actor) { rows[0].marked = true })
 }
 
 //schedtest:invariant g.n >= 0
 type guard struct{ n int }
 
-func CheckedRecord(s *st.Scenario) {
+func CheckedRecord(s *schedtest.Scenario) {
 	rows := make([]struct{ inner guard }, 2)
 	for i := range worker(2) {
-		s.Go("worker", func(*st.Actor) { rows[i].inner.n-- })
+		s.Go("worker", func(*schedtest.Actor) { rows[i].inner.n-- })
 	}
 	s.Lanes(0, rows)
 }
@@ -161,10 +161,10 @@ type locked struct {
 	n     int
 }
 
-func PrivateLock(s *st.Scenario) {
+func PrivateLock(s *schedtest.Scenario) {
 	rows := make([]locked, 2)
 	for i := range worker(2) {
-		s.Go("worker", func(a *st.Actor) {
+		s.Go("worker", func(a *schedtest.Actor) {
 			r := &rows[i]
 			m := &r.mu
 			m.Lock()
@@ -176,12 +176,12 @@ func PrivateLock(s *st.Scenario) {
 	s.Lanes(0, rows)
 }
 
-func NestedLocks(s *st.Scenario) {
+func NestedLocks(s *schedtest.Scenario) {
 	rows := make([]locked, 2)
 	var shared sync.Mutex
 	var total int
 	for i := range worker(2) {
-		s.Go("worker", func(a *st.Actor) {
+		s.Go("worker", func(a *schedtest.Actor) {
 			rows[i].mu.Lock()
 			shared.Lock()
 			rows[i].other.Lock()
@@ -196,26 +196,26 @@ func NestedLocks(s *st.Scenario) {
 	s.InferLanes(0, 2)
 }
 
-func WrongUnlock(s *st.Scenario) {
+func WrongUnlock(s *schedtest.Scenario) {
 	rows := make([]locked, 2)
 	for i := range worker(2) {
-		s.Go("worker", func(*st.Actor) { rows[i].mu.Lock(); rows[i].other.Unlock() })
+		s.Go("worker", func(*schedtest.Actor) { rows[i].mu.Lock(); rows[i].other.Unlock() })
 	}
 	s.Lanes(0, rows)
 }
 
-func Relock(s *st.Scenario) {
+func Relock(s *schedtest.Scenario) {
 	rows := make([]locked, 2)
 	for i := range worker(2) {
-		s.Go("worker", func(*st.Actor) { rows[i].mu.Lock(); rows[i].mu.Lock(); rows[i].mu.Unlock() })
+		s.Go("worker", func(*schedtest.Actor) { rows[i].mu.Lock(); rows[i].mu.Lock(); rows[i].mu.Unlock() })
 	}
 	s.Lanes(0, rows)
 }
 
-func Unbalanced(s *st.Scenario) {
+func Unbalanced(s *schedtest.Scenario) {
 	rows := make([]locked, 2)
 	for i := range worker(2) {
-		s.Go("worker", func(*st.Actor) {
+		s.Go("worker", func(*schedtest.Actor) {
 			for range 2 {
 				rows[i].mu.Lock()
 			}
@@ -224,10 +224,10 @@ func Unbalanced(s *st.Scenario) {
 	s.Lanes(0, rows)
 }
 
-func ConditionalLock(s *st.Scenario) {
+func ConditionalLock(s *schedtest.Scenario) {
 	rows := make([]locked, 2)
 	for i := range worker(2) {
-		s.Go("worker", func(a *st.Actor) {
+		s.Go("worker", func(a *schedtest.Actor) {
 			if a.Choose("lock", 2) == 1 {
 				rows[i].mu.Lock()
 			}
@@ -237,10 +237,10 @@ func ConditionalLock(s *st.Scenario) {
 	s.Lanes(0, rows)
 }
 
-func LockEscape(s *st.Scenario) {
+func LockEscape(s *schedtest.Scenario) {
 	rows := make([]locked, 2)
 	for i := range worker(2) {
-		s.Go("worker", func(*st.Actor) {
+		s.Go("worker", func(*schedtest.Actor) {
 			lock(&rows[i].mu)
 			rows[i].mu.Unlock()
 		})
@@ -249,18 +249,18 @@ func LockEscape(s *st.Scenario) {
 }
 func lock(mu *sync.Mutex) { mu.Lock() }
 
-func DeferredLock(s *st.Scenario) {
+func DeferredLock(s *schedtest.Scenario) {
 	rows := make([]locked, 2)
 	for i := range worker(2) {
-		s.Go("worker", func(*st.Actor) { rows[i].mu.Lock(); defer rows[i].mu.Unlock() })
+		s.Go("worker", func(*schedtest.Actor) { rows[i].mu.Lock(); defer rows[i].mu.Unlock() })
 	}
 	s.Lanes(0, rows)
 }
 
-func TryLock(s *st.Scenario) {
+func TryLock(s *schedtest.Scenario) {
 	rows := make([]locked, 2)
 	for i := range worker(2) {
-		s.Go("worker", func(*st.Actor) {
+		s.Go("worker", func(*schedtest.Actor) {
 			if rows[i].mu.TryLock() {
 				rows[i].mu.Unlock()
 			}
@@ -271,14 +271,14 @@ func TryLock(s *st.Scenario) {
 
 // LockedCollect uses an uncontended private lock for the pause
 // between choosing a contribution and adding it to the shared sum.
-func LockedCollect(s *st.Scenario) {
+func LockedCollect(s *schedtest.Scenario) {
 	rows := make([]struct {
 		mu   sync.Mutex
 		part cell[int]
 	}, 4)
 	var sum int
 	for i := range worker(4) {
-		s.Go("worker", func(a *st.Actor) {
+		s.Go("worker", func(a *schedtest.Actor) {
 			row := &rows[i]
 			row.part.value = a.Choose("value", 2)
 			row.mu.Lock()

@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 var values []string
@@ -27,7 +27,7 @@ func TestArguments(t *testing.T) {
 	if dir == "" {
 		t.Skip()
 	}
-	st.Run(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		if *backend != "chosen" {
 			t.Errorf("package flag test.backend = %q", *backend)
 		}

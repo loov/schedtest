@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func inputs() []input {
@@ -84,7 +84,7 @@ func (g grid) limit() int  { return g.Limit }
 func checkInputs[C interface {
 	comparable
 	limit() int
-}, S comparable](t *testing.T, cases []C, setup func(*st.Scenario, *C), fixed func(*C) (st.Machine[S], error), expected func(C) (int, int)) {
+}, S comparable](t *testing.T, cases []C, setup func(*schedtest.Scenario, *C), fixed func(*C) (schedtest.Machine[S], error), expected func(C) (int, int)) {
 	t.Run("compiled", func(t *testing.T) {
 		for _, x := range cases {
 			initial := x
@@ -93,10 +93,10 @@ func checkInputs[C interface {
 			if err != nil {
 				t.Fatal(x, err)
 			}
-			for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
+			for _, opts := range []schedtest.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: schedtest.ReductionPartialOrder, Verify: true}, {Reduction: schedtest.ReductionDynamicOrder, Verify: true}, {Reduction: schedtest.ReductionDPOR, Verify: true}} {
 				stats, err := m.Explore(opts)
 				if maxGot > x.limit() {
-					if _, ok := errors.AsType[st.Violation](err); !ok {
+					if _, ok := errors.AsType[schedtest.Violation](err); !ok {
 						t.Fatal(x, opts, err)
 					}
 				} else if err != nil || !stats.Complete || opts.Exhaustive && stats.Runs != runs {
@@ -114,23 +114,23 @@ func checkInputs[C interface {
 			if err != nil {
 				t.Fatal(x, err)
 			}
-			for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
-				m, err := st.ManagedCaseFixture(cfg, &x, setup)
+			for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelCompare}} {
+				m, err := schedtest.ManagedCaseFixture(cfg, &x, setup)
 				if err != nil {
 					t.Fatal(x, err)
 				}
 				if f.Actors != m.Actors {
 					t.Fatal(x, f.Actors, m.Actors)
 				}
-				forward := map[st.ModelState]S{}
-				reverse := map[S]st.ModelState{}
-				var walk func(st.ModelState, S, []st.Choice)
-				walk = func(a st.ModelState, b S, path []st.Choice) {
+				forward := map[schedtest.ModelState]S{}
+				reverse := map[S]schedtest.ModelState{}
+				var walk func(schedtest.ModelState, S, []schedtest.Choice)
+				walk = func(a schedtest.ModelState, b S, path []schedtest.Choice) {
 					if old, ok := forward[a]; ok && old != b {
 						t.Fatal(x, path, "lost merge", old, b)
 					}
 					// ModelCompare assigns a fresh ID to every prefix.
-					if old, ok := reverse[b]; cfg.Mode != st.ModelCompare && ok && old != a {
+					if old, ok := reverse[b]; cfg.Mode != schedtest.ModelCompare && ok && old != a {
 						t.Fatal(x, cfg, path, "extra merge", old, a)
 					}
 					forward[a], reverse[b] = b, a
@@ -149,13 +149,13 @@ func checkInputs[C interface {
 						name, k := f.Offer(b, i)
 						want := label
 						if m.Unstarted(a, i) {
-							want = st.EntryLabel(m, a, i)
+							want = schedtest.EntryLabel(m, a, i)
 						}
 						if n != k || n > 0 && want != name {
 							t.Fatal(x, path, i, want, n, name, k)
 						}
 						for j := range n {
-							c := st.Choice{Actor: i, Label: label, Variant: j}
+							c := schedtest.Choice{Actor: i, Label: label, Variant: j}
 							after := m.Resume(a, c)
 							c.Label = name
 							walk(after, f.Resume(b, c), append(path, c))
@@ -201,7 +201,7 @@ func TestPlaneInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := m.Explore(st.Options{Exhaustive: true}); err != nil || !got.Complete || got.Runs != 2 {
+	if got, err := m.Explore(schedtest.Options{Exhaustive: true}); err != nil || !got.Complete || got.Runs != 2 {
 		t.Fatal(got, err)
 	}
 }
@@ -211,7 +211,7 @@ func TestTimeInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := m.Explore(st.Options{}); err != nil || !got.Complete || got.Runs != 1 {
+	if got, err := m.Explore(schedtest.Options{}); err != nil || !got.Complete || got.Runs != 1 {
 		t.Fatal(got, err)
 	}
 }

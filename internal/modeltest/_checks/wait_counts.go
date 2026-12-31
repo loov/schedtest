@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func checkCompiled(t *testing.T) {
@@ -40,26 +40,26 @@ func checkCompiled(t *testing.T) {
 	if access.Unknown || (access.Write != 0) != (remainingSSA == 1) {
 		t.Fatal(access)
 	}
-	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
+	for _, opts := range []schedtest.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: schedtest.ReductionPartialOrder, Verify: true}, {Reduction: schedtest.ReductionDynamicOrder, Verify: true}, {Reduction: schedtest.ReductionDPOR, Verify: true}} {
 		checkCount(blockedState(t, m, opts), remainingSSA)
 	}
 }
 
 func checkCompare(t *testing.T) {
-	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelReference}, {SharedMemory: true}, {Mode: st.ModelCompare}} {
+	for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelReference}, {SharedMemory: true}, {Mode: schedtest.ModelCompare}} {
 		m, err := modelSSA(cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
-		blockedState(t, m, st.Options{})
+		blockedState(t, m, schedtest.Options{})
 	}
 }
 
-func blockedState[S comparable](t *testing.T, m st.Machine[S], opts st.Options) S {
+func blockedState[S comparable](t *testing.T, m schedtest.Machine[S], opts schedtest.Options) S {
 	t.Helper()
 	_, err := m.Explore(opts)
-	var f *st.Failure
-	if !errors.As(err, &f) || f.Cause != st.Deadlock(0) || len(f.Path) != 1 {
+	var f *schedtest.Failure
+	if !errors.As(err, &f) || f.Cause != schedtest.Deadlock(0) || len(f.Path) != 1 {
 		t.Fatal(opts, err)
 	}
 	if len(f.WaitFor) != 1 || f.WaitFor[0].Actor != 0 || f.WaitFor[0].Reason != fmt.Sprintf("counter is %d", remainingSSA) {

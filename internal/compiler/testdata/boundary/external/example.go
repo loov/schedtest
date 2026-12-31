@@ -1,7 +1,7 @@
 package external
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
-func Named(s *st.Scenario) {
-	s.Go("named", func(a *st.Actor) { a.Step("enter") })
+func Named(s *schedtest.Scenario) {
+	s.Go("named", func(a *schedtest.Actor) { a.Step("enter") })
 }

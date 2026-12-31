@@ -3,14 +3,14 @@ package structcase
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestDeferredPairResults(t *testing.T) {
 	checkDeferredPair(t, snapshot_DeferredPair_machineSSA(), func(s snapshot_DeferredPair_worldSSA) [4]int { return s.Shared.X0 })
 }
 
-func checkDeferredPair[S comparable](t *testing.T, m st.Machine[S], results func(S) [4]int) {
+func checkDeferredPair[S comparable](t *testing.T, m schedtest.Machine[S], results func(S) [4]int) {
 	for bits := range 16 {
 		s := m.Initial
 		step := func(label string, count, variant int) {
@@ -18,7 +18,7 @@ func checkDeferredPair[S comparable](t *testing.T, m st.Machine[S], results func
 			if got, n := m.Offer(s, 0); got != label || n != count {
 				t.Fatal("wrong defer order", label, count, got, n)
 			}
-			s = m.Resume(s, st.Choice{Label: label, Variant: variant})
+			s = m.Resume(s, schedtest.Choice{Label: label, Variant: variant})
 		}
 		step("caller", 1, 0)
 		var d [4]int
@@ -45,14 +45,14 @@ func TestDeferredElementPublication(t *testing.T) {
 	checkDeferredElement(t, snapshot_DeferredElement_machineSSA())
 }
 
-func checkDeferredElement[S comparable](t *testing.T, m st.Machine[S]) {
+func checkDeferredElement[S comparable](t *testing.T, m schedtest.Machine[S]) {
 	step := func(s S, id int) S {
 		t.Helper()
 		label, n := m.Offer(s, id)
 		if n != 1 {
 			t.Fatal("missing step", id, s)
 		}
-		next := m.Resume(s, st.Choice{Actor: id, Label: label})
+		next := m.Resume(s, schedtest.Choice{Actor: id, Label: label})
 		if err := m.Check(next); err != nil {
 			t.Fatal(id, err, next)
 		}

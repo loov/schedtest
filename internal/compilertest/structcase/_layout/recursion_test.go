@@ -4,7 +4,7 @@ import (
 	"testing"
 	"unsafe"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestRecursionLayout(t *testing.T) {
@@ -16,7 +16,7 @@ func TestRecursionLayout(t *testing.T) {
 		if got != label || variant >= n {
 			t.Fatal(label, variant, got, n)
 		}
-		state = m.Resume(state, st.Choice{Label: label, Variant: variant})
+		state = m.Resume(state, schedtest.Choice{Label: label, Variant: variant})
 	}
 	step("rec", 0)
 	step("depth", 3)
@@ -56,7 +56,7 @@ func TestDeepSumLayout(t *testing.T) {
 		if n != 1 {
 			t.Fatal(depth, label, n)
 		}
-		s = m.Resume(s, st.Choice{Label: label})
+		s = m.Resume(s, schedtest.Choice{Label: label})
 		if got := int(s.Actors[0].depth); got != depth+1 {
 			t.Fatal("expected depth", depth, "got", got)
 		}
@@ -75,7 +75,7 @@ func TestStackChoiceLayout(t *testing.T) {
 		if got, n := m.Offer(s, 0); got != label || variant >= n {
 			t.Fatal("wrong pause", label, variant, got, n)
 		}
-		s = m.Resume(s, st.Choice{Label: label, Variant: variant})
+		s = m.Resume(s, schedtest.Choice{Label: label, Variant: variant})
 	}
 	step("caller", 0)
 	leaf := s.Actors[0].pc
@@ -115,7 +115,7 @@ func TestStackConsumedChoiceLayout(t *testing.T) {
 		s := m.Initial
 		for i := 0; i < 7+n; i++ {
 			label, count := m.Offer(s, 0)
-			c := st.Choice{Label: label}
+			c := schedtest.Choice{Label: label}
 			if i == 5 {
 				if label != "depth" || count != 3 {
 					t.Fatal("wrong choice", label, count)

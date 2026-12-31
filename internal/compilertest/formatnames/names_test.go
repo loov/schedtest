@@ -6,7 +6,7 @@ import (
 	schedtest0_factorySSA "syscall"
 	"testing"
 
-	sched "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 // Exercise a function, a scalar alias and the alias for the operand
@@ -21,9 +21,9 @@ type st int
 type syscall int
 
 func TestNames(t *testing.T) {
-	sched.Run(t, func(t *testing.T) {
-		m, err := sched.Compile(func(s *sched.Scenario) {
-			s.Go("worker", func(a *sched.Actor) {
+	schedtest.Run(t, func(t *testing.T) {
+		m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+			s.Go("worker", func(a *schedtest.Actor) {
 				names := schedtest_0_machineSSA.Sprintf("%T %T %T %T", formatType0SSA(1), wordSSA(2), machineSSA(3), schedtest0_machineSSA(4))
 				a.Step("later")
 				if names != "formatnames.formatType0SSA formatnames.wordSSA formatnames.machineSSA formatnames.schedtest0_machineSSA" {
@@ -34,12 +34,12 @@ func TestNames(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := m.Explore(sched.Options{Verify: true}); err != nil || !got.Complete {
+		if got, err := m.Explore(schedtest.Options{Verify: true}); err != nil || !got.Complete {
 			t.Fatal(got, err)
 		}
 
-		m, err = sched.Compile(func(s *sched.Scenario) {
-			s.Go("worker", func(a *sched.Actor) {
+		m, err = schedtest.Compile(func(s *schedtest.Scenario) {
+			s.Go("worker", func(a *schedtest.Actor) {
 				names := schedtest_0_machineSSA.Sprintf("@st.@worldSSA\x00 %T %T %T %T", fmt(1), st(2), syscall(3), schedtest0_factorySSA.Errno(4))
 				// Assemble the expected text independently so mangling
 				// a literal @ or NUL in both operands still fails.
@@ -52,7 +52,7 @@ func TestNames(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := m.Explore(sched.Options{Verify: true}); err != nil || !got.Complete {
+		if got, err := m.Explore(schedtest.Options{Verify: true}); err != nil || !got.Complete {
 			t.Fatal(got, err)
 		}
 	})
@@ -62,24 +62,24 @@ type worldSSA struct{ N int }
 type inputTypeSSA struct{ N int }
 
 func TestCaseNames(t *testing.T) {
-	sched.Run(t, func(t *testing.T) {
-		m, err := sched.CompileCase(&worldSSA{N: 3}, func(s *sched.Scenario, x *worldSSA) {
-			s.Go("worker", func(a *sched.Actor) { a.Choose("pick", x.N) })
+	schedtest.Run(t, func(t *testing.T) {
+		m, err := schedtest.CompileCase(&worldSSA{N: 3}, func(s *schedtest.Scenario, x *worldSSA) {
+			s.Go("worker", func(a *schedtest.Actor) { a.Choose("pick", x.N) })
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := m.Explore(sched.Options{}); err != nil || got.Runs != 3 {
+		if got, err := m.Explore(schedtest.Options{}); err != nil || got.Runs != 3 {
 			t.Fatal(got, err)
 		}
 
-		m, err = sched.CompileCase(inputTypeSSA{N: 2}, func(s *sched.Scenario, x inputTypeSSA) {
-			s.Go("worker", func(a *sched.Actor) { a.Choose("pick", x.N) })
+		m, err = schedtest.CompileCase(inputTypeSSA{N: 2}, func(s *schedtest.Scenario, x inputTypeSSA) {
+			s.Go("worker", func(a *schedtest.Actor) { a.Choose("pick", x.N) })
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := m.Explore(sched.Options{}); err != nil || got.Runs != 2 {
+		if got, err := m.Explore(schedtest.Options{}); err != nil || got.Runs != 2 {
 			t.Fatal(got, err)
 		}
 	})

@@ -4,12 +4,12 @@ import (
 	"errors"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/fixturetest"
 )
 
-func fatalSuffix(s *st.Scenario) {
-	s.Go("actor", func(a *st.Actor) {
+func fatalSuffix(s *schedtest.Scenario) {
+	s.Go("actor", func(a *schedtest.Actor) {
 		n := a.Choose("n", 2)
 		a.Fatal("stop")
 		if n == 1 {
@@ -20,13 +20,13 @@ func fatalSuffix(s *st.Scenario) {
 
 func TestTerminalChoice(t *testing.T) {
 	fixturetest.RequireSnapshot(t, fatalSuffix)
-	m, err := st.Compile(fatalSuffix)
+	m, err := schedtest.Compile(fatalSuffix)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, schedule := range []string{"0,0", "0,0.1"} {
-		_, err = m.Explore(st.Options{Schedule: schedule})
-		if _, ok := errors.AsType[st.Violation](err); !ok {
+		_, err = m.Explore(schedtest.Options{Schedule: schedule})
+		if _, ok := errors.AsType[schedtest.Violation](err); !ok {
 			t.Error(schedule, err)
 		}
 	}

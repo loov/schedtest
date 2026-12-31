@@ -1,10 +1,10 @@
 package lanes
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
 func element[T any, I ~int](slots []T, id I) *T { return &slots[id] }
 
-func IndirectIndex(s *st.Scenario) { register(s, indirectIndex) }
+func IndirectIndex(s *schedtest.Scenario) { register(s, indirectIndex) }
 
 func indirectIndex(i worker, slots []int) int {
 	id := &i
@@ -13,7 +13,7 @@ func indirectIndex(i worker, slots []int) int {
 	return *p
 }
 
-func CopiedSlot(s *st.Scenario) { register(s, copiedSlot) }
+func CopiedSlot(s *schedtest.Scenario) { register(s, copiedSlot) }
 
 func copiedSlot(i worker, slots []int) int {
 	x := struct {
@@ -25,7 +25,7 @@ func copiedSlot(i worker, slots []int) int {
 	return slots[y.id]
 }
 
-func ChangedIndex(s *st.Scenario) {
+func ChangedIndex(s *schedtest.Scenario) {
 	register(s, func(i worker, slots []int) int {
 		id := &i
 		*id = 0
@@ -33,7 +33,7 @@ func ChangedIndex(s *st.Scenario) {
 	})
 }
 
-func ChangedField(s *st.Scenario) {
+func ChangedField(s *schedtest.Scenario) {
 	register(s, func(i worker, slots []int) int {
 		x := struct{ id worker }{i}
 		p := &x.id
@@ -42,7 +42,7 @@ func ChangedField(s *st.Scenario) {
 	})
 }
 
-func ExposedField(s *st.Scenario) {
+func ExposedField(s *schedtest.Scenario) {
 	register(s, func(i worker, slots []int) int {
 		x := struct{ id worker }{i}
 		y := x
@@ -50,7 +50,7 @@ func ExposedField(s *st.Scenario) {
 	})
 }
 
-func EscapingField(s *st.Scenario) {
+func EscapingField(s *schedtest.Scenario) {
 	register(s, func(i worker, slots []int) int {
 		x := struct{ own *int }{&slots[i]}
 		return read(x.own)
@@ -59,7 +59,7 @@ func EscapingField(s *st.Scenario) {
 
 func firstElement(slots []int, i worker) *int { return &slots[0] }
 
-func WrongElement(s *st.Scenario) {
+func WrongElement(s *schedtest.Scenario) {
 	register(s, func(i worker, slots []int) int {
 		return *firstElement(slots, i)
 	})
@@ -70,13 +70,13 @@ func changeElement(slots []int, i worker) *int {
 	return &slots[i]
 }
 
-func SideEffect(s *st.Scenario) {
+func SideEffect(s *schedtest.Scenario) {
 	register(s, func(i worker, slots []int) int {
 		return *changeElement(slots, i)
 	})
 }
 
-func LoopIndex(s *st.Scenario) {
+func LoopIndex(s *schedtest.Scenario) {
 	register(s, func(i worker, slots []int) int {
 		p := &i
 		for range 2 {
@@ -86,7 +86,7 @@ func LoopIndex(s *st.Scenario) {
 	})
 }
 
-func ClosedIndex(s *st.Scenario) {
+func ClosedIndex(s *schedtest.Scenario) {
 	register(s, func(i worker, slots []int) int {
 		p := &i
 		change := func() { *p = 0 }
@@ -96,7 +96,7 @@ func ClosedIndex(s *st.Scenario) {
 }
 
 // A later store cannot certify the earlier access through p.
-func BeforeIndex(s *st.Scenario) {
+func BeforeIndex(s *schedtest.Scenario) {
 	register(s, func(i worker, slots []int) int {
 		var id worker
 		p := &id
@@ -106,7 +106,7 @@ func BeforeIndex(s *st.Scenario) {
 	})
 }
 
-func AfterCopy(s *st.Scenario) {
+func AfterCopy(s *schedtest.Scenario) {
 	register(s, func(i worker, slots []int) int {
 		x := struct{ id worker }{i}
 		y := x

@@ -5,11 +5,11 @@ package boundary_test
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestTagged(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		st.Check(t, func(s *st.Scenario) { s.Go("tagged", func(a *st.Actor) { a.Step("yield") }) }, st.Options{})
+	schedtest.Run(t, func(t *testing.T) {
+		schedtest.Check(t, func(s *schedtest.Scenario) { s.Go("tagged", func(a *schedtest.Actor) { a.Step("yield") }) }, schedtest.Options{})
 	})
 }

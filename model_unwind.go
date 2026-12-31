@@ -3,7 +3,7 @@ package schedtest
 import (
 	"fmt"
 	"go/ast"
-	gobuild "go/build"
+	"go/build"
 	"go/token"
 	"go/types"
 	"path/filepath"
@@ -367,7 +367,7 @@ func (v *executor) checkRangePanic(i *ssa.Panic) {
 }
 
 // Go 1.28 binds recover in a range body to the enclosing function.
-var recoverInRange = slices.Contains(gobuild.Default.ReleaseTags, "go1.28")
+var recoverInRange = slices.Contains(build.Default.ReleaseTags, "go1.28")
 
 // recover stops the panic of the frame that called the running deferred
 // function and returns its value. Go returns nil anywhere else.

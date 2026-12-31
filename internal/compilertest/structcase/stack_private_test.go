@@ -1,8 +1,8 @@
 package structcase
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
-func privateDepth(a *st.Actor, n int, p, q *int) int {
+func privateDepth(a *schedtest.Actor, n int, p, q *int) int {
 	if n == 0 {
 		a.Step("leaf")
 		return 0
@@ -16,8 +16,8 @@ func privateDepth(a *st.Actor, n int, p, q *int) int {
 
 // The leaf has no use for the array. Only pending writes in the
 // callers can keep it alive at either pause.
-func StackPrivate(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func StackPrivate(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		n := a.Choose("depth", 3)
 		var data [2]int
 		data[0], data[1] = 5, 7
@@ -31,9 +31,9 @@ func StackPrivate(s *st.Scenario) {
 // One parameter refers to a published array at depth zero and to a
 // private one at depth one. The private array dies on the first pop,
 // even if a different writer has moved the published array.
-func StackMixed(s *st.Scenario) {
+func StackMixed(s *schedtest.Scenario) {
 	data := []int{1, 7}
-	s.Group("writer", 2, func(a *st.Actor) {
+	s.Group("writer", 2, func(a *schedtest.Actor) {
 		saved := []int{1, 7 + a.Index()}
 		data = saved
 		var local [2]int

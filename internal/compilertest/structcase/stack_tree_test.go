@@ -1,8 +1,8 @@
 package structcase
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
-func foldTree(a *st.Actor, n, x int) int {
+func foldTree(a *schedtest.Actor, n, x int) int {
 	if n == 0 {
 		a.Step("leaf")
 		return x
@@ -16,14 +16,14 @@ func foldTree(a *st.Actor, n, x int) int {
 
 // Each return to middle needs the parent argument for the right call.
 // Each return to join needs the left result, in its original position.
-func StackTreeChoice(s *st.Scenario) {
+func StackTreeChoice(s *schedtest.Scenario) {
 	var value int
-	s.Go("caller", func(a *st.Actor) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		n := a.Choose("depth", 3)
 		value = foldTree(a, n, 1)
 		a.Step("done")
 	})
-	s.Go("writer", func(*st.Actor) { value = -1 })
+	s.Go("writer", func(*schedtest.Actor) { value = -1 })
 	s.Invariant(func() bool {
 		return value == 0 || value == -1 || value == 1 || value == 17 || value == 297
 	})

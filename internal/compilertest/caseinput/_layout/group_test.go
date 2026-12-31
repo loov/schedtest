@@ -3,7 +3,7 @@ package caseinput
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestActiveGroup(t *testing.T) {
@@ -15,7 +15,7 @@ func TestActiveGroup(t *testing.T) {
 		if m.Actors != n+2 {
 			t.Fatal(n, m.Actors)
 		}
-		if got, err := m.Explore(st.Options{Symmetry: true, Verify: true}); err != nil || !got.Complete {
+		if got, err := m.Explore(schedtest.Options{Symmetry: true, Verify: true}); err != nil || !got.Complete {
 			t.Error(n, got, err)
 		}
 	}

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 
 	"github.com/loov/schedtest/internal/fixturetest"
 )
@@ -32,7 +32,7 @@ func TestSnapshotDiagnostics(t *testing.T) {
 
 func TestAssertionReplay(t *testing.T) {
 	for _, test := range []struct {
-		setup             func(*st.Scenario)
+		setup             func(*schedtest.Scenario)
 		schedule, message string
 	}{
 		{Assert, "0,0.2", "count 2 9223372036854775808 false"},
@@ -42,12 +42,12 @@ func TestAssertionReplay(t *testing.T) {
 		{HelperValues, "0,0", "n=3 prior=7 ready=true"},
 		{NamedAssertion, "0,0,0", "scalars.code -1 -1 true"},
 	} {
-		m, err := (st.ModelConfig{Mode: st.ModelCompare}).Compile(test.setup)
+		m, err := (schedtest.ModelConfig{Mode: schedtest.ModelCompare}).Compile(test.setup)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = m.Explore(st.Options{Schedule: test.schedule})
-		if got, ok := errors.AsType[st.Violation](err); !ok || !strings.HasSuffix(string(got), test.message) {
+		_, err = m.Explore(schedtest.Options{Schedule: test.schedule})
+		if got, ok := errors.AsType[schedtest.Violation](err); !ok || !strings.HasSuffix(string(got), test.message) {
 			t.Fatal(test.schedule, err)
 		}
 	}

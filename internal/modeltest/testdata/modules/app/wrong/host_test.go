@@ -5,7 +5,7 @@ package wrong
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
-func TestMain(*testing.M) { st.CompiledTestMain(nil) }
+func TestMain(*testing.M) { schedtest.CompiledTestMain(nil) }

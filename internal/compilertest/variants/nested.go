@@ -3,7 +3,7 @@ package variants
 import (
 	"image"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 type foreign = image.Point
@@ -15,14 +15,14 @@ type nested struct {
 	Choice option[Point]
 }
 
-func nestedValue(s *st.Scenario, x nested) {
-	s.Go("value", func(a *st.Actor) {
+func nestedValue(s *schedtest.Scenario, x nested) {
+	s.Go("value", func(a *schedtest.Actor) {
 		a.Choose("pick", x.Coords[0].X+x.Local.Y+x.Choice.Count)
 	})
 }
 
-func nestedLinear(s *st.Scenario, h *st.History[int, int], x *nested) {
-	s.Go("linear", func(a *st.Actor) {
+func nestedLinear(s *schedtest.Scenario, h *schedtest.History[int, int], x *nested) {
+	s.Go("linear", func(a *schedtest.Actor) {
 		n := x.Coords[0].X + x.Local.Y + x.Choice.Count
 		h.End(h.Begin(n), n)
 		a.Choose("pick", n)

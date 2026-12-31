@@ -8,16 +8,16 @@ import (
 	"strings"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/fixturetest"
 )
 
 func probeProjection[S comparable](pair fixturetest.Machine[S]) probeChecks {
 	check := func(t *testing.T) {
 		f := pair.Snapshot()
-		for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
+		for _, opts := range []schedtest.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: schedtest.ReductionPartialOrder, Verify: true}, {Reduction: schedtest.ReductionDynamicOrder, Verify: true}, {Reduction: schedtest.ReductionDPOR, Verify: true}} {
 			_, err := f.Explore(opts)
-			if _, ok := errors.AsType[st.ModelPanic](err); !ok {
+			if _, ok := errors.AsType[schedtest.ModelPanic](err); !ok {
 				t.Fatal(opts, err)
 			}
 		}
@@ -25,14 +25,14 @@ func probeProjection[S comparable](pair fixturetest.Machine[S]) probeChecks {
 
 	compare := func(t *testing.T) {
 		f := pair.Snapshot()
-		for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}, {SharedMemory: true}} {
+		for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelCompare}, {SharedMemory: true}} {
 			m, err := pair.Managed(cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
 			for variant := range 2 {
 				a, b := m.Initial, f.Initial
-				var path []st.Choice
+				var path []schedtest.Choice
 				for range 4 {
 					label, n := m.Offer(a, 0)
 					l, k := f.Offer(b, 0)
@@ -42,7 +42,7 @@ func probeProjection[S comparable](pair fixturetest.Machine[S]) probeChecks {
 					if n == 0 {
 						break
 					}
-					c := st.Choice{Label: l}
+					c := schedtest.Choice{Label: l}
 					if k == 2 {
 						c.Variant = variant
 					}
@@ -58,9 +58,9 @@ func probeProjection[S comparable](pair fixturetest.Machine[S]) probeChecks {
 					}
 					continue
 				}
-				for _, run := range []func(st.Options) (st.Stats, error){m.Explore, f.Explore} {
-					_, err := run(st.Options{Schedule: st.Schedule(path)})
-					var failure *st.Failure
+				for _, run := range []func(schedtest.Options) (schedtest.Stats, error){m.Explore, f.Explore} {
+					_, err := run(schedtest.Options{Schedule: schedtest.Schedule(path)})
+					var failure *schedtest.Failure
 					if !errors.As(err, &failure) || failure.Cause != f.Check(b) || !slices.Equal(failure.Path, path) {
 						t.Fatal(path, err)
 					}
@@ -74,10 +74,10 @@ func probeProjection[S comparable](pair fixturetest.Machine[S]) probeChecks {
 func probeSharedMemory[S comparable](pair fixturetest.Machine[S]) probeChecks {
 	// The production binder gets shared-memory history from the managed
 	// replay. This probe calls the factory without the package binding.
-	machine := func(t *testing.T) st.Machine[S] {
+	machine := func(t *testing.T) schedtest.Machine[S] {
 		t.Helper()
 		f := pair.Snapshot()
-		model, err := pair.Managed(st.ModelConfig{SharedMemory: true})
+		model, err := pair.Managed(schedtest.ModelConfig{SharedMemory: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -86,9 +86,9 @@ func probeSharedMemory[S comparable](pair fixturetest.Machine[S]) probeChecks {
 	}
 	check := func(t *testing.T) {
 		m := machine(t)
-		for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionEntry, Verify: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
+		for _, opts := range []schedtest.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: schedtest.ReductionEntry, Verify: true}, {Reduction: schedtest.ReductionPartialOrder, Verify: true}, {Reduction: schedtest.ReductionDynamicOrder, Verify: true}, {Reduction: schedtest.ReductionDPOR, Verify: true}} {
 			_, err := m.Explore(opts)
-			f, ok := errors.AsType[*st.Failure](err)
+			f, ok := errors.AsType[*schedtest.Failure](err)
 			if !ok || !strings.Contains(f.Details, "overwritten at step") || len(f.CausalChain(len(f.Events))) == 0 {
 				t.Fatal(opts, err)
 			}
@@ -99,18 +99,18 @@ func probeSharedMemory[S comparable](pair fixturetest.Machine[S]) probeChecks {
 	// writer can overwrite the first with the same value.
 	compare := func(t *testing.T) {
 		f := machine(t)
-		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
-			m, err := pair.Managed(st.ModelConfig{SharedMemory: true, Mode: mode})
+		for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference, schedtest.ModelCompare} {
+			m, err := pair.Managed(schedtest.ModelConfig{SharedMemory: true, Mode: mode})
 			if err != nil {
 				t.Fatal(err)
 			}
 			// The scalar store ends with Done. The waiter must depend
 			// on that step even before its next step reads the count.
-			opts := st.Options{Schedule: "0,1,2,0,1,0,1,2,2"}
+			opts := schedtest.Options{Schedule: "0,1,2,0,1,0,1,2,2"}
 			_, modelErr := m.Explore(opts)
 			_, compiledErr := f.Explore(opts)
-			want, wok := errors.AsType[*st.Failure](modelErr)
-			got, gok := errors.AsType[*st.Failure](compiledErr)
+			want, wok := errors.AsType[*schedtest.Failure](modelErr)
+			got, gok := errors.AsType[*schedtest.Failure](compiledErr)
 			if !wok || !gok || len(got.Events) != 9 || len(want.Events) != 9 {
 				t.Fatal(mode, modelErr, compiledErr)
 			}
@@ -120,8 +120,8 @@ func probeSharedMemory[S comparable](pair fixturetest.Machine[S]) probeChecks {
 				}
 			}
 			var passes, faults int
-			var walk func(st.ModelState, S, []st.Choice)
-			walk = func(a st.ModelState, b S, path []st.Choice) {
+			var walk func(schedtest.ModelState, S, []schedtest.Choice)
+			walk = func(a schedtest.ModelState, b S, path []schedtest.Choice) {
 				if want, got := m.Check(a), f.Check(b); want != got {
 					t.Fatal(mode, path, want, got)
 				}
@@ -135,14 +135,14 @@ func probeSharedMemory[S comparable](pair fixturetest.Machine[S]) probeChecks {
 					label, count := f.Offer(b, i)
 					want := l
 					if m.Unstarted(a, i) {
-						want = st.EntryLabel(st.Machine[st.ModelState](m), a, i)
+						want = schedtest.EntryLabel(schedtest.Machine[schedtest.ModelState](m), a, i)
 					}
 					if count != n || n != 0 && label != want {
 						t.Fatal(mode, path, i, l, n, label, count)
 					}
 					for v := range n {
 						leaf = false
-						c := st.Choice{Actor: i, Label: l, Variant: v}
+						c := schedtest.Choice{Actor: i, Label: l, Variant: v}
 						after := m.Resume(a, c)
 						c.Label = label
 						walk(after, f.Resume(b, c), append(path, c))

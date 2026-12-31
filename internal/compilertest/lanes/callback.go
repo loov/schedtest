@@ -1,16 +1,16 @@
 package lanes
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
 type update = func(worker, []int) int
 
 // Two calls of the same callback use different lane columns. Pause
 // before checking the result so the selected value must survive.
-func register(s *st.Scenario, change update) {
+func register(s *schedtest.Scenario, change update) {
 	x := make([]int, 2)
 	y := []int{5, 5}
 	for id := range worker(2) {
-		s.Go("worker", func(a *st.Actor) {
+		s.Go("worker", func(a *schedtest.Actor) {
 			pick := a.Choose("column", 2)
 			var n int
 			if pick == 0 {
@@ -34,23 +34,23 @@ func increment[T ~int](i T, slots []int) int {
 	return n
 }
 
-func Callback(s *st.Scenario) { register(s, increment[worker]) }
+func Callback(s *schedtest.Scenario) { register(s, increment[worker]) }
 
-func WrongColumn(s *st.Scenario) {
+func WrongColumn(s *schedtest.Scenario) {
 	register(s, func(i worker, slots []int) int {
 		slots[i]++
 		return slots[0]
 	})
 }
 
-func Expose(s *st.Scenario) {
+func Expose(s *schedtest.Scenario) {
 	register(s, func(i worker, slots []int) int {
 		slots[i]++
 		return int(uint8(i))
 	})
 }
 
-func ViaPointer(s *st.Scenario) {
+func ViaPointer(s *schedtest.Scenario) {
 	register(s, func(i worker, slots []int) int {
 		p := &slots[i]
 		return read(p)
@@ -59,7 +59,7 @@ func ViaPointer(s *st.Scenario) {
 
 func read(p *int) int { return *p }
 
-func IndexBranch(s *st.Scenario) {
+func IndexBranch(s *schedtest.Scenario) {
 	register(s, func(i worker, slots []int) int {
 		if int(i) == len(slots)-1 {
 			return 1
@@ -68,20 +68,20 @@ func IndexBranch(s *st.Scenario) {
 	})
 }
 
-func SliceCapacity(s *st.Scenario) {
+func SliceCapacity(s *schedtest.Scenario) {
 	register(s, func(i worker, slots []int) int {
 		slots[i]++
 		return cap(slots[i : i+1])
 	})
 }
 
-func SliceEnd(s *st.Scenario) {
+func SliceEnd(s *schedtest.Scenario) {
 	register(s, func(i worker, slots []int) int {
 		return slots[i : i+1 : i+2][0]
 	})
 }
 
-func SliceLeak(s *st.Scenario) {
+func SliceLeak(s *schedtest.Scenario) {
 	register(s, func(i worker, slots []int) int {
 		end := i + 1
 		return slots[i:end:end][0] + int(end)
@@ -90,7 +90,7 @@ func SliceLeak(s *st.Scenario) {
 
 // CallbackCollect has the same scheduling points and contributions
 // as Collect. The callback reads and clears a worker's saved value.
-func CallbackCollect(s *st.Scenario) {
+func CallbackCollect(s *schedtest.Scenario) {
 	collect(s, func(i worker, slots []int) int {
 		v := slots[i]
 		slots[i] = 0
@@ -98,11 +98,11 @@ func CallbackCollect(s *st.Scenario) {
 	})
 }
 
-func collect(s *st.Scenario, take update) {
+func collect(s *schedtest.Scenario, take update) {
 	values := make([]int, 4)
 	var sum int
 	for i := range worker(4) {
-		s.Go("worker", func(a *st.Actor) {
+		s.Go("worker", func(a *schedtest.Actor) {
 			values[i] = a.Choose("value", 2)
 			a.Step("add")
 			sum += take(i, values)
@@ -113,21 +113,21 @@ func collect(s *st.Scenario, take update) {
 
 // InferLanes requires direct indexing even if an explicit declaration
 // could prove the same accesses safe after callback expansion.
-func infer(s *st.Scenario, change update) {
+func infer(s *schedtest.Scenario, change update) {
 	slots := make([]int, 2)
 	for id := range worker(2) {
-		s.Go("worker", func(*st.Actor) {
+		s.Go("worker", func(*schedtest.Actor) {
 			slots[id] = change(id, slots)
 		})
 	}
 	s.InferLanes(0, 2)
 }
 
-func InferredCallback(s *st.Scenario) { infer(s, increment[worker]) }
+func InferredCallback(s *schedtest.Scenario) { infer(s, increment[worker]) }
 
 // Omitting the maximum leaves a capacity that depends on the worker.
 // The model refuses symmetry even when this caller only reads element zero.
-func SliceOpen(s *st.Scenario) {
+func SliceOpen(s *schedtest.Scenario) {
 	register(s, func(i worker, slots []int) int {
 		return slots[i : i+1][0] + 1
 	})

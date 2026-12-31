@@ -3,14 +3,14 @@ package scalars
 import (
 	"time"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 // Assert has a successful branch and failures both before and after a
 // pause. An assertion wins over an invariant that fails in the same step.
-func Assert(s *st.Scenario) {
+func Assert(s *schedtest.Scenario) {
 	var count int
-	s.Go("worker", func(a *st.Actor) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		n := a.Choose("value", 4)
 		if n == 0 {
 			return
@@ -29,22 +29,22 @@ func Assert(s *st.Scenario) {
 	s.Invariant(func() bool { return count < 2 })
 }
 
-func SharedArgs(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func SharedArgs(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		args := []any{1}
 		args[0] = 2
 		a.Fatal(args...)
 	})
 }
-func LateStore(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func LateStore(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		var args [1]any
 		a.Fatal(args[:]...)
 		args[0] = 1
 	})
 }
-func AliasArgs(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func AliasArgs(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		args := []any{1}
 		alias := args
 		if a.Step("pause") {
@@ -53,18 +53,18 @@ func AliasArgs(s *st.Scenario) {
 		a.Fatal(args...)
 	})
 }
-func PointerArg(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) { var n int; a.Fatal(&n) })
+func PointerArg(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) { var n int; a.Fatal(&n) })
 }
-func HelperArg(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) { assertHelper(a) })
+func HelperArg(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) { assertHelper(a) })
 }
-func assertHelper(a *st.Actor) { a.Fatal("inside helper") }
-func DynamicWidth(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) { a.Fatalf("%*d", 1, 2) })
+func assertHelper(a *schedtest.Actor) { a.Fatal("inside helper") }
+func DynamicWidth(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) { a.Fatalf("%*d", 1, 2) })
 }
-func Repeated(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func Repeated(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		for a.Step("retry") {
 			a.Fatal("again")
 		}
@@ -73,26 +73,26 @@ func Repeated(s *st.Scenario) {
 
 // Both calls use the same variadic backing in the original helper.
 // The second expansion must use its own parameter and saved load.
-func HelperValues(s *st.Scenario) {
+func HelperValues(s *schedtest.Scenario) {
 	var data [2]int
-	s.Go("worker", func(a *st.Actor) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		data[1] = 7
 		assertValues(a, 0, &data[1])
 		assertValues(a, 3, &data[1])
 	})
 }
 
-func assertValues[T ~int](a *st.Actor, n T, p *int) {
+func assertValues[T ~int](a *schedtest.Actor, n T, p *int) {
 	if n != 0 {
 		a.Fatalf("n=%d prior=%d ready=%t", n, *p, a.Step("report"))
 	}
 }
 
-func HelperAliasArgs(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) { assertAlias(a) })
+func HelperAliasArgs(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) { assertAlias(a) })
 }
 
-func assertAlias(a *st.Actor) {
+func assertAlias(a *schedtest.Actor) {
 	args := []any{1}
 	if a.Step("alias") {
 		a.Fatal(args...)
@@ -100,11 +100,11 @@ func assertAlias(a *st.Actor) {
 	a.Fatal(args...)
 }
 
-func HelperPointerArg(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) { assertPointer(a) })
+func HelperPointerArg(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) { assertPointer(a) })
 }
 
-func assertPointer(a *st.Actor) {
+func assertPointer(a *schedtest.Actor) {
 	var n int
 	a.Fatal(&n)
 }
@@ -112,14 +112,14 @@ func assertPointer(a *st.Actor) {
 type code int8
 
 func (code) String() string { panic("assertion invoked String") }
-func failNumber[T ~int8](a *st.Actor, n T) {
+func failNumber[T ~int8](a *schedtest.Actor, n T) {
 	a.Fatalf("%T %v %d %t", n, n, n, a.Step("saved"))
 }
-func NamedAssertion(s *st.Scenario) {
-	s.Go("number", func(a *st.Actor) { failNumber(a, code(a.Choose("pick", 2)-1)) })
+func NamedAssertion(s *schedtest.Scenario) {
+	s.Go("number", func(a *schedtest.Actor) { failNumber(a, code(a.Choose("pick", 2)-1)) })
 }
-func DurationAssertion(s *st.Scenario) {
-	s.Go("elapsed", func(a *st.Actor) {
+func DurationAssertion(s *schedtest.Scenario) {
+	s.Go("elapsed", func(a *schedtest.Actor) {
 		before := time.Now()
 		time.Sleep(3)
 		d := time.Since(before)
@@ -130,6 +130,6 @@ func DurationAssertion(s *st.Scenario) {
 type assertError int
 
 func (assertError) Error() string { return "bad" }
-func NamedError(s *st.Scenario) {
-	s.Go("error", func(a *st.Actor) { a.Fatal(assertError(2)) })
+func NamedError(s *schedtest.Scenario) {
+	s.Go("error", func(a *schedtest.Actor) { a.Fatal(assertError(2)) })
 }

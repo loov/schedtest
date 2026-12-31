@@ -21,14 +21,14 @@ package counter_test
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestCounter(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		m, err := st.Compile(func(s *st.Scenario) {
+	schedtest.Run(t, func(t *testing.T) {
+		m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 			var n int
-			s.Group("add", 2, func(a *st.Actor) {
+			s.Group("add", 2, func(a *schedtest.Actor) {
 				old := n
 				a.Step("pause")
 				n = old + 1
@@ -38,7 +38,7 @@ func TestCounter(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, opts := range []st.Options{{}, {Compact: true, Audit: true}} {
+		for _, opts := range []schedtest.Options{{}, {Compact: true, Audit: true}} {
 			stats, err := m.Explore(opts)
 			if err != nil || !stats.Complete {
 				t.Fatal(stats, err)
@@ -48,7 +48,7 @@ func TestCounter(t *testing.T) {
 }
 ```
 
-For a single search, use `st.Check(t, setup, st.Options{})` inside
+For a single search, use `schedtest.Check(t, setup, schedtest.Options{})` inside
 the callback. For an unsupported setup, `Check` fails the test and
 `Compile` returns an error. Both require a compiled test binary.
 Native tests using [native.Check](goroutines.md) run directly in Go.
@@ -156,22 +156,22 @@ import (
 	"strconv"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestChoices(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		st.CheckCases(t, []int{1, 2, 4}, strconv.Itoa, func(s *st.Scenario, n int) {
+	schedtest.Run(t, func(t *testing.T) {
+		schedtest.CheckCases(t, []int{1, 2, 4}, strconv.Itoa, func(s *schedtest.Scenario, n int) {
 			workers := 1
 			if n > 2 {
 				workers = 2
 			}
-			s.Group("pick", workers, func(a *st.Actor) {
+			s.Group("pick", workers, func(a *schedtest.Actor) {
 				if a.Choose("index", n) >= n {
 					panic("index out of range")
 				}
 			})
-		}, st.Options{})
+		}, schedtest.Options{})
 	})
 }
 ```
@@ -192,26 +192,26 @@ package example
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func width() int { return 2 }
 func wide() int  { return 4 }
 
-func choose(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) { a.Choose("slot", width()) })
+func choose(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) { a.Choose("slot", width()) })
 }
 
 func TestWidths(t *testing.T) {
-	cfg := st.ModelConfig{
-		Replace: map[string]string{"example.width": st.Replacement(wide)},
+	cfg := schedtest.ModelConfig{
+		Replace: map[string]string{"example.width": schedtest.Replacement(wide)},
 	}
-	st.RunWithVariants(t, []st.ModelConfig{cfg}, func(t *testing.T) {
-		if got := st.Check(t, choose, st.Options{}); got.Runs != 2 {
+	schedtest.RunWithVariants(t, []schedtest.ModelConfig{cfg}, func(t *testing.T) {
+		if got := schedtest.Check(t, choose, schedtest.Options{}); got.Runs != 2 {
 			t.Fatal(got)
 		}
-		cfg.Mode = st.ModelCompare
-		if got := cfg.Check(t, choose, st.Options{}); got.Runs != 4 {
+		cfg.Mode = schedtest.ModelCompare
+		if got := cfg.Check(t, choose, schedtest.Options{}); got.Runs != 4 {
 			t.Fatal(got)
 		}
 	})

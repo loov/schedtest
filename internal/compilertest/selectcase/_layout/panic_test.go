@@ -5,15 +5,15 @@ import (
 	"slices"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/fixturetest"
 )
 
-func escaped[S comparable](t *testing.T, m st.Machine[S], opts st.Options) *st.Failure {
+func escaped[S comparable](t *testing.T, m schedtest.Machine[S], opts schedtest.Options) *schedtest.Failure {
 	t.Helper()
 	_, err := m.Explore(opts)
-	var f *st.Failure
-	var p st.ModelPanic
+	var f *schedtest.Failure
+	var p schedtest.ModelPanic
 	if !errors.As(err, &f) || !errors.As(f.Cause, &p) {
 		t.Fatal(opts, err)
 	}
@@ -38,7 +38,7 @@ func TestPanicPayloads(t *testing.T) {
 	})
 }
 
-func checkPanic[S comparable](t *testing.T, setup fixturetest.Setup, m st.Machine[S], held func(S) bool) {
+func checkPanic[S comparable](t *testing.T, setup fixturetest.Setup, m schedtest.Machine[S], held func(S) bool) {
 	t.Helper()
 	for _, opts := range failureOptions() {
 		f := escaped(t, m, opts)
@@ -58,20 +58,20 @@ func checkPanic[S comparable](t *testing.T, setup fixturetest.Setup, m st.Machin
 		if held == nil {
 			t.Fatal("missing probe for deferred unlock")
 		}
-		if _, err := m.Explore(st.Options{Schedule: "0,0,0"}); err != nil {
+		if _, err := m.Explore(schedtest.Options{Schedule: "0,0,0"}); err != nil {
 			t.Fatal(err)
 		}
 		schedules = []string{"0,0.1,0", "0,0.2,0", "0,0.3,0", "0,0.4,0", "0,0.5,0,0", "0,0.6,0"}
 	}
-	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
-		ref, err := st.ManagedFixture(cfg, setup)
+	for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelCompare}} {
+		ref, err := schedtest.ManagedFixture(cfg, setup)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, schedule := range schedules {
-			a := escaped(t, ref, st.Options{Schedule: schedule})
-			b := escaped(t, m, st.Options{Schedule: st.Schedule(a.Path)})
-			c := escaped(t, ref, st.Options{Schedule: st.Schedule(b.Path)})
+			a := escaped(t, ref, schedtest.Options{Schedule: schedule})
+			b := escaped(t, m, schedtest.Options{Schedule: schedtest.Schedule(a.Path)})
+			c := escaped(t, ref, schedtest.Options{Schedule: schedtest.Schedule(b.Path)})
 			if a.Cause != b.Cause || c.Cause != b.Cause || !slices.Equal(a.Path, b.Path) || !slices.Equal(c.Path, b.Path) {
 				t.Fatalf("%s: %#v %#v %#v", schedule, a, b, c)
 			}

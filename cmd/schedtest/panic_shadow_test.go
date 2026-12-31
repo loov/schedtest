@@ -12,12 +12,12 @@ type Box[T any] int`,
 		"local_test.go": `//go:build shadow
 
 package shadow
-import ("os";"testing";st "github.com/loov/schedtest"; "github.com/loov/schedtest/native")
+import ("os";"testing";"github.com/loov/schedtest"; "github.com/loov/schedtest/native")
 func one() any { type Code int; return Box[Code](1) }
 func two() any { type Code int; return Box[Code](1) }
 func TestBoom(t *testing.T) {
- native.Check(t, func(s *st.Scenario) {
-  s.Go("panic",func(a *st.Actor){
+ native.Check(t, func(s *schedtest.Scenario) {
+  s.Go("panic",func(a *schedtest.Actor){
    switch os.Getenv("PAYLOAD") {
    case "one": panic(one())
    case "two": panic(two())
@@ -25,7 +25,7 @@ func TestBoom(t *testing.T) {
    default: type Code int;panic(Code(1))
    }
   })
- },st.Options{})
+ },schedtest.Options{})
 }`,
 	})
 	for _, pair := range [][2]string{{"global", "local"}, {"one", "two"}} {

@@ -6,17 +6,17 @@ import (
 	"testing"
 	"unsafe"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/search/visited"
 )
 
 func TestFrameBoundary(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		t.Run("bounds", func(t *testing.T) { compareFault(t, DeferredBounds, "finish") })
 		t.Run("divide", func(t *testing.T) { compareFault(t, DeferredDivide, "last") })
 		for _, tc := range []struct {
 			name  string
-			setup func(*st.Scenario)
+			setup func(*schedtest.Scenario)
 			runs  int
 		}{
 			{"recover", RecoveredResult, 4},
@@ -24,12 +24,12 @@ func TestFrameBoundary(t *testing.T) {
 			{"recover-writes", RecoveryWrites, 4},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
-					m, err := (st.ModelConfig{Mode: mode}).Compile(tc.setup)
+				for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference, schedtest.ModelCompare} {
+					m, err := (schedtest.ModelConfig{Mode: mode}).Compile(tc.setup)
 					if err != nil {
 						t.Fatal(mode, err)
 					}
-					got, err := m.Explore(st.Options{Exhaustive: true})
+					got, err := m.Explore(schedtest.Options{Exhaustive: true})
 					if err != nil || !got.Complete || got.Runs != tc.runs {
 						t.Fatal(mode, got, err)
 					}
@@ -38,7 +38,7 @@ func TestFrameBoundary(t *testing.T) {
 		}
 		for _, tc := range []struct {
 			name                string
-			setup               func(*st.Scenario)
+			setup               func(*schedtest.Scenario)
 			states, steps, runs int
 			size                uintptr
 		}{
@@ -55,8 +55,8 @@ func TestFrameBoundary(t *testing.T) {
 			{"trees", Trees, 5, 5, 1, unsafe.Sizeof(snapshot_Trees_worldSSA{})},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				st.Check(t, tc.setup, st.Options{Compact: true, Audit: true})
-				m, err := st.Compile(tc.setup)
+				schedtest.Check(t, tc.setup, schedtest.Options{Compact: true, Audit: true})
+				m, err := schedtest.Compile(tc.setup)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -64,12 +64,12 @@ func TestFrameBoundary(t *testing.T) {
 				// live in pages with one index slot per snapshot.
 				want := 2*tc.size + unsafe.Sizeof(m.Initial)
 				if tc.size > visited.MaxInlineKey {
-					want = tc.size + unsafe.Sizeof(visited.Slot[st.ModelState]{})
+					want = tc.size + unsafe.Sizeof(visited.Slot[schedtest.ModelState]{})
 				}
 				if m.StorageBytes() != int64(want) {
 					t.Fatalf("initial storage = %d, want %d", m.StorageBytes(), want)
 				}
-				for _, opts := range []st.Options{{}, {Storage: func(st.StorageStats) {}}} {
+				for _, opts := range []schedtest.Options{{}, {Storage: func(schedtest.StorageStats) {}}} {
 					got, err := m.Explore(opts)
 					if err != nil || !got.Complete || got.States != tc.states || got.Steps != tc.steps || got.Runs != tc.runs {
 						t.Fatal(got, err)
@@ -84,7 +84,7 @@ func TestFrameBoundary(t *testing.T) {
 						if n == 0 {
 							break
 						}
-						c := st.Choice{Actor: id, Label: label}
+						c := schedtest.Choice{Actor: id, Label: label}
 						next := m.Resume(s, c)
 						if again := m.Resume(s, c); again != next || m.Check(next) != nil {
 							t.Fatal("unstable return", s, c, next, again)
@@ -99,26 +99,26 @@ func TestFrameBoundary(t *testing.T) {
 
 // Replay the same failing prefix through both full-copy views. The
 // tracked path must preserve the fault until the last cleanup step.
-func compareFault(t *testing.T, setup func(*st.Scenario), last string) {
+func compareFault(t *testing.T, setup func(*schedtest.Scenario), last string) {
 	t.Helper()
-	var want *st.Failure
-	var opts st.Options
-	for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
-		m, err := (st.ModelConfig{Mode: mode}).Compile(setup)
+	var want *schedtest.Failure
+	var opts schedtest.Options
+	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference, schedtest.ModelCompare} {
+		m, err := (schedtest.ModelConfig{Mode: mode}).Compile(setup)
 		if err != nil {
 			t.Fatal(mode, err)
 		}
 		_, err = m.Explore(opts)
-		got, ok := errors.AsType[*st.Failure](err)
+		got, ok := errors.AsType[*schedtest.Failure](err)
 		if !ok || len(got.Path) == 0 || got.Path[len(got.Path)-1].Label != last {
 			t.Fatal(mode, err)
 		}
-		if _, ok := errors.AsType[st.ModelPanic](got.Cause); !ok {
+		if _, ok := errors.AsType[schedtest.ModelPanic](got.Cause); !ok {
 			t.Fatal(mode, got.Cause)
 		}
 		if want == nil {
 			want = got
-			opts.Schedule = st.Schedule(want.Path)
+			opts.Schedule = schedtest.Schedule(want.Path)
 		} else if !slices.Equal(got.Path, want.Path) || got.Cause != want.Cause {
 			t.Fatal(mode, got, want)
 		}

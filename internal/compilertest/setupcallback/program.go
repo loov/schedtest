@@ -3,7 +3,7 @@ package setupcallback
 import (
 	"encoding/hex"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 type callback = func(int) int
@@ -12,31 +12,31 @@ func double(n int) int { return 2 * n }
 
 func inc[T ~int](n T) T { return n + 1 }
 
-func register(s *st.Scenario, f callback) {
+func register(s *schedtest.Scenario, f callback) {
 	alias := f
-	s.Go("worker", func(a *st.Actor) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		a.Choose("pick", alias(2))
 	})
 }
 
 // Only the function value distinguishes the two registrations.
-func Distinct(s *st.Scenario) {
+func Distinct(s *schedtest.Scenario) {
 	register(s, double)
 	register(s, func(n int) int { return n + 1 })
 }
 
-func relay[T ~int](s *st.Scenario, f callback, _ T) {
+func relay[T ~int](s *schedtest.Scenario, f callback, _ T) {
 	register(s, f)
 }
 
-func Loop(s *st.Scenario) {
+func Loop(s *schedtest.Scenario) {
 	for i := range 2 {
 		relay(s, inc[int], i)
 	}
 }
 
-func schedule(s *st.Scenario, f func(*st.Actor, int) int) {
-	s.Go("worker", func(a *st.Actor) {
+func schedule(s *schedtest.Scenario, f func(*schedtest.Actor, int) int) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		n := a.Choose("count", 2)
 		if f(a, n) != n+1 {
 			panic("lost count")
@@ -44,39 +44,39 @@ func schedule(s *st.Scenario, f func(*st.Actor, int) int) {
 	})
 }
 
-func Pause(s *st.Scenario) {
-	schedule(s, func(a *st.Actor, n int) int {
+func Pause(s *schedtest.Scenario) {
+	schedule(s, func(a *schedtest.Actor, n int) int {
 		a.Step("pause")
 		return n + 1
 	})
 }
 
-func reassign(s *st.Scenario, f callback) {
-	s.Go("worker", func(a *st.Actor) { a.Choose("pick", f(2)) })
+func reassign(s *schedtest.Scenario, f callback) {
+	s.Go("worker", func(a *schedtest.Actor) { a.Choose("pick", f(2)) })
 	f = double
 }
 
-func Mutable(s *st.Scenario) { reassign(s, inc[int]) }
+func Mutable(s *schedtest.Scenario) { reassign(s, inc[int]) }
 
-func mutate(s *st.Scenario, f callback) {
-	s.Go("worker", func(a *st.Actor) {
+func mutate(s *schedtest.Scenario, f callback) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		f = double
 		a.Choose("pick", f(2))
 	})
 }
 
-func ActorStore(s *st.Scenario) { mutate(s, inc[int]) }
+func ActorStore(s *schedtest.Scenario) { mutate(s, inc[int]) }
 
 func replace(p *callback) { *p = double }
 
-func escape(s *st.Scenario, f callback) {
-	s.Go("worker", func(a *st.Actor) { a.Choose("pick", f(2)) })
+func escape(s *schedtest.Scenario, f callback) {
+	s.Go("worker", func(a *schedtest.Actor) { a.Choose("pick", f(2)) })
 	replace(&f)
 }
 
-func Escaped(s *st.Scenario) { escape(s, inc[int]) }
+func Escaped(s *schedtest.Scenario) { escape(s, inc[int]) }
 
-func Captured(s *st.Scenario) {
+func Captured(s *schedtest.Scenario) {
 	width := 1
 	register(s, func(n int) int { return n + width })
 	width++
@@ -84,20 +84,20 @@ func Captured(s *st.Scenario) {
 
 var current = double
 
-func Dynamic(s *st.Scenario) { register(s, current) }
+func Dynamic(s *schedtest.Scenario) { register(s, current) }
 
-func Nil(s *st.Scenario) { register(s, nil) }
+func Nil(s *schedtest.Scenario) { register(s, nil) }
 
-func Foreign(s *st.Scenario) { register(s, hex.EncodedLen) }
+func Foreign(s *schedtest.Scenario) { register(s, hex.EncodedLen) }
 
-func CapturedLoop(s *st.Scenario) {
+func CapturedLoop(s *schedtest.Scenario) {
 	for i := range 2 {
 		width := i
 		relay(s, func(n int) int { return n + width }, i)
 	}
 }
 
-func UnknownCapture(s *st.Scenario) {
+func UnknownCapture(s *schedtest.Scenario) {
 	width := []int{1}
 	register(s, func(n int) int { return n + width[0] })
 }
@@ -112,12 +112,12 @@ func poll(ch chan int) int {
 }
 
 // Both polls inline the same select, each with a different capture.
-func PollTwice(s *st.Scenario) {
+func PollTwice(s *schedtest.Scenario) {
 	left, right := make(chan int), make(chan int)
 	register(s, func(n int) int { return n + poll(left) + poll(right) })
 }
 
-func Blocking(s *st.Scenario) {
+func Blocking(s *schedtest.Scenario) {
 	left, right := make(chan int), make(chan int)
 	register(s, func(n int) int {
 		select {
@@ -131,7 +131,7 @@ func Blocking(s *st.Scenario) {
 
 // Both calls park in the same helper. Only the second channel has a
 // value, so using the actor's first binding for both changes the result.
-func PollReady(s *st.Scenario) {
+func PollReady(s *schedtest.Scenario) {
 	empty, ready := make(chan int), make(chan int, 1)
 	ready <- 3
 	register(s, func(n int) int {

@@ -4,18 +4,18 @@ import (
 	"strconv"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestChangedPackage(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		want := strconv.IntSize/32 + 3
 		if got := count(); got != want {
 			t.Fatalf("host count = %d, want %d", got, want)
 		}
-		got := st.Check(t, func(s *st.Scenario) {
-			s.Go("actor", func(a *st.Actor) { a.Choose("pick", count()) })
-		}, st.Options{})
+		got := schedtest.Check(t, func(s *schedtest.Scenario) {
+			s.Go("actor", func(a *schedtest.Actor) { a.Choose("pick", count()) })
+		}, schedtest.Options{})
 		if !got.Complete || got.Runs != want {
 			t.Fatal("default setup", got)
 		}

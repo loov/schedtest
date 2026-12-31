@@ -3,15 +3,15 @@ package selectcase
 import (
 	"sync/atomic"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 // The named constant and the inner panic have the same printed value.
 // Each deferred store suspends, including the one after the final panic.
-func Replacement(s *st.Scenario) {
+func Replacement(s *schedtest.Scenario) {
 	var count atomic.Int32
 	data := []int{9}
-	s.Go("run", func(a *st.Actor) {
+	s.Go("run", func(a *schedtest.Actor) {
 		defer count.Store(1)
 		defer func() { panic(panicAlias(3)) }()
 		defer count.Store(2)
@@ -28,8 +28,8 @@ func Replacement(s *st.Scenario) {
 	})
 }
 
-func RecoverReplacement(s *st.Scenario) {
-	s.Go("run", func(*st.Actor) {
+func RecoverReplacement(s *schedtest.Scenario) {
+	s.Go("run", func(*schedtest.Actor) {
 		defer consume()
 		defer latePanic()
 		panic("body")
@@ -38,24 +38,24 @@ func RecoverReplacement(s *st.Scenario) {
 
 // The deferred panic replaces a normal return and is itself recovered.
 // Only one actor exit should remain after expanding RunDefers.
-func RecoverOnReturn(s *st.Scenario) {
-	s.Go("run", func(a *st.Actor) {
+func RecoverOnReturn(s *schedtest.Scenario) {
+	s.Go("run", func(a *schedtest.Actor) {
 		defer consume()
 		defer latePanic()
 		a.Step("before return")
 	})
 }
 
-func ReplaceRecovery(s *st.Scenario) {
-	s.Go("run", func(*st.Actor) {
+func ReplaceRecovery(s *schedtest.Scenario) {
+	s.Go("run", func(*schedtest.Actor) {
 		defer latePanic()
 		defer consume()
 		panic("body")
 	})
 }
 
-func LateEffect(s *st.Scenario) {
-	s.Go("run", func(a *st.Actor) {
+func LateEffect(s *schedtest.Scenario) {
+	s.Go("run", func(a *schedtest.Actor) {
 		defer func() {
 			a.Step("later")
 			panic(1)
@@ -69,15 +69,15 @@ func ignoredEffect() {
 	panic("changed")
 }
 
-func LateCall(s *st.Scenario) {
-	s.Go("run", func(*st.Actor) {
+func LateCall(s *schedtest.Scenario) {
+	s.Go("run", func(*schedtest.Actor) {
 		defer ignoredEffect()
 		panic("body")
 	})
 }
 
-func RepeatedPanic(s *st.Scenario) {
-	s.Go("run", func(*st.Actor) {
+func RepeatedPanic(s *schedtest.Scenario) {
+	s.Go("run", func(*schedtest.Actor) {
 		for range 2 {
 			defer latePanic()
 		}
@@ -85,27 +85,27 @@ func RepeatedPanic(s *st.Scenario) {
 	})
 }
 
-func LatePointer(s *st.Scenario) {
-	s.Go("run", func(*st.Actor) {
+func LatePointer(s *schedtest.Scenario) {
+	s.Go("run", func(*schedtest.Actor) {
 		defer func() { panic((*int)(nil)) }()
 		panic(1)
 	})
 }
 
-func raiseOnReturn(a *st.Actor) {
+func raiseOnReturn(a *schedtest.Actor) {
 	defer latePanic()
 	a.Step("later")
 }
 
-func HelperReplacement(s *st.Scenario) {
-	s.Go("run", func(a *st.Actor) {
+func HelperReplacement(s *schedtest.Scenario) {
+	s.Go("run", func(a *schedtest.Actor) {
 		raiseOnReturn(a)
 		a.Step("after")
 	})
 }
 
-func ConditionalReplacement(s *st.Scenario) {
-	s.Go("run", func(a *st.Actor) {
+func ConditionalReplacement(s *schedtest.Scenario) {
+	s.Go("run", func(a *schedtest.Actor) {
 		if a.Choose("attach", 2) == 1 {
 			defer latePanic()
 		}
@@ -114,15 +114,15 @@ func ConditionalReplacement(s *st.Scenario) {
 	})
 }
 
-func panicNilError(a *st.Actor) {
+func panicNilError(a *schedtest.Actor) {
 	var err error
 	a.Step("before")
 	panic(err)
 }
 
-func NilAfterCleanup(s *st.Scenario) {
+func NilAfterCleanup(s *schedtest.Scenario) {
 	var value atomic.Int32
-	s.Go("run", func(a *st.Actor) {
+	s.Go("run", func(a *schedtest.Actor) {
 		defer value.Store(1)
 		panicNilError(a)
 	})

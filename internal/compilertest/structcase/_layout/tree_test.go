@@ -3,12 +3,12 @@ package structcase
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestSilentRootLayout(t *testing.T) {
 	m := snapshot_SilentRoot_machineSSA()
-	s := m.Resume(m.Initial, st.Choice{Label: "caller"})
+	s := m.Resume(m.Initial, schedtest.Choice{Label: "caller"})
 	if label, count := m.Offer(s, 0); label != "branch" || count != 1 {
 		t.Fatal("wrong pause", label, count)
 	}
@@ -16,8 +16,8 @@ func TestSilentRootLayout(t *testing.T) {
 	if branch.Unknown || writer.Unknown || branch.Read&writer.Write == 0 || branch.Write&writer.Write == 0 {
 		t.Fatal("lost access after silent return", branch, writer)
 	}
-	b := st.Choice{Label: "branch"}
-	w := st.Choice{Actor: 1, Label: "writer"}
+	b := schedtest.Choice{Label: "branch"}
+	w := schedtest.Choice{Actor: 1, Label: "writer"}
 	after := m.Resume(m.Resume(s, b), w).Shared.X0
 	before := m.Resume(m.Resume(s, w), b).Shared.X0
 	if after != [2]int{0, 7} || before != [2]int{0, 10} {
@@ -32,7 +32,7 @@ func TestSilentTreeLayout(t *testing.T) {
 		if label, n := m.Offer(s, 0); label != step || n != 1 {
 			t.Fatal("wrong step", label, n, s)
 		}
-		s = m.Resume(s, st.Choice{Label: step})
+		s = m.Resume(s, schedtest.Choice{Label: step})
 	}
 	if label, n := m.Offer(s, 0); label != "branch" || n != 1 {
 		t.Fatal("missing last branch", label, n, s)
@@ -41,8 +41,8 @@ func TestSilentTreeLayout(t *testing.T) {
 	if a.Unknown || b.Unknown || a.Write&b.Write == 0 {
 		t.Fatal("silent child hid the conflicting return store", a, b)
 	}
-	caller := st.Choice{Label: "branch"}
-	writer := st.Choice{Actor: 1, Label: "writer"}
+	caller := schedtest.Choice{Label: "branch"}
+	writer := schedtest.Choice{Actor: 1, Label: "writer"}
 	if m.Resume(m.Resume(s, writer), caller).Shared.X0 != 8 || m.Resume(m.Resume(s, caller), writer).Shared.X0 != -1 {
 		t.Fatal("wrong stores on return")
 	}

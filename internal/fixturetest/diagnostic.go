@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 // RejectAtSource requires the diagnostic to point into the setup file.
@@ -22,7 +22,7 @@ func SharedRejectAtSource(t *testing.T, setups ...Setup) {
 }
 
 // RejectCaseAtSource checks a named setup with a case input.
-func RejectCaseAtSource[C any](t *testing.T, setup func(*st.Scenario, C)) {
+func RejectCaseAtSource[C any](t *testing.T, setup func(*schedtest.Scenario, C)) {
 	t.Helper()
 	k := identify(setup, false)
 	checkSource(t, k, k.pc)

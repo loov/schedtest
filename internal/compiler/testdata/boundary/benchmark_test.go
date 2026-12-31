@@ -4,18 +4,18 @@ import (
 	"os"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func BenchmarkCounter(b *testing.B) {
-	st.RunBenchmark(b, func(b *testing.B) {
-		m, err := st.Compile(count)
+	schedtest.RunBenchmark(b, func(b *testing.B) {
+		m, err := schedtest.Compile(count)
 		if err != nil {
 			b.Fatal(err)
 		}
 		b.ReportAllocs()
 		for b.Loop() {
-			if stats, err := m.Explore(st.Options{}); err != nil || !stats.Complete {
+			if stats, err := m.Explore(schedtest.Options{}); err != nil || !stats.Complete {
 				b.Fatal(stats, err)
 			}
 		}
@@ -24,21 +24,21 @@ func BenchmarkCounter(b *testing.B) {
 }
 
 func BenchmarkRows(b *testing.B) {
-	st.RunBenchmark(b, func(b *testing.B) {
+	schedtest.RunBenchmark(b, func(b *testing.B) {
 		for _, name := range []string{"left", "right", "excluded"} {
 			b.Run(name, func(b *testing.B) {
 				if os.Getenv("BOUNDARY_SELECT") != "" && (name != "left" || !testing.Short() || !*enabled) {
 					b.Fatal("unexpected selection", b.Name())
 				}
-				m, err := st.Compile(func(s *st.Scenario) {
-					s.Go("worker", func(a *st.Actor) { a.Step("pause") })
+				m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+					s.Go("worker", func(a *schedtest.Actor) { a.Step("pause") })
 				})
 				if err != nil {
 					b.Fatal(err)
 				}
 				b.ResetTimer()
 				for range b.N {
-					if got, err := m.Explore(st.Options{}); err != nil || got.Steps != 2 {
+					if got, err := m.Explore(schedtest.Options{}); err != nil || got.Steps != 2 {
 						b.Fatal(got, err)
 					}
 				}
@@ -49,7 +49,7 @@ func BenchmarkRows(b *testing.B) {
 }
 
 func BenchmarkResult(b *testing.B) {
-	st.RunBenchmark(b, func(b *testing.B) {
+	schedtest.RunBenchmark(b, func(b *testing.B) {
 		switch os.Getenv("BOUNDARY_MASK") {
 		case "cleanup":
 			b.Cleanup(func() { b.Error("benchmark cleanup failed") })
@@ -60,7 +60,7 @@ func BenchmarkResult(b *testing.B) {
 		case "skip":
 			b.Skip("intentional benchmark skip")
 		case "scenario":
-			st.Check(b, unsupported, st.Options{})
+			schedtest.Check(b, unsupported, schedtest.Options{})
 		default:
 			for b.Loop() {
 			}

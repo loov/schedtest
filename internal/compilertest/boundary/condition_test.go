@@ -5,24 +5,24 @@ import (
 	"sync"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestCaseCondition(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		for _, skip := range []bool{false, true} {
-			m, err := st.CompileCase(skip, func(s *st.Scenario, skip bool) {
+			m, err := schedtest.CompileCase(skip, func(s *schedtest.Scenario, skip bool) {
 				var mu sync.Mutex
 				c := sync.NewCond(&mu)
 				var open bool
-				s.Go("wait", func(*st.Actor) {
+				s.Go("wait", func(*schedtest.Actor) {
 					mu.Lock()
 					for !open {
 						c.Wait()
 					}
 					mu.Unlock()
 				})
-				s.Go("open", func(*st.Actor) {
+				s.Go("open", func(*schedtest.Actor) {
 					mu.Lock()
 					open = true
 					if !skip {
@@ -34,19 +34,19 @@ func TestCaseCondition(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			stats, err := m.Explore(st.Options{Exhaustive: true})
+			stats, err := m.Explore(schedtest.Options{Exhaustive: true})
 			if !skip {
 				if err != nil || !stats.Complete || stats.Runs != 7 {
 					t.Fatal(stats, err)
 				}
 				continue
 			}
-			f, ok := errors.AsType[*st.Failure](err)
-			if !ok || f.Cause != st.Deadlock(0) {
+			f, ok := errors.AsType[*schedtest.Failure](err)
+			if !ok || f.Cause != schedtest.Deadlock(0) {
 				t.Fatal(err)
 			}
-			_, err = m.Explore(st.Options{Schedule: st.Schedule(f.Reproducer())})
-			r, ok := errors.AsType[*st.Failure](err)
+			_, err = m.Explore(schedtest.Options{Schedule: schedtest.Schedule(f.Reproducer())})
+			r, ok := errors.AsType[*schedtest.Failure](err)
 			if !ok || r.Cause != f.Cause {
 				t.Fatal(f, err)
 			}

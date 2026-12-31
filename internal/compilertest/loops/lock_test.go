@@ -3,7 +3,7 @@ package loops
 import (
 	"sync"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 type lockAlias = sync.Mutex
@@ -14,10 +14,10 @@ func add[T ~int](mu *lockAlias, n *T) {
 	mu.Unlock()
 }
 
-func paired(s *st.Scenario) {
+func paired(s *schedtest.Scenario) {
 	var mu lockAlias
 	n := 0
-	s.Group("count", 2, func(*st.Actor) {
+	s.Group("count", 2, func(*schedtest.Actor) {
 		for range 2 {
 			add(&mu, &n)
 		}
@@ -25,19 +25,19 @@ func paired(s *st.Scenario) {
 	s.Invariant(func() bool { return n <= 4 })
 }
 
-func loopUnmatched(s *st.Scenario) {
+func loopUnmatched(s *schedtest.Scenario) {
 	var mu sync.Mutex
-	s.Go("bad", func(*st.Actor) {
+	s.Go("bad", func(*schedtest.Actor) {
 		for range 2 {
 			mu.Lock()
 		}
 	})
 }
 
-func loopInitial(s *st.Scenario) {
+func loopInitial(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	mu.Lock()
-	s.Go("bad", func(*st.Actor) {
+	s.Go("bad", func(*schedtest.Actor) {
 		for range 2 {
 			mu.Unlock()
 			mu.Lock()
@@ -45,9 +45,9 @@ func loopInitial(s *st.Scenario) {
 	})
 }
 
-func loopWrong(s *st.Scenario) {
+func loopWrong(s *schedtest.Scenario) {
 	var mu, other sync.Mutex
-	s.Go("bad", func(*st.Actor) {
+	s.Go("bad", func(*schedtest.Actor) {
 		for range 2 {
 			mu.Lock()
 			other.Unlock()
@@ -55,9 +55,9 @@ func loopWrong(s *st.Scenario) {
 	})
 }
 
-func loopPartial(s *st.Scenario) {
+func loopPartial(s *schedtest.Scenario) {
 	var mu sync.Mutex
-	s.Go("bad", func(a *st.Actor) {
+	s.Go("bad", func(a *schedtest.Actor) {
 		for range 2 {
 			mu.Lock()
 			if a.Step("again") {
@@ -67,9 +67,9 @@ func loopPartial(s *st.Scenario) {
 	})
 }
 
-func loopDeferred(s *st.Scenario) {
+func loopDeferred(s *schedtest.Scenario) {
 	var mu sync.Mutex
-	s.Go("bad", func(*st.Actor) {
+	s.Go("bad", func(*schedtest.Actor) {
 		for range 2 {
 			mu.Lock()
 			defer mu.Unlock()
@@ -77,9 +77,9 @@ func loopDeferred(s *st.Scenario) {
 	})
 }
 
-func loopRead(s *st.Scenario) {
+func loopRead(s *schedtest.Scenario) {
 	var mu sync.RWMutex
-	s.Go("bad", func(*st.Actor) {
+	s.Go("bad", func(*schedtest.Actor) {
 		for range 2 {
 			mu.RLock()
 			mu.RUnlock()
@@ -89,9 +89,9 @@ func loopRead(s *st.Scenario) {
 
 func release(mu *lockAlias) { mu.Unlock() }
 
-func loopBranch(s *st.Scenario) {
+func loopBranch(s *schedtest.Scenario) {
 	var mu sync.Mutex
-	s.Go("both", func(a *st.Actor) {
+	s.Go("both", func(a *schedtest.Actor) {
 		for range 2 {
 			mu.Lock()
 			if a.Choose("path", 2) == 0 {
@@ -103,10 +103,10 @@ func loopBranch(s *st.Scenario) {
 	})
 }
 
-func loopPartialHelper(s *st.Scenario) {
+func loopPartialHelper(s *schedtest.Scenario) {
 	var mu lockAlias
 	lock := &mu
-	s.Go("one", func(a *st.Actor) {
+	s.Go("one", func(a *schedtest.Actor) {
 		for range 2 {
 			lock.Lock()
 			if a.Choose("path", 2) == 0 {

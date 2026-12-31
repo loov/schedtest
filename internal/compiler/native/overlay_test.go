@@ -54,15 +54,15 @@ func (b *Box) put(){ b.mu.Lock(); defer b.mu.Unlock(); b.n++ }
 `
 
 const overlayNative = `package box
-import ("testing"; schedtest "github.com/loov/schedtest/native")
+import ("testing"; "github.com/loov/schedtest/native")
 //schedtest:native
 func TestNative(t *testing.T) {
 	gates := 0
-	schedtest.Search(t, func(r *schedtest.Scheduler) {
+	native.Search(t, func(r *native.Scheduler) {
 		var b Box
-		r.Before = func(c schedtest.Choice){if c.Label=="Box.Add"{gates++}}
-		r.Go(func(a *schedtest.Actor){ b.Add(1) })
-	}, schedtest.Options{Exact:true})
+		r.Before = func(c native.Choice){if c.Label=="Box.Add"{gates++}}
+		r.Go(func(a *native.Actor){ b.Add(1) })
+	}, native.Options{Exact:true})
 	if gates == 0 { t.Fatal("native call was not wrapped") }
 }
 `
@@ -118,14 +118,14 @@ func TestNativeRewriteRejects(t *testing.T) {
 	for name, tc := range map[string]struct{ head, body, want string }{
 		"nested":         {"", `func(){ b.Add(1) }()`, "nested function literals"},
 		"go":             {"", `go b.Add(1)`, "go statements"},
-		"go actor":       {"", "go func(a *st.Actor) { b.Add(1) }(a)", "go statements"},
-		"go actor alias": {"", "worker := func(a *st.Actor) { b.Add(1) }; go worker(a)", "go statements"},
-		"go nested":      {"", "go func(){ func(a *st.Actor){ b.Add(1) }(a) }()", "nested function literals"},
-		"go indirect":    {"type AP = *st.Actor\n", "worker := func(a AP){ b.Add(1) }; go func(){ worker(a) }()", "nested function literals"},
-		"go loop":        {"", "f := func(){for range 2 { func(a *st.Actor){ b.Add(1) }(a) }}; go f()", "nested function literals"},
+		"go actor":       {"", "go func(a *native.Actor) { b.Add(1) }(a)", "go statements"},
+		"go actor alias": {"", "worker := func(a *native.Actor) { b.Add(1) }; go worker(a)", "go statements"},
+		"go nested":      {"", "go func(){ func(a *native.Actor){ b.Add(1) }(a) }()", "nested function literals"},
+		"go indirect":    {"type AP = *native.Actor\n", "worker := func(a AP){ b.Add(1) }; go func(){ worker(a) }()", "nested function literals"},
+		"go loop":        {"", "f := func(){for range 2 { func(a *native.Actor){ b.Add(1) }(a) }}; go f()", "nested function literals"},
 		"dot":            {"", `b.Add(1)`, "by name"},
 		"uintptr":        {"", `uint64, int64 := 1, 2; v := uintptr(uint64 + int64); b.Add(int(v))`, "int64 is shadowed"},
-		"shadowed":       {"", `st := 1; _ = st; b.Add(1)`, "shadowed"},
+		"shadowed":       {"", `native := 1; _ = native; b.Add(1)`, "shadowed"},
 		"generic": {"type G[T any] struct{ mu sync.Mutex }\nfunc (g *G[T]) Add(){ g.mu.Lock(); g.mu.Unlock() }\n",
 			`_ = b; var g G[int]; g.Add()`, "non-generic"},
 		"tuple": {"func (b *Box) Put(x, y int){ b.mu.Lock(); b.n += x*y; b.mu.Unlock() }\nfunc two() (int, int) { return 1, 2 }\n",
@@ -133,14 +133,14 @@ func TestNativeRewriteRejects(t *testing.T) {
 		"parens": {"", `(b.Add)(1)`, "without parentheses"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			imp := `st "github.com/loov/schedtest/native"`
+			imp := `"github.com/loov/schedtest/native"`
 			if name == "dot" {
 				imp = `. "github.com/loov/schedtest/native"`
 			}
 			src := "package box\nimport (\"sync\"; \"testing\"; " + imp + ")\nvar _ sync.Mutex\n" + tc.head +
-				"//schedtest:native\nfunc TestX(t *testing.T) {\n\tst.Search(t, func(r *st.Scheduler) {\n\t\tvar b Box\n\t\tr.Go(func(a *st.Actor) {\n\t\t\t" + tc.body + "\n\t\t})\n\t}, st.Options{})\n}\n"
+				"//schedtest:native\nfunc TestX(t *testing.T) {\n\tnative.Search(t, func(r *native.Scheduler) {\n\t\tvar b Box\n\t\tr.Go(func(a *native.Actor) {\n\t\t\t" + tc.body + "\n\t\t})\n\t}, native.Options{})\n}\n"
 			if name == "dot" {
-				src = strings.ReplaceAll(src, "st.", "")
+				src = strings.ReplaceAll(src, "native.", "")
 			}
 			out, err := rewriteNative(src)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -159,7 +159,7 @@ func TestNativeRewriteReach(t *testing.T) {
 	const reader = "type reader interface{ Load() int64 }\ntype Q struct{ mu sync.Mutex; r reader }\nfunc(q *Q) Pop(){ q.mu.Lock(); defer q.mu.Unlock(); q.r.Load() }\n"
 	const adder = "type adder interface{ Add(int) int }\n"
 	const locked = "type Locked struct{ mu sync.Mutex; c *sync.Cond; ch chan int; n atomic.Int64 }\nfunc (l *Locked) lock() { l.mu.Lock() }\nfunc (l *Locked) unlock() { l.mu.Unlock() }\nfunc (l *Locked) wait() { l.c.Wait() }\nfunc (l *Locked) send() { l.ch <- 1 }\n"
-	const run = "func run(a *st.Actor, f func(*st.Actor)) { f(a) }\n"
+	const run = "func run(a *native.Actor, f func(*native.Actor)) { f(a) }\n"
 	const fault = "type Fault struct{ mu sync.Mutex }\nfunc (f *Fault) Error() string { return \"\" }\n"
 	const name = "type Name struct{ Box }\n"
 	const put = locked + "func (l *Locked) put(i int){ l.ch<-i }\n"
@@ -192,12 +192,12 @@ func TestNativeRewriteReach(t *testing.T) {
 		{"helper", "func twice(b *Box) { b.Add(1); b.Add(1) }\n", "", "twice(b)", add},
 		{"nested helper", "func twice(b *Box) { once(b) }\nfunc once(b *Box) { b.Add(1) }\n", "", "twice(b)", add},
 		{"recursive helper", "func even(b *Box, n int) { if n > 0 { odd(b, n-1) } }\nfunc odd(b *Box, n int) { even(b, n-1); b.Add(1) }\n", "", "even(b, 3)", add},
-		{"go callback", run, "", "go run(a, func(x *st.Actor) { b.Add(1) })", "goroutine"},
-		{"go callback alias", run, "", "f := func(x *st.Actor) { b.Add(1) }; go run(a, f)", "goroutine"},
-		{"go callback generic", "func run[T ~func(*st.Actor)](a *st.Actor, f T){ f(a) }\n", "", "go run(a, func(x *st.Actor){ b.Add(1) })", "goroutine"},
-		{"go callback indirect", run + "func launch(a *st.Actor,b *Box){ run(a,func(x *st.Actor){b.Add(1)}) }\n", "", "go launch(a,b)", "goroutine"},
-		{"go callback slice", "func run(a *st.Actor, fs ...func(*st.Actor)){ for _, f := range fs { f(a) } }\n", "", "fs:=[]func(*st.Actor){func(x *st.Actor){ b.Add(1) }}; go run(a,fs...)", "goroutine"},
-		{"synchronous callback", run, "", "run(a,func(x *st.Actor){ b.Add(1) })", ""},
+		{"go callback", run, "", "go run(a, func(x *native.Actor) { b.Add(1) })", "goroutine"},
+		{"go callback alias", run, "", "f := func(x *native.Actor) { b.Add(1) }; go run(a, f)", "goroutine"},
+		{"go callback generic", "func run[T ~func(*native.Actor)](a *native.Actor, f T){ f(a) }\n", "", "go run(a, func(x *native.Actor){ b.Add(1) })", "goroutine"},
+		{"go callback indirect", run + "func launch(a *native.Actor,b *Box){ run(a,func(x *native.Actor){b.Add(1)}) }\n", "", "go launch(a,b)", "goroutine"},
+		{"go callback slice", "func run(a *native.Actor, fs ...func(*native.Actor)){ for _, f := range fs { f(a) } }\n", "", "fs:=[]func(*native.Actor){func(x *native.Actor){ b.Add(1) }}; go run(a,fs...)", "goroutine"},
+		{"synchronous callback", run, "", "run(a,func(x *native.Actor){ b.Add(1) })", ""},
 		{"helper in go", "func once(b *Box) { b.Add(1) }\n", "", "go once(b)", add},
 		{"deferred helper", "func once(b *Box) { b.Add(1) }\n", "", "defer once(b)", add},
 		{"helper in closure", "func once(b *Box) { b.Add(1) }\n", "", "func() { once(b) }()", add},
@@ -225,13 +225,13 @@ func TestNativeRewriteReach(t *testing.T) {
 		{"closure in a field", "type hook struct{ run func() }\n", "h := hook{run: func() { b.Add(1) }}", "h.run()", add},
 		{"copied foreign field", "", "r.Stop = func() { b.Add(1) }; f := r.Stop", "f()", add},
 		{"foreign field through pointer", "", "r.Stop = func() { b.Add(1) }; p := &r.Stop; f := *p", "f()", add},
-		{"foreign field through helper", "func stop(r *st.Scheduler) func(){ return r.Stop }\n", "r.Stop = func() { b.Add(1) }; f := stop(r)", "f()", add},
+		{"foreign field through helper", "func stop(r *native.Scheduler) func(){ return r.Stop }\n", "r.Stop = func() { b.Add(1) }; f := stop(r)", "f()", add},
 		{"field of another package", "", "r.Stop = func() { b.Add(1) }", "r.Stop()", add},
 		{"range over a method", "func (b *Box) Each(yield func(int) bool) { b.mu.Lock(); b.mu.Unlock(); yield(b.n) }\n", "", "for range b.Each {}", "may run Box.Each"},
-		{"declared actor alias", "type A = st.Actor\nfunc work(a *A) { shared.Add(1) }\nvar shared Box\n", "r.Go(work)", "b.Add(1)", add},
-		{"literal actor alias", "type AP = *st.Actor\nfunc act(b *Box) { b.Add(1) }\n", "r.Go(func(a AP){ act(b) })", "b.Add(1)", add},
-		{"declared actor", "func work(a *st.Actor) { shared.Add(1) }\nvar shared Box\n", "r.Go(work)", "b.Add(1)", add},
-		{"method actor", "func (b *Box) work(a *st.Actor) { b.Add(1) }\n", "r.Go(b.work)", "b.Add(1)", add},
+		{"declared actor alias", "type A = native.Actor\nfunc work(a *A) { shared.Add(1) }\nvar shared Box\n", "r.Go(work)", "b.Add(1)", add},
+		{"literal actor alias", "type AP = *native.Actor\nfunc act(b *Box) { b.Add(1) }\n", "r.Go(func(a AP){ act(b) })", "b.Add(1)", add},
+		{"declared actor", "func work(a *native.Actor) { shared.Add(1) }\nvar shared Box\n", "r.Go(work)", "b.Add(1)", add},
+		{"method actor", "func (b *Box) work(a *native.Actor) { b.Add(1) }\n", "r.Go(b.work)", "b.Add(1)", add},
 		{"native method inside a native method", "func (b *Box) Late() { b.mu.Lock(); b.mu.Unlock(); b.Add(1) }\n", "", "b.Late()", "Late runs Box.Add (box.go:4) without a step of its own"},
 		{"value receiver", "type gauge struct{ n *atomic.Int64 }\nfunc (g gauge) Get() int64 { return g.n.Load() }\n", "g := gauge{new(atomic.Int64)}", "g.Get()", "requires a non-generic pointer method"},
 		{"function that sends", "func send(ch chan int) { ch <- 1 }\n", "ch := make(chan int, 2)", "send(ch)", "may run send (box_test.go:6) without a step"},
@@ -303,9 +303,9 @@ func TestNativeRewriteReach(t *testing.T) {
 		{"deferred unlock", locked + "func (l *Locked) Pop() { mu := &l.mu; mu.Lock(); defer mu.Unlock(); l.wait() }\n", "l := new(Locked)", "l.Pop()", ""},
 		{"helpers under a lock", locked + "func (l *Locked) Pop() { l.lock(); defer l.unlock(); l.wait(); l.n.Add(1) }\n", "l := new(Locked)", "l.Pop()", ""},
 		{"method that does not synchronize", "type plain struct{ n int }\nfunc (p *plain) Bump() { p.n++ }\n", "p := new(plain)", "p.Bump(); f := p.Bump; f(); b.Add(1)", ""},
-		{"cancel parameter", "", "register := func(stop context.CancelFunc) { r.Go(func(a *st.Actor){ b.Add(1); stop(); _, stop = context.WithCancel(t.Context()); stop() }) }; register(func(){b.Add(2)})", "b.Add(3)", add},
-		{"cancel short redeclaration", "type cancel = context.CancelFunc\n", "register := func(stop cancel) { r.Go(func(a *st.Actor){stop()}); if stop!=nil{return}; ctx,stop:=context.WithCancel(t.Context()); _=ctx; stop() }; register(func(){b.Add(2)})", "b.Add(3)", add},
-		{"cancel case variable", "", "switch stop:=any(context.CancelFunc(func(){b.Add(2)})).(type){case context.CancelFunc: r.Go(func(a *st.Actor){stop(); _,stop=context.WithCancel(t.Context()); stop()})}", "b.Add(3)", add},
+		{"cancel parameter", "", "register := func(stop context.CancelFunc) { r.Go(func(a *native.Actor){ b.Add(1); stop(); _, stop = context.WithCancel(t.Context()); stop() }) }; register(func(){b.Add(2)})", "b.Add(3)", add},
+		{"cancel short redeclaration", "type cancel = context.CancelFunc\n", "register := func(stop cancel) { r.Go(func(a *native.Actor){stop()}); if stop!=nil{return}; ctx,stop:=context.WithCancel(t.Context()); _=ctx; stop() }; register(func(){b.Add(2)})", "b.Add(3)", add},
+		{"cancel case variable", "", "switch stop:=any(context.CancelFunc(func(){b.Add(2)})).(type){case context.CancelFunc: r.Go(func(a *native.Actor){stop(); _,stop=context.WithCancel(t.Context()); stop()})}", "b.Add(3)", add},
 		{"cancel via pointer", "func set[T any](p *T, x T){ *p=x }\n", "_, stop:=context.WithCancel(t.Context()); set(&stop,context.CancelFunc(func(){b.Add(2)}))", "stop()", add},
 		{"cancel by range", "", "_, stop:=context.WithCancel(t.Context()); for _,stop=range []context.CancelFunc{func(){b.Add(2)}} {}", "stop()", add},
 		{"cancel local var", "", "f:=func(){b.Add(2)}; f(); var stop context.CancelFunc; _, stop = context.WithCancel(t.Context())", "stop()", ""},
@@ -353,25 +353,25 @@ func TestNativeRewriteReach(t *testing.T) {
 		{"unknown package with quiet methods", name + "type quiet struct{}\nfunc (quiet) Add(int) {}\n", "q := quiet{}", "template.HTMLEscaper(q, 1, \"x\")", ""},
 		{"packages that call no methods", "", "l := stdlist.New(); var v atomic.Value; var p atomic.Pointer[Box]", "l.PushBack(b); v.Store(b); p.Store(b); _ = slices.Contains([]*Box{b}, b); runtime.KeepAlive(b)", ""},
 		{"local callback with any", "", "report := func(v any) {}", "report(b)", ""},
-		{"nested actor", "", "", "r.Go(func(c *st.Actor) { b.Add(1) })", ""},
+		{"nested actor", "", "", "r.Go(func(c *native.Actor) { b.Add(1) })", ""},
 		{"helper without a native call", "func bump(n int) int { return n + 1 }\n", "", "b.Add(bump(1))", ""},
 		{"interface without a native method", "type namer interface{ Name() string }\ntype tag struct{}\nfunc (tag) Name() string { return \"\" }\n", "var i namer = tag{}", "b.Add(len(i.Name()))", ""},
 		{"calls outside actors", "func once(b *Box) { b.Add(1) }\n", "once(b); defer func() { f := b.Add; f(1) }(); t.Cleanup(func() { once(b) }); r.Stop = func() { once(b) }", "ctx, cancel := context.WithCancel(t.Context()); b.Add(1); cancel(); _ = ctx", ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			out, err := rewriteNative(`package box
-import (stdlist "container/list"; "context"; "errors"; "fmt"; "io"; "runtime"; "slices"; "sort"; "strings"; "sync"; "sync/atomic"; "testing"; "text/template"; st "github.com/loov/schedtest/native")
+import (stdlist "container/list"; "context"; "errors"; "fmt"; "io"; "runtime"; "slices"; "sort"; "strings"; "sync"; "sync/atomic"; "testing"; "text/template"; "github.com/loov/schedtest/native")
 var _ sync.Mutex; var _ = stdlist.New; var _ = errors.New; var _ = fmt.Sprint; var _ = io.EOF; var _ = runtime.KeepAlive; var _ = slices.Contains[[]int]; var _ = strings.NewReader; var _ = template.New
 var _ = sort.Sort
 var _ context.Context; var _ atomic.Bool
 ` + tt.head + `//schedtest:native
 func TestX(t *testing.T) {
-	st.Search(t, func(r *st.Scheduler) {
+	native.Search(t, func(r *native.Scheduler) {
 		b := new(Box)
 		` + tt.setup + `
-		r.Go(func(a *st.Actor) { b.Add(1) })
-		r.Go(func(a *st.Actor) { ` + tt.body + ` })
-	}, st.Options{})
+		r.Go(func(a *native.Actor) { b.Add(1) })
+		r.Go(func(a *native.Actor) { ` + tt.body + ` })
+	}, native.Options{})
 }
 `)
 			if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want) || !strings.HasPrefix(err.Error(), "box_test.go:")) {
@@ -406,7 +406,7 @@ func TestOverlayNativeMethods(t *testing.T) {
 		{"Plain", "s.n++", 6},
 	} {
 		methods.WriteString("func (s *Set) " + tt.name + "() { " + tt.body + " }\n")
-		runs.WriteString("\tcheck(t, \"" + tt.name + "\", " + strconv.Itoa(tt.paths) + ", func(r *schedtest.Scenario) { s := &Set{ch: make(chan int, 2)}; r.Group(\"w\", 2, func(a *schedtest.Actor) { s.First(); s." + tt.name + "() }) })\n")
+		runs.WriteString("\tcheck(t, \"" + tt.name + "\", " + strconv.Itoa(tt.paths) + ", func(r *native.Scenario) { s := &Set{ch: make(chan int, 2)}; r.Group(\"w\", 2, func(a *native.Actor) { s.First(); s." + tt.name + "() }) })\n")
 	}
 	overlayModule(t, map[string]string{
 		"set.go": `package set
@@ -416,9 +416,9 @@ func (s *Set) First() { s.mu.Lock(); defer s.mu.Unlock(); s.n++ }
 func (s *Set) lock() { s.mu.Lock() }
 ` + methods.String(),
 		"set_test.go": `package set
-import ("testing"; schedtest "github.com/loov/schedtest/native")
-func check(t *testing.T, name string, want int, setup func(*schedtest.Scenario)) {
-	st, err := schedtest.Explore(t, setup, schedtest.Options{Exhaustive: true})
+import ("testing"; "github.com/loov/schedtest/native")
+func check(t *testing.T, name string, want int, setup func(*native.Scenario)) {
+	st, err := native.Explore(t, setup, native.Options{Exhaustive: true})
 	if err != nil || st.Runs != want { t.Errorf("%s: %d paths, want %d: %v", name, st.Runs, want, err) }
 }
 //schedtest:native
@@ -434,19 +434,19 @@ func TestSet(t *testing.T) {
 // that the gate label does not depend on the schedtest import name.
 func TestNativeRewriteLabels(t *testing.T) {
 	out, err := rewriteNative(`package box
-import ("testing"; sched "github.com/loov/schedtest/native")
+import ("testing"; "github.com/loov/schedtest/native")
 type alias = Box
 //schedtest:native
 func TestX(t *testing.T) {
-	sched.Search(t, func(r *sched.Scheduler) {
+	native.Search(t, func(r *native.Scheduler) {
 		var b alias
-		r.Go(func(a *sched.Actor) {
-			r.Go(func(c *sched.Actor) { n := 1; b.Add(n) })
+		r.Go(func(a *native.Actor) {
+			r.Go(func(c *native.Actor) { n := 1; b.Add(n) })
 		})
-	}, sched.Options{})
+	}, native.Options{})
 }
 `)
-	if err != nil || !strings.Contains(out, `_schedActor:=c;`) || !strings.Contains(out, `_schedActor.Enter("Box.Add",func(_schedState *sched.State){`) || !strings.Contains(out, `_schedState.Uint64(uint64(n))`) || !strings.Contains(out, `_schedState.Uint64(uint64(_sched0))`) {
+	if err != nil || !strings.Contains(out, `_schedActor:=c;`) || !strings.Contains(out, `_schedActor.Enter("Box.Add",func(_schedState *native.State){`) || !strings.Contains(out, `_schedState.Uint64(uint64(n))`) || !strings.Contains(out, `_schedState.Uint64(uint64(_sched0))`) {
 		t.Fatal(err, out)
 	}
 }
@@ -460,22 +460,22 @@ type Index uintptr
 func (b *Box) Put(n uintptr, i Index) { b.Add(int(n) + int(i)) }
 `,
 		"box_test.go": `package box
-import ("testing"; sched "github.com/loov/schedtest/native")
+import ("testing"; "github.com/loov/schedtest/native")
 //schedtest:native
 func TestShadow(t *testing.T) {
 	gated := false
-	sched.Search(t, func(r *sched.Scheduler) {
+	native.Search(t, func(r *native.Scheduler) {
 		var b Box
-		r.Before = func(c sched.Choice) { if c.Label == "Box.Put" { gated = true } }
-		r.State = func(s *sched.State) { s.Int(b.n) }
-		r.Go(func(a *sched.Actor) {
+		r.Before = func(c native.Choice) { if c.Label == "Box.Put" { gated = true } }
+		r.State = func(s *native.State) { s.Int(b.n) }
+		r.Go(func(a *native.Actor) {
 			type label string
 			text := label("x")
 			uint64 := len(text)
 			index := Index(uint64)
 			b.Put(uintptr(uint64), index)
 		})
-	}, sched.Options{})
+	}, native.Options{})
 	if !gated { t.Fatal("native call was not wrapped") }
 }
 `,
@@ -569,18 +569,18 @@ func (b *box) add(n int) {
 // A sibling file can supply an actor without opting in to native rewriting.
 func TestNativeSiblingActor(t *testing.T) {
 	const actor = `package box
-import st "github.com/loov/schedtest/native"
+import "github.com/loov/schedtest/native"
 var shared Box
-var worker = func(a *st.Actor) { shared.Add(1) }
+var worker = func(a *native.Actor) { shared.Add(1) }
 `
 	const setup = `package box
-import ("testing"; st "github.com/loov/schedtest/native")
+import ("testing"; "github.com/loov/schedtest/native")
 //schedtest:native
 func TestX(t *testing.T) {
- st.Search(t, func(r *st.Scheduler) {
+ native.Search(t, func(r *native.Scheduler) {
    r.Go(worker)
-   r.Go(func(a *st.Actor){shared.Add(2)})
- }, st.Options{})
+   r.Go(func(a *native.Actor){shared.Add(2)})
+ }, native.Options{})
 }
 `
 	for _, tc := range []struct{ name, code, want string }{
@@ -666,14 +666,14 @@ func Store(f func(int) int) { saved = f }
 func Load() func(int) int { return saved }
 `,
 				"box_test.go": `package box
-import ("testing";"example.test/overlay/other";st "github.com/loov/schedtest/native")
+import ("testing";"example.test/overlay/other";"github.com/loov/schedtest/native")
 //schedtest:native
 func TestX(t *testing.T) {
-	st.Search(t, func(r *st.Scheduler) {
+	native.Search(t, func(r *native.Scheduler) {
 		b := new(Box)
 		` + tt.setup + `
-		r.Go(func(a *st.Actor){ b.Add(1); ` + tt.expr + ` })
-	},st.Options{})
+		r.Go(func(a *native.Actor){ b.Add(1); ` + tt.expr + ` })
+	},native.Options{})
 }
 `,
 			})
@@ -694,21 +694,21 @@ func TestNativeActorCapture(t *testing.T) {
 		"number/number.go": "package _sched_Actor\nconst One=1\n",
 		"box.go":           overlayBox,
 		"box_test.go": `package box
-import ("testing"; st "github.com/loov/schedtest/native"; "example.test/overlay/number")
+import ("testing"; "github.com/loov/schedtest/native"; "example.test/overlay/number")
 func clearPtr[T any](p **T){ *p=nil }
 //schedtest:native
 func TestActor(t *testing.T){
- for name, run := range map[string]func(*Box) func(*st.Actor){
-  "direct":func(b *Box) func(*st.Actor){return func(a *st.Actor){b.Add(_sched_Actor.One); a=nil; b.Add(2)}},
-  "deferred":func(b *Box) func(*st.Actor){return func(a *st.Actor){b.Add(1); defer b.Add(2); a=nil}},
-  "address":func(b *Box) func(*st.Actor){return func(a *st.Actor){_schedActor:=&a; clearPtr(_schedActor); b.Add(3)}},
+ for name, run := range map[string]func(*Box) func(*native.Actor){
+  "direct":func(b *Box) func(*native.Actor){return func(a *native.Actor){b.Add(_sched_Actor.One); a=nil; b.Add(2)}},
+  "deferred":func(b *Box) func(*native.Actor){return func(a *native.Actor){b.Add(1); defer b.Add(2); a=nil}},
+  "address":func(b *Box) func(*native.Actor){return func(a *native.Actor){_schedActor:=&a; clearPtr(_schedActor); b.Add(3)}},
  } {
   t.Run(name,func(t *testing.T){
    var b *Box
-   st.Search(t,func(r *st.Scheduler){
+   native.Search(t,func(r *native.Scheduler){
     b=new(Box)
     r.Go(run(b))
-   },st.Options{})
+   },native.Options{})
    if b.n!=3 {t.Fatalf("sum = %d",b.n)}
   })
  }
@@ -734,21 +734,21 @@ type Box struct{ ch chan int; waiting bool }
 func (b *Box) Wait() bool { b.waiting=true; _,ok:=<-b.ch; return ok }
 `,
 				"box_test.go": `package box
-import ("testing"; st "github.com/loov/schedtest/native")
+import ("testing"; "github.com/loov/schedtest/native")
 //schedtest:native
 func TestWait(t *testing.T){
- st.Search(t,func(r *st.Scheduler){
+ native.Search(t,func(r *native.Scheduler){
   b:=&Box{ch:make(chan int)}
   r.Stop=func(){close(b.ch)}
-  r.State=func(s *st.State){s.Bool(b.waiting)}
-  r.Go(func(a *st.Actor){
+  r.State=func(s *native.State){s.Bool(b.waiting)}
+  r.Go(func(a *native.Actor){
 ` + line + `
    if a.Choose("branch",2)==0 { b.Wait(); return }; if b.Wait(){panic("second branch")}
   })
-  r.Go(func(a *st.Actor){
+  r.Go(func(a *native.Actor){
    if a.Await("wake",func()int{if b.waiting{return 1}; return 0})>=0 { b.ch<-1 }
   })
- },st.Options{Exact:true})
+ },native.Options{Exact:true})
 }
 `,
 			})
@@ -763,18 +763,18 @@ func TestWait(t *testing.T){
 // launch that callback on another goroutine sharing the caller's gate.
 func TestNativeSiblingLaunch(t *testing.T) {
 	const setup = `package box
-import ("testing"; st "github.com/loov/schedtest/native")
+import ("testing"; "github.com/loov/schedtest/native")
 //schedtest:native
 func TestX(t *testing.T) {
- st.Search(t, func(r *st.Scheduler) {
+ native.Search(t, func(r *native.Scheduler) {
    b := new(Box)
-   r.Go(func(a *st.Actor){ launch(a,func(x *st.Actor){ b.Add(1) }) })
- }, st.Options{})
+   r.Go(func(a *native.Actor){ launch(a,func(x *native.Actor){ b.Add(1) }) })
+ }, native.Options{})
 }
 `
 	const header = `package box
-import st "github.com/loov/schedtest/native"
-func launch(a *st.Actor, f func(*st.Actor)) {`
+import "github.com/loov/schedtest/native"
+func launch(a *native.Actor, f func(*native.Actor)) {`
 	for _, tc := range []struct {
 		name, body string
 		safe       bool
@@ -782,7 +782,7 @@ func launch(a *st.Actor, f func(*st.Actor)) {`
 		{"direct", "go f(a)", false},
 		{"alias", "g:=f; go g(a)", false},
 		{"closure", "go func(){f(a)}()", false},
-		{"helper", "go invoke(a,f)};func invoke(a *st.Actor,f func(*st.Actor)){f(a)", false},
+		{"helper", "go invoke(a,f)};func invoke(a *native.Actor,f func(*native.Actor)){f(a)", false},
 		{"sync", "f(a)", true},
 		{"unrelated", "go func(){}();f(a)", true},
 	} {
@@ -805,13 +805,13 @@ func TestNativeSharedActors(t *testing.T) {
 	overlayModule(t, map[string]string{
 		"box.go": overlayBox,
 		"actors_test.go": `package box
-import st "github.com/loov/schedtest"
-type worker = st.Actor
+import "github.com/loov/schedtest"
+type worker = schedtest.Actor
 //schedtest:native
-func setup(s *st.Scenario) {
+func setup(s *schedtest.Scenario) {
 	var b Box
 	s.Go("one", func(a *worker) { b.Add(1) })
-	s.Go("two", func(a *st.Actor) { b.Add(2) })
+	s.Go("two", func(a *schedtest.Actor) { b.Add(2) })
 }
 `,
 		"native_test.go": `package box
@@ -839,14 +839,14 @@ func TestNativeErasedCallback(t *testing.T) {
 		"box.go":         "package box\nimport \"sync\"\ntype box struct{mu sync.Mutex}\nfunc(b *box)put(){b.mu.Lock();b.mu.Unlock()}",
 		"other/other.go": "package other\ntype Holder struct{ Fn func() }\nfunc Invoke(h any){h.(Holder).Fn()}",
 		"box_test.go": `package box
-import ("testing";"example.test/overlay/other";st "github.com/loov/schedtest/native")
+import ("testing";"example.test/overlay/other";"github.com/loov/schedtest/native")
 //schedtest:native
 func TestX(t *testing.T) {
-	st.Search(t, func(r *st.Scheduler) {
+	native.Search(t, func(r *native.Scheduler) {
 		b:=new(box)
 		var h any=other.Holder{Fn:b.put}
-		r.Go(func(a *st.Actor){ b.put(); other.Invoke(h) })
-	},st.Options{})
+		r.Go(func(a *native.Actor){ b.put(); other.Invoke(h) })
+	},native.Options{})
 }
 `,
 	})

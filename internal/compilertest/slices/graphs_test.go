@@ -3,13 +3,13 @@ package slices
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestGraphs(t *testing.T) {
 	for _, tc := range []struct {
 		name                     string
-		fn                       func(*st.Scenario)
+		fn                       func(*schedtest.Scenario)
 		states, steps, runs, all int
 	}{
 		{"Push", Push, 151, 200, 73, 280},
@@ -19,16 +19,16 @@ func TestGraphs(t *testing.T) {
 		{"Mutual", Mutual, 15, 24, 10, 20},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
+			for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelCompare}} {
 				m, err := cfg.Compile(tc.fn)
 				if err != nil {
 					t.Fatal(err)
 				}
-				got, err := m.Explore(st.Options{})
+				got, err := m.Explore(schedtest.Options{})
 				if err != nil || !got.Complete {
 					t.Fatal(got, err)
 				}
-				if cfg.Mode == st.ModelCompare {
+				if cfg.Mode == schedtest.ModelCompare {
 					if got.Runs != tc.all {
 						t.Fatal(got)
 					}

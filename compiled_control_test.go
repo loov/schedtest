@@ -42,18 +42,18 @@ func TestCompiledDeferLimits(t *testing.T) {
 	}
 	src := []byte(`package structcase
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 `)
 	for _, tc := range cases {
 		src = fmt.Appendf(src, `
-func deferred%[1]s(a *st.Actor, in <-chan int, data []int) (n int) {
+func deferred%[1]s(a *schedtest.Actor, in <-chan int, data []int) (n int) {
 	%[2]s
 }
-func Use%[1]s(s *st.Scenario) {
+func Use%[1]s(s *schedtest.Scenario) {
 	in := make(chan int,1)
 	in <- 5
 	data := []int{1,2}
-	s.Go("caller",func(a *st.Actor){deferred%[1]s(a,in,data)})
+	s.Go("caller",func(a *schedtest.Actor){deferred%[1]s(a,in,data)})
 }
 `, tc.name, tc.body)
 	}
@@ -103,18 +103,18 @@ func TestCompiledRecoveryLimits(t *testing.T) {
 	}
 	src := []byte(`package structcase
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 func indirectRecover() any { return recover() }
 `)
 	for _, tc := range cases {
 		src = fmt.Appendf(src, `
-func recover%[1]s(a *st.Actor) (failed bool) {
+func recover%[1]s(a *schedtest.Actor) (failed bool) {
 	%[2]s
 	if a.Step("fail") { panic("failed") }
 	return false
 }
-func Use%[1]s(s *st.Scenario) {
-	s.Go("caller",func(a *st.Actor){recover%[1]s(a)})
+func Use%[1]s(s *schedtest.Scenario) {
+	s.Go("caller",func(a *schedtest.Actor){recover%[1]s(a)})
 }
 `, tc.name, tc.body)
 	}
@@ -159,7 +159,7 @@ func TestCompiledExpectPanicLimits(t *testing.T) {
 		{"Shadow", "recover:=checkIndirect;defer func(){if recover()==nil{panic(1)}}();panic(1)", false},
 	}
 	src := []byte(`package structcase
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 type alias = int
 func check[T ~int](){if recover()==nil{panic(T(1))}}
 func checkIndirect() any{return recover()}
@@ -167,7 +167,7 @@ func value() int{return 1}
 func consume(){recover()}
 `)
 	for _, tc := range cases {
-		src = fmt.Appendf(src, "func Expect%s(s *st.Scenario){s.Go(\"run\",func(a *st.Actor){%s})}\n", tc.name, tc.body)
+		src = fmt.Appendf(src, "func Expect%s(s *schedtest.Scenario){s.Go(\"run\",func(a *schedtest.Actor){%s})}\n", tc.name, tc.body)
 	}
 	pkg := depthPackage(t, src)
 	for _, tc := range cases {
@@ -231,13 +231,13 @@ func TestCompiledRecoverPayloadLimits(t *testing.T) {
 		{"Assertion", `var got any;func(){defer func(){got=recover()}();panic(1)}(); _=got.(string)`, false},
 	}
 	src := []byte(`package structcase
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 type box = any
 func consumePayload(p *any){*p = nil}
 func indirectPayload() any {return recover()}
 `)
 	for _, tc := range cases {
-		src = fmt.Appendf(src, "func Payload%s(s *st.Scenario){s.Go(\"run\",func(a *st.Actor){%s})}\n", tc.name, tc.body)
+		src = fmt.Appendf(src, "func Payload%s(s *schedtest.Scenario){s.Go(\"run\",func(a *schedtest.Actor){%s})}\n", tc.name, tc.body)
 	}
 	pkg := depthPackage(t, src)
 	for _, tc := range cases {
@@ -258,12 +258,12 @@ func indirectPayload() any {return recover()}
 // the payload. Check that the generated source still builds.
 func TestCompiledPayloadBudget(t *testing.T) {
 	src := []byte(`package structcase
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 `)
 	for _, n := range []int{4, 257} {
 		src = fmt.Appendf(src, `
-func Budget%d(s *st.Scenario) {
- s.Go("actor",func(a *st.Actor){
+func Budget%d(s *schedtest.Scenario) {
+ s.Go("actor",func(a *schedtest.Actor){
   var got any
   func(){
    defer func(){got=recover()}()

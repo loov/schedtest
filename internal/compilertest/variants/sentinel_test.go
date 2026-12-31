@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 var (
@@ -20,8 +20,8 @@ func isAlias[T ~int](n T) bool {
 	return errors.Is(aliasError, firstError) && firstError != nil && emptyError == nil && n >= 0
 }
 
-func identities(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func identities(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		same := os.ErrNotExist == fs.ErrNotExist
 		a.Step("hold")
 		for i := range 2 {
@@ -32,37 +32,37 @@ func identities(s *st.Scenario) {
 	})
 }
 
-func useMethod(s *st.Scenario) {
-	s.Go("method", func(a *st.Actor) { a.Step(firstError.Error()) })
+func useMethod(s *schedtest.Scenario) {
+	s.Go("method", func(a *schedtest.Actor) { a.Step(firstError.Error()) })
 }
 
 func TestSentinels(t *testing.T) {
-	cfg := st.ModelConfig{Sentinels: []string{"os.ErrNotExist", "io/fs.ErrNotExist", "variants.emptyError", "variants.aliasError", "variants.firstError", "variants.secondError"}}
+	cfg := schedtest.ModelConfig{Sentinels: []string{"os.ErrNotExist", "io/fs.ErrNotExist", "variants.emptyError", "variants.aliasError", "variants.firstError", "variants.secondError"}}
 	shared := cfg
 	shared.SharedMemory = true
 	edited := cfg
 	edited.Replace = replace(three).Replace
-	st.RunWithVariants(t, []st.ModelConfig{cfg, shared, edited}, func(t *testing.T) {
-		cfg.Mode = st.ModelCompare
-		cfg.Check(t, identities, st.Options{})
-		for _, c := range []st.ModelConfig{cfg, shared} {
-			if got := c.Check(t, setup, st.Options{}); got.Runs != 2 {
+	schedtest.RunWithVariants(t, []schedtest.ModelConfig{cfg, shared, edited}, func(t *testing.T) {
+		cfg.Mode = schedtest.ModelCompare
+		cfg.Check(t, identities, schedtest.Options{})
+		for _, c := range []schedtest.ModelConfig{cfg, shared} {
+			if got := c.Check(t, setup, schedtest.Options{}); got.Runs != 2 {
 				t.Fatal(got)
 			}
 		}
-		if got := edited.Check(t, setup, st.Options{}); got.Runs != 3 {
+		if got := edited.Check(t, setup, schedtest.Options{}); got.Runs != 3 {
 			t.Fatal(got)
 		}
 		if m, err := cfg.CompileCase(2, withInput); err != nil {
 			t.Fatal(err)
-		} else if got := m.Search(t, st.Options{}); got.Runs != 4 {
+		} else if got := m.Search(t, schedtest.Options{}); got.Runs != 4 {
 			t.Fatal(got)
 		}
 		m, err := cfg.Compile(useMethod)
 		if err != nil {
 			t.Fatal(err)
 		}
-		next := m.Resume(m.Initial, st.Choice{Label: "method"})
+		next := m.Resume(m.Initial, schedtest.Choice{Label: "method"})
 		if label, _ := m.Offer(next, 0); label != "same" {
 			t.Fatal(label, m.Check(next))
 		}

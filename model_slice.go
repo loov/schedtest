@@ -6,7 +6,7 @@ import (
 	"math"
 
 	"github.com/loov/schedtest/internal/gosource"
-	modelruntime "github.com/loov/schedtest/internal/runtime"
+	"github.com/loov/schedtest/internal/runtime"
 	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
@@ -54,7 +54,7 @@ func (v *executor) containsElement(_ behavior, c *ssa.CallCommon, a words) (int6
 }
 
 func makeOverflow(n, size, header int64) bool {
-	return n < 0 || n > modelruntime.MaxElements(size, header)
+	return n < 0 || n > runtime.MaxElements(size, header)
 }
 
 // appendOfMake returns s when the compiler fuses append(s, make([]T, n)...)

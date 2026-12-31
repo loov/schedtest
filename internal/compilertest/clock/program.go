@@ -3,19 +3,19 @@ package clock
 import (
 	"time"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func pause() { time.Sleep(2 * time.Nanosecond) }
 
-func Sleepers(s *st.Scenario) {
+func Sleepers(s *schedtest.Scenario) {
 	var n int
-	s.Go("long", func(a *st.Actor) {
+	s.Go("long", func(a *schedtest.Actor) {
 		old := n
 		pause()
 		n = old + 1
 	})
-	s.Go("short", func(a *st.Actor) {
+	s.Go("short", func(a *schedtest.Actor) {
 		time.Sleep(0)
 		time.Sleep(-1)
 		time.Sleep(1)
@@ -26,17 +26,17 @@ func Sleepers(s *st.Scenario) {
 	s.Invariant(func() bool { return n <= 3 })
 }
 
-func Saturate(s *st.Scenario) {
-	s.Go("late", func(a *st.Actor) {
+func Saturate(s *schedtest.Scenario) {
+	s.Go("late", func(a *schedtest.Actor) {
 		time.Sleep(1)
 		time.Sleep(1<<63 - 1)
 		time.Sleep(10)
 	})
 }
 
-func DelayedWrite(s *st.Scenario) {
+func DelayedWrite(s *schedtest.Scenario) {
 	var n int
-	s.Go("write", func(*st.Actor) {
+	s.Go("write", func(*schedtest.Actor) {
 		pause()
 		n++
 		panic("after wake")
@@ -45,15 +45,15 @@ func DelayedWrite(s *st.Scenario) {
 
 func later(d time.Duration) { time.Sleep(d) }
 
-func Variable(s *st.Scenario) {
+func Variable(s *schedtest.Scenario) {
 	var n int
-	s.Go("variable", func(a *st.Actor) {
+	s.Go("variable", func(a *schedtest.Actor) {
 		d := time.Duration(a.Choose("d", 4) - 1)
 		a.Step("saved")
 		later(d)
 		n++
 	})
-	s.Go("peer", func(a *st.Actor) {
+	s.Go("peer", func(a *schedtest.Actor) {
 		time.Sleep(time.Duration(n + 1))
 		n++
 	})
@@ -62,9 +62,9 @@ func Variable(s *st.Scenario) {
 
 func future(d time.Duration) time.Time { return time.Now().Add(d) }
 
-func Elapsed(s *st.Scenario) {
+func Elapsed(s *schedtest.Scenario) {
 	var n int
-	s.Go("watch", func(a *st.Actor) {
+	s.Go("watch", func(a *schedtest.Actor) {
 		start := time.Now()
 		next := future(2)
 		time.Sleep(1)
@@ -76,12 +76,12 @@ func Elapsed(s *st.Scenario) {
 			n++
 		}
 	})
-	s.Go("other", func(*st.Actor) { time.Sleep(3) })
+	s.Go("other", func(*schedtest.Actor) { time.Sleep(3) })
 	s.Invariant(func() bool { return n <= 1 })
 }
 
-func Extremes(s *st.Scenario) {
-	s.Go("watch", func(a *st.Actor) {
+func Extremes(s *schedtest.Scenario) {
+	s.Go("watch", func(a *schedtest.Actor) {
 		var zero time.Time
 		if !zero.IsZero() || time.Since(zero) != 1<<63-1 || time.Until(zero) != -1<<63 {
 			panic("zero")
@@ -95,30 +95,30 @@ func Extremes(s *st.Scenario) {
 		}
 	})
 }
-func OutOfRange(s *st.Scenario) {
-	s.Go("past", func(*st.Actor) { time.Now().Add(-1 << 63) })
+func OutOfRange(s *schedtest.Scenario) {
+	s.Go("past", func(*schedtest.Actor) { time.Now().Add(-1 << 63) })
 }
 
 // A saved time must retain the value read before the peer publishes
 // a later instant, even if the reader resumes after that publication.
-func Stamp(s *st.Scenario) {
+func Stamp(s *schedtest.Scenario) {
 	start := time.Now()
 	stamp := time.Now()
-	s.Go("watch", func(a *st.Actor) {
+	s.Go("watch", func(a *schedtest.Actor) {
 		old := stamp
 		a.Step("hold")
 		if old.Before(start) || old.After(stamp) || time.Since(old) < 0 {
 			panic("bad stamp")
 		}
 	})
-	s.Go("clock", func(*st.Actor) { time.Sleep(2); stamp = time.Now() })
+	s.Go("clock", func(*schedtest.Actor) { time.Sleep(2); stamp = time.Now() })
 }
 
 func waitFor(d time.Duration) time.Time { return <-time.After(d) }
 
-func After(s *st.Scenario) {
+func After(s *schedtest.Scenario) {
 	var n int
-	s.Go("wait", func(a *st.Actor) {
+	s.Go("wait", func(a *schedtest.Actor) {
 		d := time.Duration(a.Choose("d", 4) - 1)
 		start := time.Now()
 		at := waitFor(d)
@@ -130,7 +130,7 @@ func After(s *st.Scenario) {
 		}
 		n++
 	})
-	s.Go("later", func(*st.Actor) { <-time.After(3); n++ })
+	s.Go("later", func(*schedtest.Actor) { <-time.After(3); n++ })
 	s.Invariant(func() bool { return n <= 2 })
 }
 
@@ -140,20 +140,20 @@ func delayedReceive(d time.Duration) {
 	<-c
 }
 
-func DelayedReceive(s *st.Scenario) {
-	s.Go("wait", func(*st.Actor) { delayedReceive(2) })
+func DelayedReceive(s *schedtest.Scenario) {
+	s.Go("wait", func(*schedtest.Actor) { delayedReceive(2) })
 }
 
-func ReusedChannel(s *st.Scenario) {
-	s.Go("wait", func(*st.Actor) {
+func ReusedChannel(s *schedtest.Scenario) {
+	s.Go("wait", func(*schedtest.Actor) {
 		c := time.After(0)
 		<-c
 		<-c
 	})
 }
 
-func RepeatedAfter(s *st.Scenario) {
-	s.Go("wait", func(*st.Actor) {
+func RepeatedAfter(s *schedtest.Scenario) {
+	s.Go("wait", func(*schedtest.Actor) {
 		before := time.Now()
 		for i := 0; i < 2; i++ {
 			if waitFor(1).Sub(before) != time.Duration(i+1) {
@@ -167,9 +167,9 @@ func RepeatedAfter(s *st.Scenario) {
 	})
 }
 
-func Pending(s *st.Scenario) {
+func Pending(s *schedtest.Scenario) {
 	var n int
-	s.Go("wait", func(a *st.Actor) {
+	s.Go("wait", func(a *schedtest.Actor) {
 		start := time.Now()
 		first, second := time.After(1), time.After(2)
 		a.Step("armed")
@@ -183,33 +183,33 @@ func Pending(s *st.Scenario) {
 		}
 		n++
 	})
-	s.Go("peer", func(*st.Actor) { time.Sleep(3); n++ })
+	s.Go("peer", func(*schedtest.Actor) { time.Sleep(3); n++ })
 	s.Invariant(func() bool { return n <= 2 })
 }
 
-func Dropped(s *st.Scenario) {
-	s.Group("timer", 2, func(a *st.Actor) {
+func Dropped(s *schedtest.Scenario) {
+	s.Group("timer", 2, func(a *schedtest.Actor) {
 		time.After(time.Duration(a.Index() + 1))
 		a.Step("dropped")
 	})
 }
 
-func Escapes(s *st.Scenario) {
+func Escapes(s *schedtest.Scenario) {
 	var dest <-chan time.Time
-	s.Go("escape", func(*st.Actor) { dest = time.After(1) })
-	s.Go("peer", func(*st.Actor) { <-dest })
+	s.Go("escape", func(*schedtest.Actor) { dest = time.After(1) })
+	s.Go("peer", func(*schedtest.Actor) { <-dest })
 }
 
-func DroppedLoop(s *st.Scenario) {
-	s.Go("wait", func(*st.Actor) {
+func DroppedLoop(s *schedtest.Scenario) {
+	s.Go("wait", func(*schedtest.Actor) {
 		for range 2 {
 			time.After(1)
 		}
 	})
 }
-func Controlled(s *st.Scenario) {
+func Controlled(s *schedtest.Scenario) {
 	var n int
-	s.Go("watch", func(a *st.Actor) {
+	s.Go("watch", func(a *schedtest.Actor) {
 		tm := time.NewTimer(1)
 		if !tm.Stop() || tm.Stop() {
 			panic("stop")
@@ -227,12 +227,12 @@ func Controlled(s *st.Scenario) {
 		}
 		n++
 	})
-	s.Go("peer", func(*st.Actor) { time.Sleep(3); n++ })
+	s.Go("peer", func(*schedtest.Actor) { time.Sleep(3); n++ })
 	s.Invariant(func() bool { return n <= 2 })
 }
 
-func QuietReset(s *st.Scenario) {
-	s.Go("watch", func(a *st.Actor) {
+func QuietReset(s *schedtest.Scenario) {
+	s.Go("watch", func(a *schedtest.Actor) {
 		tm := time.NewTimer(1)
 		ch := tm.C
 		a.Step("armed")
@@ -254,25 +254,25 @@ func QuietReset(s *st.Scenario) {
 	})
 }
 
-func Rebound(s *st.Scenario) {
-	s.Go("watch", func(*st.Actor) {
+func Rebound(s *schedtest.Scenario) {
+	s.Go("watch", func(*schedtest.Actor) {
 		tm := time.NewTimer(1)
 		tm.C = time.After(2)
 		<-tm.C
 	})
 }
 
-func Overlap(s *st.Scenario) {
-	s.Go("watch", func(*st.Actor) {
+func Overlap(s *schedtest.Scenario) {
+	s.Go("watch", func(*schedtest.Actor) {
 		for range 2 {
 			time.NewTimer(1)
 		}
 	})
 }
 
-func ReadThenReset(s *st.Scenario) {
+func ReadThenReset(s *schedtest.Scenario) {
 	d := 1
-	s.Go("watch", func(a *st.Actor) {
+	s.Go("watch", func(a *schedtest.Actor) {
 		tm := time.NewTimer(1)
 		a.Step("armed")
 		if !tm.Reset(time.Duration(d)) {
@@ -280,12 +280,12 @@ func ReadThenReset(s *st.Scenario) {
 		}
 		<-tm.C
 	})
-	s.Go("peer", func(*st.Actor) { d = 2 })
+	s.Go("peer", func(*schedtest.Actor) { d = 2 })
 }
 
-func Ticking(s *st.Scenario) {
+func Ticking(s *schedtest.Scenario) {
 	var n int
-	s.Go("watch", func(a *st.Actor) {
+	s.Go("watch", func(a *schedtest.Actor) {
 		start := time.Now()
 		tick := time.NewTicker(2)
 		time.Sleep(5)
@@ -305,11 +305,11 @@ func Ticking(s *st.Scenario) {
 		tick.Stop()
 		n++
 	})
-	s.Go("peer", func(*st.Actor) { time.Sleep(7); n++ })
+	s.Go("peer", func(*schedtest.Actor) { time.Sleep(7); n++ })
 	s.Invariant(func() bool { return n <= 2 })
 }
-func Longest(s *st.Scenario) {
-	s.Go("watch", func(a *st.Actor) {
+func Longest(s *schedtest.Scenario) {
+	s.Go("watch", func(a *schedtest.Actor) {
 		tm := time.NewTimer(1<<63 - 1)
 		if !tm.Stop() {
 			panic("fired")
@@ -319,12 +319,12 @@ func Longest(s *st.Scenario) {
 	})
 }
 
-func InvalidTicker(s *st.Scenario) {
-	s.Go("watch", func(*st.Actor) { time.NewTicker(0) })
+func InvalidTicker(s *schedtest.Scenario) {
+	s.Go("watch", func(*schedtest.Actor) { time.NewTicker(0) })
 }
 
-func InvalidReset(s *st.Scenario) {
-	s.Go("watch", func(*st.Actor) {
+func InvalidReset(s *schedtest.Scenario) {
+	s.Go("watch", func(*schedtest.Actor) {
 		t := time.NewTicker(2)
 		t.Reset(-1)
 	})

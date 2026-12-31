@@ -3,13 +3,13 @@ package readerowner
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestShared(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		setup func(*st.Scenario)
+		setup func(*schedtest.Scenario)
 	}{
 		{"Grouped", Grouped},
 		{"Nested", Nested},
@@ -18,12 +18,12 @@ func TestShared(t *testing.T) {
 		{"Store", Store},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, err := (st.ModelConfig{SharedMemory: true}).Compile(tc.setup)
+			m, err := (schedtest.ModelConfig{SharedMemory: true}).Compile(tc.setup)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, r := range []st.Reduction{st.ReductionNone, st.ReductionEntry, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
-				got, err := m.Explore(st.Options{Reduction: r, Verify: r != st.ReductionNone})
+			for _, r := range []schedtest.Reduction{schedtest.ReductionNone, schedtest.ReductionEntry, schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR} {
+				got, err := m.Explore(schedtest.Options{Reduction: r, Verify: r != schedtest.ReductionNone})
 				if err != nil || !got.Complete {
 					t.Fatal(r, got, err)
 				}
@@ -33,18 +33,18 @@ func TestShared(t *testing.T) {
 }
 
 func TestCaseReaderOwner(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		m, err := st.Compile(Grouped)
+	schedtest.Run(t, func(t *testing.T) {
+		m, err := schedtest.Compile(Grouped)
 		if err != nil {
 			t.Fatal(err)
 		}
-		step := func(state st.ModelState, actor, variant int) st.ModelState {
+		step := func(state schedtest.ModelState, actor, variant int) schedtest.ModelState {
 			t.Helper()
 			label, n := m.Offer(state, actor)
 			if variant >= n {
 				t.Fatal(actor, label, variant, n)
 			}
-			return m.Resume(state, st.Choice{Actor: actor, Label: label, Variant: variant})
+			return m.Resume(state, schedtest.Choice{Actor: actor, Label: label, Variant: variant})
 		}
 
 		// One reader enters before the release parks and one after.
@@ -76,7 +76,7 @@ func TestCaseReaderOwner(t *testing.T) {
 
 		// Exiting with a read lock leaves the count unchanged, but
 		// removes the actor from the choices of a parked release.
-		m, err = st.Compile(Stranded)
+		m, err = schedtest.Compile(Stranded)
 		if err != nil {
 			t.Fatal(err)
 		}

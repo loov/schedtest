@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 type change interface{ apply(int) int }
@@ -18,7 +18,7 @@ type twice struct{}
 
 func (twice) apply(i int) int { return i * 2 }
 
-func nested(a *st.Actor, depth int) (x, y int) {
+func nested(a *schedtest.Actor, depth int) (x, y int) {
 	defer func() { y++ }()
 	if depth == 0 {
 		a.Step("leaf")
@@ -27,11 +27,11 @@ func nested(a *st.Actor, depth int) (x, y int) {
 	return nested(a, depth-1)
 }
 
-func exercise(s *st.Scenario) {
+func exercise(s *schedtest.Scenario) {
 	data := []int{1, 2, 3}
 	tail := data[1:]
 	m := map[int]*int{1: &data[1]}
-	s.Go("actor", func(a *st.Actor) {
+	s.Go("actor", func(a *schedtest.Actor) {
 		n := a.Choose("receiver", 2)
 		var f change = delta[int]{3}
 		if n != 0 {
@@ -63,9 +63,9 @@ func exercise(s *st.Scenario) {
 	})
 }
 
-func race(s *st.Scenario) {
+func race(s *schedtest.Scenario) {
 	var x int
-	s.Group("writer", 2, func(a *st.Actor) {
+	s.Group("writer", 2, func(a *schedtest.Actor) {
 		n := x
 		a.Step("publish")
 		x = n + 1
@@ -73,10 +73,10 @@ func race(s *st.Scenario) {
 	s.Invariant(func() bool { return x < 2 })
 }
 
-func timer(s *st.Scenario) {
+func timer(s *schedtest.Scenario) {
 	ch := make(chan int, 1)
-	s.Go("write", func(a *st.Actor) { ch <- 1 })
-	s.Go("wait", func(a *st.Actor) {
+	s.Go("write", func(a *schedtest.Actor) { ch <- 1 })
+	s.Go("wait", func(a *schedtest.Actor) {
 		select {
 		case n := <-ch:
 			if n != 1 {
@@ -92,19 +92,19 @@ func timer(s *st.Scenario) {
 func TestDynamic(t *testing.T) {
 	got := observations(t)
 	for _, shared := range []bool{false, true} {
-		for _, setup := range []func(*st.Scenario){exercise, race, timer} {
-			m, err := (st.ModelConfig{SharedMemory: shared}).Compile(setup)
+		for _, setup := range []func(*schedtest.Scenario){exercise, race, timer} {
+			m, err := (schedtest.ModelConfig{SharedMemory: shared}).Compile(setup)
 			if err != nil {
 				t.Fatal(err)
 			}
-			stats, err := m.Explore(st.Options{Trace: func(p []st.Choice) { fmt.Fprintln(got, "trace", p) }})
-			var f *st.Failure
+			stats, err := m.Explore(schedtest.Options{Trace: func(p []schedtest.Choice) { fmt.Fprintln(got, "trace", p) }})
+			var f *schedtest.Failure
 			if errors.As(err, &f) {
-				var v st.Violation
+				var v schedtest.Violation
 				if !errors.As(err, &v) {
 					t.Fatal(err)
 				}
-				_, err = m.Explore(st.Options{Schedule: st.Schedule(f.Reproducer())})
+				_, err = m.Explore(schedtest.Options{Schedule: schedtest.Schedule(f.Reproducer())})
 				if !errors.As(err, &v) {
 					t.Fatal("failed replay", err)
 				}
@@ -116,15 +116,15 @@ func TestDynamic(t *testing.T) {
 		}
 	}
 	for limit := 1; limit <= 110; limit++ {
-		m, err := (st.ModelConfig{MaxInstructions: limit}).Compile(exercise)
+		m, err := (schedtest.ModelConfig{MaxInstructions: limit}).Compile(exercise)
 		if err == nil {
-			_, err = m.Explore(st.Options{})
+			_, err = m.Explore(schedtest.Options{})
 		}
-		var f *st.Failure
+		var f *schedtest.Failure
 		if errors.As(err, &f) {
 			err = f.Cause
 		}
-		var limitErr st.Limitation
+		var limitErr schedtest.Limitation
 		if errors.As(err, &limitErr) {
 			fmt.Fprintf(got, "budget %d schedtest.Limitation %v\n", limit, limitErr)
 			continue

@@ -3,46 +3,46 @@ package progress
 import (
 	"sync"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
-func Publish(s *st.Scenario) {
+func Publish(s *schedtest.Scenario) {
 	n := 0
 	s.Predicate("published", func() bool { return n == 1 })
 	s.Cover("initial", func() bool { return n == 0 })
-	s.Go("writer", func(a *st.Actor) { n++; a.Step("writer"); n++ })
+	s.Go("writer", func(a *schedtest.Actor) { n++; a.Step("writer"); n++ })
 	s.Cover("finished", func() bool { return n == 2 })
 }
 
-func Workers(s *st.Scenario, n int) {
-	s.Go("dup", func(a *st.Actor) {})
-	s.Go("dup", func(a *st.Actor) {})
-	s.Group("worker", n, func(a *st.Actor) { a.Choose("pick", 2) })
+func Workers(s *schedtest.Scenario, n int) {
+	s.Go("dup", func(a *schedtest.Actor) {})
+	s.Go("dup", func(a *schedtest.Actor) {})
+	s.Group("worker", n, func(a *schedtest.Actor) { a.Choose("pick", 2) })
 }
 
-func Invalid(s *st.Scenario) {
+func Invalid(s *schedtest.Scenario) {
 	s.Predicate("check", always)
 	s.Cover("check", always)
-	s.Go("", func(a *st.Actor) {})
+	s.Go("", func(a *schedtest.Actor) {})
 }
 
-func Empty(s *st.Scenario) {
+func Empty(s *schedtest.Scenario) {
 	s.Cover("", always)
-	s.Go("", func(a *st.Actor) {})
+	s.Go("", func(a *schedtest.Actor) {})
 }
 
-func Dynamic(s *st.Scenario, name string) {
+func Dynamic(s *schedtest.Scenario, name string) {
 	s.Predicate(name, always)
-	s.Go("", func(a *st.Actor) {})
+	s.Go("", func(a *schedtest.Actor) {})
 }
 
 func assign[T comparable](dst *T, v T) { *dst = v }
 
-func Details(s *st.Scenario) {
+func Details(s *schedtest.Scenario) {
 	var words [2]string
 	var ready bool
 	var count uint64
-	s.Go("writer", func(a *st.Actor) {
+	s.Go("writer", func(a *schedtest.Actor) {
 		p := &ready
 		assign(p, true)
 		words[1] = "ok\n"
@@ -60,10 +60,10 @@ type changeBox struct {
 	rows [2]changeRow
 }
 
-func recordChanges(s *st.Scenario) {
+func recordChanges(s *schedtest.Scenario) {
 	var box changeBox
 	var done bool
-	s.Go("writer", func(*st.Actor) {
+	s.Go("writer", func(*schedtest.Actor) {
 		box.mu.Lock()
 		p := &box.rows[1]
 		assign(&p.words[1], "ok\n")

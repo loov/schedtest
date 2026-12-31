@@ -6,7 +6,7 @@ import (
 	"embed"
 	"fmt"
 	"go/ast"
-	gobuild "go/build"
+	"go/build"
 	"go/constant"
 	"go/parser"
 	"go/token"
@@ -182,7 +182,7 @@ func libModelFiles(source fs.FS) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctx := gobuild.Default
+	ctx := build.Default
 	ctx.OpenFile = func(name string) (io.ReadCloser, error) { return source.Open(filepath.ToSlash(name)) }
 	var paths []string
 	for _, e := range entries {

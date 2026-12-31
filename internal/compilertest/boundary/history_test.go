@@ -6,20 +6,20 @@ import (
 	"strings"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestCaseStorageHistory(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		m, err := st.Compile(pendingSend)
+	schedtest.Run(t, func(t *testing.T) {
+		m, err := schedtest.Compile(pendingSend)
 		if err != nil {
 			t.Fatal(err)
 		}
 		const path = "0,0,1,2,2"
-		replay := func(t *testing.T, machine st.Compiled, schedule string) *st.Failure {
+		replay := func(t *testing.T, machine schedtest.Compiled, schedule string) *schedtest.Failure {
 			t.Helper()
-			_, err := machine.Explore(st.Options{Schedule: schedule, Storage: func(st.StorageStats) {}})
-			f, ok := errors.AsType[*st.Failure](err)
+			_, err := machine.Explore(schedtest.Options{Schedule: schedule, Storage: func(schedtest.StorageStats) {}})
+			f, ok := errors.AsType[*schedtest.Failure](err)
 			if !ok || len(f.Events) == 0 {
 				t.Fatal(err)
 			}
@@ -39,16 +39,16 @@ func TestCaseStorageHistory(t *testing.T) {
 		}
 		for _, tc := range []struct {
 			name string
-			opts st.Options
+			opts schedtest.Options
 		}{
-			{"checkpoint", st.Options{Seed: 7, Checkpoint: &st.Checkpoint{ID: "history"}}},
-			{"verify", st.Options{Verify: true, Storage: func(st.StorageStats) {}}},
-			{"verify-entry", st.Options{Verify: true, Reduction: st.ReductionEntry, Storage: func(st.StorageStats) {}}},
-			{"verify-order", st.Options{Verify: true, Reduction: st.ReductionPartialOrder, Storage: func(st.StorageStats) {}}},
+			{"checkpoint", schedtest.Options{Seed: 7, Checkpoint: &schedtest.Checkpoint{ID: "history"}}},
+			{"verify", schedtest.Options{Verify: true, Storage: func(schedtest.StorageStats) {}}},
+			{"verify-entry", schedtest.Options{Verify: true, Reduction: schedtest.ReductionEntry, Storage: func(schedtest.StorageStats) {}}},
+			{"verify-order", schedtest.Options{Verify: true, Reduction: schedtest.ReductionPartialOrder, Storage: func(schedtest.StorageStats) {}}},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				_, err := m.Explore(tc.opts)
-				f, ok := errors.AsType[*st.Failure](err)
+				f, ok := errors.AsType[*schedtest.Failure](err)
 				if !ok || len(f.Events) < 2 {
 					t.Fatal(err)
 				}
@@ -70,18 +70,18 @@ func TestCaseStorageHistory(t *testing.T) {
 				var called bool
 				switch change {
 				case "initial":
-					edited.Initial = m.Resume(m.Initial, st.Choice{Actor: 0})
+					edited.Initial = m.Resume(m.Initial, schedtest.Choice{Actor: 0})
 					schedule = "0,1,2,2"
 				case "resume":
-					edited.Resume = func(s st.ModelState, c st.Choice) st.ModelState { return m.Resume(s, c) }
+					edited.Resume = func(s schedtest.ModelState, c schedtest.Choice) schedtest.ModelState { return m.Resume(s, c) }
 				case "offer":
-					edited.Offer = func(s st.ModelState, id int) (string, int) { return m.Offer(s, id) }
+					edited.Offer = func(s schedtest.ModelState, id int) (string, int) { return m.Offer(s, id) }
 				case "history":
-					edited.History = func([]st.Event) []st.WaitEdge { called = true; return nil }
+					edited.History = func([]schedtest.Event) []schedtest.WaitEdge { called = true; return nil }
 				}
 				if change == "resume" {
-					_, err := edited.Explore(st.Options{Verify: true, Storage: func(st.StorageStats) {}})
-					f, ok := errors.AsType[*st.Failure](err)
+					_, err := edited.Explore(schedtest.Options{Verify: true, Storage: func(schedtest.StorageStats) {}})
+					f, ok := errors.AsType[*schedtest.Failure](err)
 					if !ok || len(f.Events) == 0 || f.Events[len(f.Events)-1].Causes != nil {
 						t.Fatal("used stale history under verification", err)
 					}
@@ -97,12 +97,12 @@ func TestCaseStorageHistory(t *testing.T) {
 
 // Keep the logical filename in the trace and the actual source text
 // from this file. No generated.go file needs to be present at replay.
-func pendingSend(s *st.Scenario) {
+func pendingSend(s *schedtest.Scenario) {
 	ch := make(chan int, 1)
-	s.Go("fill", func(*st.Actor) {
+	s.Go("fill", func(*schedtest.Actor) {
 //line generated.go:70
 		ch <- 1
 	})
-	s.Go("offer", func(*st.Actor) { ch <- 2 })
-	s.Go("fail", func(a *st.Actor) { a.Step("before"); panic("stop") })
+	s.Go("offer", func(*schedtest.Actor) { ch <- 2 })
+	s.Go("fail", func(a *schedtest.Actor) { a.Step("before"); panic("stop") })
 }

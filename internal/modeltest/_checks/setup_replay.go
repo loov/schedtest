@@ -5,14 +5,14 @@ import (
 	"slices"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
-func invariantSSA[S comparable](t *testing.T, m st.Machine[S], opts st.Options) (st.Violation, []st.Choice) {
+func invariantSSA[S comparable](t *testing.T, m schedtest.Machine[S], opts schedtest.Options) (schedtest.Violation, []schedtest.Choice) {
 	t.Helper()
 	_, err := m.Explore(opts)
-	var failure *st.Failure
-	var v st.Violation
+	var failure *schedtest.Failure
+	var v schedtest.Violation
 	if !errors.As(err, &failure) || !errors.As(failure.Cause, &v) || len(failure.Path) != 2 {
 		t.Fatal(opts, err)
 	}
@@ -21,7 +21,7 @@ func invariantSSA[S comparable](t *testing.T, m st.Machine[S], opts st.Options) 
 
 func checkCompiled(t *testing.T) {
 	m := machineSSA()
-	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
+	for _, opts := range []schedtest.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: schedtest.ReductionPartialOrder, Verify: true}, {Reduction: schedtest.ReductionDynamicOrder, Verify: true}, {Reduction: schedtest.ReductionDPOR, Verify: true}} {
 		invariantSSA(t, m, opts)
 	}
 	// Both closures run the same code and have the same entry label.
@@ -30,11 +30,11 @@ func checkCompiled(t *testing.T) {
 		t.Fatal(m.Initial)
 	}
 	for first := range 2 {
-		s := m.Resume(m.Initial, st.Choice{Actor: first, Label: "flip"})
+		s := m.Resume(m.Initial, schedtest.Choice{Actor: first, Label: "flip"})
 		if s.Shared.T0[0] != 1 || s.Shared.T0[1] != 1-first || s.Shared.T0[2] != 1-first || m.Check(s) != nil {
 			t.Fatal(first, s)
 		}
-		s = m.Resume(s, st.Choice{Actor: 1 - first, Label: "flip"})
+		s = m.Resume(s, schedtest.Choice{Actor: 1 - first, Label: "flip"})
 		if s.Shared.T0[0] != 2 || s.Shared.T0[1] != 1 || s.Shared.T0[2] != 0 || m.Check(s) == nil {
 			t.Fatal(first, s)
 		}
@@ -43,18 +43,18 @@ func checkCompiled(t *testing.T) {
 
 func checkCompare(t *testing.T) {
 	fixed := machineSSA()
-	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
+	for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelCompare}} {
 		model, err := modelSSA(cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, schedule := range []string{"0,1", "1,0"} {
-			v, path := invariantSSA(t, model, st.Options{Schedule: schedule})
-			w, replay := invariantSSA(t, fixed, st.Options{Schedule: st.Schedule(path)})
+			v, path := invariantSSA(t, model, schedtest.Options{Schedule: schedule})
+			w, replay := invariantSSA(t, fixed, schedtest.Options{Schedule: schedtest.Schedule(path)})
 			if v != w || !slices.Equal(path, replay) {
 				t.Fatal(v, w, path, replay)
 			}
-			u, again := invariantSSA(t, model, st.Options{Schedule: st.Schedule(replay)})
+			u, again := invariantSSA(t, model, schedtest.Options{Schedule: schedtest.Schedule(replay)})
 			if u != w || !slices.Equal(again, replay) {
 				t.Fatal(u, w, again, replay)
 			}

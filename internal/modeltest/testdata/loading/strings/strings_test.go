@@ -1,7 +1,7 @@
 package strings
 
 import (
-	std "strings"
+	"strings"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -39,13 +39,13 @@ func TestAmbiguousBoundary(t *testing.T) {
 	both := func(s *schedtest.Scenario) {
 		s.Go("both", func(*schedtest.Actor) {
 			_ = ToLower("A")
-			_ = std.ToLower("B")
+			_ = strings.ToLower("B")
 		})
 	}
 	methods := func(s *schedtest.Scenario) {
 		s.Go("both", func(*schedtest.Actor) {
 			var a Builder
-			var b std.Builder
+			var b strings.Builder
 			a.Reset()
 			b.Reset()
 		})
@@ -60,7 +60,7 @@ func TestAmbiguousBoundary(t *testing.T) {
 		{schedtest.ModelConfig{Reject: []string{name}}, both},
 		{schedtest.ModelConfig{Yield: []string{"strings.Builder.Reset"}}, methods},
 	} {
-		if _, err := tt.cfg.Compile(tt.setup); err == nil || !std.Contains(err.Error(), "ambiguous") {
+		if _, err := tt.cfg.Compile(tt.setup); err == nil || !strings.Contains(err.Error(), "ambiguous") {
 			t.Errorf("want ambiguous boundary: %v", err)
 		}
 	}

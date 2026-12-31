@@ -3,7 +3,7 @@ package structcase
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestPointerDepthLayout(t *testing.T) {
@@ -12,7 +12,7 @@ func TestPointerDepthLayout(t *testing.T) {
 	})
 }
 
-func checkPointerDepth[S comparable](t *testing.T, m st.Machine[S], arrays func(S) [3][3]int) {
+func checkPointerDepth[S comparable](t *testing.T, m schedtest.Machine[S], arrays func(S) [3][3]int) {
 	s := m.Initial
 	writer := m.Access(s, 1)
 	if writer.Unknown || writer.Write == 0 {
@@ -48,7 +48,7 @@ func checkPointerDepth[S comparable](t *testing.T, m st.Machine[S], arrays func(
 		if a.Unknown || step.conflict && (a.Write&writer.Write == 0 || a.Read&writer.Write == 0) {
 			t.Fatal("wrong conflict with right array", step, a, writer)
 		}
-		s = m.Resume(s, st.Choice{Label: label})
+		s = m.Resume(s, schedtest.Choice{Label: label})
 		if arrays(s) != [3][3]int{{}, {step.middle}, {1: step.right}} {
 			t.Fatal("wrong backing or offset", step, s)
 		}
@@ -60,14 +60,14 @@ func TestPointerResultsLayout(t *testing.T) {
 	s := m.Initial
 	writer := m.Access(s, 1)
 	for _, label := range []string{"caller", "leaf", "back", "back", "back", "back", "back"} {
-		s = m.Resume(s, st.Choice{Label: label})
+		s = m.Resume(s, schedtest.Choice{Label: label})
 	}
 	first := m.Access(s, 0)
 	if writer.Unknown || first.Unknown || first.Write&writer.Write == 0 || first.Read&writer.Write == 0 {
 		t.Fatal("first result lost the right array", first, writer)
 	}
-	s = m.Resume(s, st.Choice{Label: "first"})
-	s = m.Resume(s, st.Choice{Label: "second"})
+	s = m.Resume(s, schedtest.Choice{Label: "first"})
+	s = m.Resume(s, schedtest.Choice{Label: "second"})
 	if s.Shared.X0 != [2]int{30, 0} || s.Shared.X1 != [2]int{0, 15} {
 		t.Fatal("wrong pointer results", s)
 	}

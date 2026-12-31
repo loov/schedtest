@@ -1,24 +1,24 @@
 package laneobserver
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
-func Sum(s *st.Scenario) {
+func Sum(s *schedtest.Scenario) {
 	slots := make([]int, 2)
 	for id := range worker(2) {
-		s.Go("worker", func(*st.Actor) { slots[id] = 1 })
+		s.Go("worker", func(*schedtest.Actor) { slots[id] = 1 })
 	}
-	s.Go("reader", func(a *st.Actor) {
+	s.Go("reader", func(a *schedtest.Actor) {
 		a.Choose("seen", slots[0]+slots[1]+1)
 	})
 	s.Lanes(0, slots)
 }
 
-func SumThree(s *st.Scenario) {
+func SumThree(s *schedtest.Scenario) {
 	slots := make([]int, 3)
 	for id := range worker(3) {
-		s.Go("worker", func(*st.Actor) { slots[id] = 1 })
+		s.Go("worker", func(*schedtest.Actor) { slots[id] = 1 })
 	}
-	s.Go("reader", func(a *st.Actor) {
+	s.Go("reader", func(a *schedtest.Actor) {
 		a.Choose("seen", slots[0]+slots[1]+slots[2]+1)
 	})
 	s.Lanes(0, slots)
@@ -26,35 +26,35 @@ func SumThree(s *st.Scenario) {
 
 func reverse(slots []int) int { return slots[1] + slots[0] }
 
-func ReverseSum(s *st.Scenario) {
+func ReverseSum(s *schedtest.Scenario) {
 	observe(s, func(slots []int) int { return reverse(slots) })
 }
 
-func MixedSum(s *st.Scenario) {
+func MixedSum(s *schedtest.Scenario) {
 	left, right := make([]int, 2), make([]int, 2)
 	for id := range worker(2) {
-		s.Go("worker", func(*st.Actor) {
+		s.Go("worker", func(*schedtest.Actor) {
 			left[id] = 1
 			right[id] = 2
 		})
 	}
-	s.Go("reader", func(a *st.Actor) {
+	s.Go("reader", func(a *schedtest.Actor) {
 		a.Choose("seen", left[0]+right[1]+1)
 	})
 	s.Lanes(0, left)
 	s.Lanes(0, right)
 }
 
-func RepeatedSum(s *st.Scenario) {
+func RepeatedSum(s *schedtest.Scenario) {
 	observe(s, func(slots []int) int { return slots[0] + slots[0] })
 }
 
-func PausedSum(s *st.Scenario) {
+func PausedSum(s *schedtest.Scenario) {
 	slots := make([]int, 2)
 	for id := range worker(2) {
-		s.Go("worker", func(*st.Actor) { slots[id] = 1 })
+		s.Go("worker", func(*schedtest.Actor) { slots[id] = 1 })
 	}
-	s.Go("reader", func(a *st.Actor) {
+	s.Go("reader", func(a *schedtest.Actor) {
 		first := slots[0]
 		a.Step("pause")
 		a.Choose("seen", first+slots[1]+1)
@@ -62,14 +62,14 @@ func PausedSum(s *st.Scenario) {
 	s.Lanes(0, slots)
 }
 
-func ExtraSum(s *st.Scenario) {
+func ExtraSum(s *schedtest.Scenario) {
 	observe(s, func(slots []int) int {
 		sum := slots[0] + slots[1]
 		return sum + slots[0]
 	})
 }
 
-func ReusedLoad(s *st.Scenario) {
+func ReusedLoad(s *schedtest.Scenario) {
 	observe(s, func(slots []int) int {
 		first := slots[0]
 		sum := first + slots[1]
@@ -85,16 +85,16 @@ func total[T ~int](slots []T) T {
 	return sum
 }
 
-func RangeSum(s *st.Scenario) {
+func RangeSum(s *schedtest.Scenario) {
 	slots := make([]int, 3)
 	for id := range worker(3) {
-		s.Go("worker", func(*st.Actor) { slots[id] = 1 })
+		s.Go("worker", func(*schedtest.Actor) { slots[id] = 1 })
 	}
-	s.Go("reader", func(a *st.Actor) { a.Choose("seen", total(slots)+1) })
+	s.Go("reader", func(a *schedtest.Actor) { a.Choose("seen", total(slots)+1) })
 	s.Lanes(0, slots)
 }
 
-func MutatingRange(s *st.Scenario) {
+func MutatingRange(s *schedtest.Scenario) {
 	observe(s, func(slots []int) int {
 		sum := 0
 		for i, v := range slots {
@@ -105,7 +105,7 @@ func MutatingRange(s *st.Scenario) {
 	})
 }
 
-func SkipRange(s *st.Scenario) {
+func SkipRange(s *schedtest.Scenario) {
 	observe(s, func(slots []int) int {
 		sum := 0
 		for i, v := range slots {
@@ -117,7 +117,7 @@ func SkipRange(s *st.Scenario) {
 	})
 }
 
-func ShiftedRange(s *st.Scenario) {
+func ShiftedRange(s *schedtest.Scenario) {
 	observe(s, func(slots []int) int {
 		sum := 0
 		for i := range slots {

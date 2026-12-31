@@ -4,7 +4,7 @@ import (
 	"runtime"
 	"sync"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 type payloadNumber int
@@ -13,8 +13,8 @@ func raiseNumber[T ~int](n T) { panic(n) }
 
 // Keep the results across a pause. The named value has the same
 // representation as the integer, but must fail the int assertion.
-func PayloadTypes(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func PayloadTypes(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		i := a.Choose("exit", 6)
 		var got any
 		func() {
@@ -51,9 +51,9 @@ func PayloadTypes(s *st.Scenario) {
 // An earlier unlock must run after the replacement has been recovered.
 // The ordinary return already has an edge to the caller. A fault needs
 // a new one. The final lock checks the unlock on both paths.
-func PayloadReplacement(s *st.Scenario) {
+func PayloadReplacement(s *schedtest.Scenario) {
 	var mu sync.Mutex
-	s.Go("caller", func(a *st.Actor) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		var got any
 		func() {
 			mu.Lock()
@@ -77,8 +77,8 @@ func PayloadReplacement(s *st.Scenario) {
 // A normal return stores nil. A nil interface panic is a runtime
 // error like a divide fault. An explicit string with identical text
 // must not satisfy the runtime.Error assertion.
-func PayloadRuntime(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func PayloadRuntime(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		i := a.Choose("exit", 5)
 		var got any
 		func() {
@@ -106,9 +106,9 @@ func PayloadRuntime(s *st.Scenario) {
 	})
 }
 
-func TextPanic(s *st.Scenario) {
+func TextPanic(s *schedtest.Scenario) {
 	var mu sync.Mutex
-	s.Go("caller", func(a *st.Actor) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		mu.Lock()
 		defer mu.Unlock()
 		text := "hello"
@@ -124,8 +124,8 @@ func TextPanic(s *st.Scenario) {
 
 // A paused cleanup must resume in the recovering helper even when its
 // caller has its own pending cleanup.
-func PayloadPaused(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func PayloadPaused(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		defer func() { a.Step("outer") }()
 		var got any
 		func() {

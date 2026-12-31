@@ -1,13 +1,13 @@
 package slices
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
 // Links keeps an interior pointer alive only through a shared array.
 // Replacing one link must not redirect a pointer saved at the next step.
-func Links(s *st.Scenario) {
+func Links(s *schedtest.Scenario) {
 	var links [2]*int
 	var sum int
-	s.Group("writer", 2, func(a *st.Actor) {
+	s.Group("writer", 2, func(a *schedtest.Actor) {
 		n := a.Choose("slot", 2)
 		var data [2]int
 		data[1] = n + 1
@@ -23,10 +23,10 @@ func Links(s *st.Scenario) {
 
 // Relay allocates the pointee before its two aliases. Only the slice
 // header survives the first step, then only the loaded pointer survives.
-func Relay(s *st.Scenario) {
+func Relay(s *schedtest.Scenario) {
 	view := make([]*int, 1)
 	var sum int
-	s.Group("writer", 2, func(a *st.Actor) {
+	s.Group("writer", 2, func(a *schedtest.Actor) {
 		n := a.Choose("value", 2) + 1
 		p := new(int)
 		*p = n
@@ -45,10 +45,10 @@ func Relay(s *st.Scenario) {
 
 // Deep holds a pointer to a pointer. The scalar is reachable through
 // two links until the last array entry is cleared.
-func Deep(s *st.Scenario) {
+func Deep(s *schedtest.Scenario) {
 	var refs [2]**int
 	var out int
-	s.Go("owner", func(a *st.Actor) {
+	s.Go("owner", func(a *schedtest.Actor) {
 		p := new(int)
 		*p = 7
 		box := new(*int)
@@ -68,14 +68,14 @@ func Deep(s *st.Scenario) {
 
 // Setup stores addresses of a captured scalar and an array element.
 // The first field is also a valid address, distinct from a nil entry.
-func Setup(s *st.Scenario) {
+func Setup(s *schedtest.Scenario) {
 	var count int
 	var data [2]int
 	var table [3]*int
 	table[0] = &count
 	table[1] = &data[1]
 	var wasNil [1]bool
-	s.Go("writer", func(a *st.Actor) {
+	s.Go("writer", func(a *schedtest.Actor) {
 		p := table[0]
 		q := table[2]
 		table[2] = &count
@@ -90,11 +90,11 @@ func Setup(s *st.Scenario) {
 
 // Bulk holds the only pointer to the scalar beyond the slice length.
 // Reslicing, overlapping copy and append must preserve the address.
-func Bulk(s *st.Scenario) {
+func Bulk(s *schedtest.Scenario) {
 	var tmp [1]*int
 	view := make([]*int, 1)
 	var out int
-	s.Go("owner", func(a *st.Actor) {
+	s.Go("owner", func(a *schedtest.Actor) {
 		p := new(int)
 		*p = 9
 		tmp[0] = p
@@ -117,9 +117,9 @@ func Bulk(s *st.Scenario) {
 	s.Invariant(func() bool { return out <= 24 })
 }
 
-func DynamicLinks(s *st.Scenario) {
+func DynamicLinks(s *schedtest.Scenario) {
 	view := make([]*int, 1)
-	s.Go("owner", func(a *st.Actor) {
+	s.Go("owner", func(a *schedtest.Actor) {
 		n := a.Choose("capacity", 2) + 1
 		view = make([]*int, n)
 	})
@@ -127,20 +127,20 @@ func DynamicLinks(s *st.Scenario) {
 }
 
 // A check cannot borrow the initial target after an actor clears the slot.
-func ClearObservedSlot(s *st.Scenario) {
+func ClearObservedSlot(s *schedtest.Scenario) {
 	var count int
 	table := [1]*int{&count}
-	s.Go("clear", func(*st.Actor) { table[0] = nil })
+	s.Go("clear", func(*schedtest.Actor) { table[0] = nil })
 	s.Invariant(func() bool { return *table[0] == 0 })
 }
 
 // Dropping a row must merge the two paths even though the row holds a
 // different pointer target beyond its length on each path.
-func ForgetLinks(s *st.Scenario) {
+func ForgetLinks(s *schedtest.Scenario) {
 	var empty [1]*int
 	var out int
 	view := make([]*int, 1)
-	s.Go("owner", func(a *st.Actor) {
+	s.Go("owner", func(a *schedtest.Actor) {
 		p := new(int)
 		*p = a.Choose("value", 2)
 		row := make([]*int, 2)

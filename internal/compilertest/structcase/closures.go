@@ -1,17 +1,17 @@
 package structcase
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
-func counter(start int) func(*st.Actor, int) int {
-	return func(a *st.Actor, delta int) int {
+func counter(start int) func(*schedtest.Actor, int) int {
+	return func(a *schedtest.Actor, delta int) int {
 		start += delta
 		a.Step("stored")
 		return start
 	}
 }
 
-func Closures(s *st.Scenario) {
-	s.Go("actor", func(a *st.Actor) {
+func Closures(s *schedtest.Scenario) {
+	s.Go("actor", func(a *schedtest.Actor) {
 		left, right := counter(2), counter(4)
 		alias := left
 		k := a.Choose("delta", 2)
@@ -22,28 +22,28 @@ func Closures(s *st.Scenario) {
 	})
 }
 
-func counterPair[T ~int](start T) (func(*st.Actor, T) T, func(*st.Actor) *T) {
-	add := func(a *st.Actor, delta T) T {
+func counterPair[T ~int](start T) (func(*schedtest.Actor, T) T, func(*schedtest.Actor) *T) {
+	add := func(a *schedtest.Actor, delta T) T {
 		start += delta
 		a.Step("stored")
 		return start
 	}
-	cell := func(a *st.Actor) *T {
+	cell := func(a *schedtest.Actor) *T {
 		a.Step("borrowed")
 		return &start
 	}
 	return add, cell
 }
 
-func aliasedCounter(a *st.Actor, start int) (*int, func(*st.Actor, int) int) {
+func aliasedCounter(a *schedtest.Actor, start int) (*int, func(*schedtest.Actor, int) int) {
 	add, cell := counterPair(start)
 	return cell(a), add
 }
 
 // Each pair shares a single mutable cell. A second call gets a distinct
 // cell, even when both pairs start with the same value.
-func CounterPair(s *st.Scenario) {
-	s.Go("actor", func(a *st.Actor) {
+func CounterPair(s *schedtest.Scenario) {
+	s.Go("actor", func(a *schedtest.Actor) {
 		left, get := counterPair(1)
 		p := get(a)
 		q, right := aliasedCounter(a, 1)
@@ -64,15 +64,15 @@ func nilCounter(start int) (func() int, func() int) {
 	return func() int { return start }, nil
 }
 
-func nilClosureResult(s *st.Scenario) {
-	s.Go("actor", func(a *st.Actor) {
+func nilClosureResult(s *schedtest.Scenario) {
+	s.Go("actor", func(a *schedtest.Actor) {
 		get, _ := nilCounter(1)
 		_ = get()
 	})
 }
 
-func CapturedCell(s *st.Scenario) {
-	s.Go("actor", func(a *st.Actor) {
+func CapturedCell(s *schedtest.Scenario) {
+	s.Go("actor", func(a *schedtest.Actor) {
 		n := a.Choose("first", 2)
 		f := func(v int) int { n += v; return n }
 		old := f(1)
@@ -84,8 +84,8 @@ func CapturedCell(s *st.Scenario) {
 	})
 }
 
-func SwitchClosure(s *st.Scenario) {
-	s.Go("actor", func(a *st.Actor) {
+func SwitchClosure(s *schedtest.Scenario) {
+	s.Go("actor", func(a *schedtest.Actor) {
 		f := counter(3)
 		k := a.Choose("swap", 2)
 		if k != 0 {
@@ -99,18 +99,18 @@ func SwitchClosure(s *st.Scenario) {
 	})
 }
 
-func SharedClosure(s *st.Scenario) {
-	var f func(*st.Actor, int) int
-	s.Go("publish", func(a *st.Actor) { f = counter(1) })
-	s.Go("call", func(a *st.Actor) {
+func SharedClosure(s *schedtest.Scenario) {
+	var f func(*schedtest.Actor, int) int
+	s.Go("publish", func(a *schedtest.Actor) { f = counter(1) })
+	s.Go("call", func(a *schedtest.Actor) {
 		if f != nil {
 			f(a, 3)
 		}
 	})
 }
 
-func closureInLoop(s *st.Scenario) {
-	s.Go("repeat", func(a *st.Actor) {
+func closureInLoop(s *schedtest.Scenario) {
+	s.Go("repeat", func(a *schedtest.Actor) {
 		for i := range 2 {
 			f := counter(i)
 			f(a, 1)
@@ -118,8 +118,8 @@ func closureInLoop(s *st.Scenario) {
 	})
 }
 
-func ActorCapture(s *st.Scenario) {
-	s.Go("actor", func(a *st.Actor) {
+func ActorCapture(s *schedtest.Scenario) {
+	s.Go("actor", func(a *schedtest.Actor) {
 		n := a.Choose("start", 2)
 		f := func(v int) int {
 			n += v
@@ -134,28 +134,28 @@ func ActorCapture(s *st.Scenario) {
 	})
 }
 
-func replaceActor(s *st.Scenario) {
-	s.Go("actor", func(a *st.Actor) {
+func replaceActor(s *schedtest.Scenario) {
+	s.Go("actor", func(a *schedtest.Actor) {
 		f := func() { a.Step("pause") }
 		a = nil
 		f()
 	})
 }
 
-func writeActor(s *st.Scenario) {
-	s.Go("actor", func(a *st.Actor) {
+func writeActor(s *schedtest.Scenario) {
+	s.Go("actor", func(a *schedtest.Actor) {
 		f := func() { a = nil }
 		f()
 		a.Step("pause")
 	})
 }
 
-func leakActor(s *st.Scenario) {
-	s.Go("actor", func(a *st.Actor) {
+func leakActor(s *schedtest.Scenario) {
+	s.Go("actor", func(a *schedtest.Actor) {
 		f := func() { a.Step("pause") }
 		rebind(&a)
 		f()
 	})
 }
 
-func rebind(p **st.Actor) { *p = nil }
+func rebind(p **schedtest.Actor) { *p = nil }

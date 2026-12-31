@@ -3,7 +3,7 @@ package boundary_test
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 type result struct {
@@ -11,7 +11,7 @@ type result struct {
 	ok bool
 }
 
-func produce(a *st.Actor, v int) (int, result) {
+func produce(a *schedtest.Actor, v int) (int, result) {
 	if a.Choose("available", 2) == 0 {
 		return v, result{}
 	}
@@ -19,10 +19,10 @@ func produce(a *st.Actor, v int) (int, result) {
 }
 
 func TestCaseRecord(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		for _, input := range []int{-5, 0, 9} {
-			m, err := st.CompileCase(input, func(s *st.Scenario, n int) {
-				s.Go("read", func(a *st.Actor) {
+			m, err := schedtest.CompileCase(input, func(s *schedtest.Scenario, n int) {
+				s.Go("read", func(a *schedtest.Actor) {
 					next, got := produce(a, n)
 					a.Step("consume")
 					if got.ok {
@@ -37,7 +37,7 @@ func TestCaseRecord(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			stats, err := m.Explore(st.Options{Exhaustive: true})
+			stats, err := m.Explore(schedtest.Options{Exhaustive: true})
 			if err != nil || !stats.Complete || stats.Runs != 2 {
 				t.Fatal(input, stats, err)
 			}

@@ -1,13 +1,13 @@
 package maps
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
 type alias = map[string]int
 
-func Alias(s *st.Scenario) {
+func Alias(s *schedtest.Scenario) {
 	m := alias{"b": 2, "a": 1}
 	other := m
-	s.Go("edit", func(a *st.Actor) {
+	s.Go("edit", func(a *schedtest.Actor) {
 		view := m
 		k := "a"
 		if a.Choose("pick", 2) != 0 {
@@ -36,11 +36,11 @@ func Alias(s *st.Scenario) {
 	s.Invariant(func() bool { return len(m) <= 2 })
 }
 
-func Merge(s *st.Scenario) {
+func Merge(s *schedtest.Scenario) {
 	m := make(map[int]int)
-	s.Go("first", func(a *st.Actor) { m[1] = 7 })
-	s.Go("second", func(a *st.Actor) { m[2] = 9 })
-	s.Go("observe", func(a *st.Actor) {
+	s.Go("first", func(a *schedtest.Actor) { m[1] = 7 })
+	s.Go("second", func(a *schedtest.Actor) { m[2] = 9 })
+	s.Go("observe", func(a *schedtest.Actor) {
 		if len(m) == 2 {
 			if m[1]+m[2] != 16 {
 				panic("missing")
@@ -50,9 +50,9 @@ func Merge(s *st.Scenario) {
 	})
 }
 
-func Group(s *st.Scenario) {
+func Group(s *schedtest.Scenario) {
 	m := map[int]string{}
-	s.Group("fill", 3, func(a *st.Actor) {
+	s.Group("fill", 3, func(a *schedtest.Actor) {
 		i := a.Index()
 		m[i] = "value"
 		a.Step("check")
@@ -62,24 +62,24 @@ func Group(s *st.Scenario) {
 	})
 }
 
-func Rebound(s *st.Scenario) {
+func Rebound(s *schedtest.Scenario) {
 	m := map[int]int{}
-	s.Go("replace", func(a *st.Actor) { m = map[int]int{1: 2}; delete(m, 1) })
+	s.Go("replace", func(a *schedtest.Actor) { m = map[int]int{1: 2}; delete(m, 1) })
 }
 
-func Unsupported(s *st.Scenario) {
+func Unsupported(s *schedtest.Scenario) {
 	m := map[int][]int{}
-	s.Go("write", func(a *st.Actor) { m[1] = []int{2} })
+	s.Go("write", func(a *schedtest.Actor) { m[1] = []int{2} })
 }
 
-func NilWrite(s *st.Scenario) {
+func NilWrite(s *schedtest.Scenario) {
 	var m map[int]int
-	s.Go("write", func(a *st.Actor) { m[1] = 2 })
+	s.Go("write", func(a *schedtest.Actor) { m[1] = 2 })
 }
 
-func CheckWrite(s *st.Scenario) {
+func CheckWrite(s *schedtest.Scenario) {
 	m := map[int]int{}
-	s.Go("read", func(a *st.Actor) {
+	s.Go("read", func(a *schedtest.Actor) {
 		if len(m) != 0 {
 			panic("bad")
 		}
@@ -89,9 +89,9 @@ func CheckWrite(s *st.Scenario) {
 
 // A range starts with the keys in the map at entry. Later edits can
 // change values or remove keys while the iterator is suspended.
-func Range(s *st.Scenario) {
+func Range(s *schedtest.Scenario) {
 	m := map[int]int{2: 2, 1: 1}
-	s.Go("scan", func(a *st.Actor) {
+	s.Go("scan", func(a *schedtest.Actor) {
 		for k, v := range m {
 			if k == 1 {
 				a.Step("hold")
@@ -112,9 +112,9 @@ func Range(s *st.Scenario) {
 	})
 }
 
-func Repeated(s *st.Scenario) {
+func Repeated(s *schedtest.Scenario) {
 	m := map[int]int{}
-	s.Go("grow", func(a *st.Actor) {
+	s.Go("grow", func(a *schedtest.Actor) {
 		for i := range 10 {
 			m[i] = i
 		}
@@ -123,8 +123,8 @@ func Repeated(s *st.Scenario) {
 
 // Both workers allocate at the same instruction. After the pause
 // the only use of the map is through the iterator.
-func LocalRange(s *st.Scenario) {
-	s.Group("scan", 2, func(a *st.Actor) {
+func LocalRange(s *schedtest.Scenario) {
+	s.Group("scan", 2, func(a *schedtest.Actor) {
 		n := a.Index() + 1
 		m := map[int]int{2: n, 1: 10}
 		sum := 0
@@ -140,8 +140,8 @@ func LocalRange(s *st.Scenario) {
 	})
 }
 
-func LocalDead(s *st.Scenario) {
-	s.Go("allocate", func(a *st.Actor) {
+func LocalDead(s *schedtest.Scenario) {
+	s.Go("allocate", func(a *schedtest.Actor) {
 		m := map[bool]int{true: a.Choose("v", 2)}
 		m[false] = m[true]
 		if len(m) != 2 || m[false] != m[true] {
@@ -151,7 +151,7 @@ func LocalDead(s *st.Scenario) {
 	})
 }
 
-func replace[K comparable](a *st.Actor, m map[K]int, key K) int {
+func replace[K comparable](a *schedtest.Actor, m map[K]int, key K) int {
 	v, ok := m[key]
 	a.Step("hold")
 	if !ok {
@@ -162,9 +162,9 @@ func replace[K comparable](a *st.Actor, m map[K]int, key K) int {
 	return v + len(m)
 }
 
-func Forward(s *st.Scenario) {
+func Forward(s *schedtest.Scenario) {
 	m := map[string]int{"x": 3}
-	s.Go("edit", func(a *st.Actor) {
+	s.Go("edit", func(a *schedtest.Actor) {
 		f := func(k string) int { return replace(a, m, k) }
 		if f("x") != 4 || m["x"] != 5 {
 			panic("shared")
@@ -181,9 +181,9 @@ func resetMap(m map[int]int) {
 	m[1] = 9
 }
 
-func Parameter(s *st.Scenario) {
+func Parameter(s *schedtest.Scenario) {
 	m := map[int]int{1: 7}
-	s.Go("edit", func(a *st.Actor) {
+	s.Go("edit", func(a *schedtest.Actor) {
 		resetMap(m)
 		if m[1] != 7 {
 			panic("rebound parameter")
@@ -191,11 +191,11 @@ func Parameter(s *st.Scenario) {
 	})
 }
 
-func Borrow(s *st.Scenario) {
+func Borrow(s *schedtest.Scenario) {
 	data := []int{1, 2}
 	tail := data[1:]
 	m := map[int]*int{1: &data[0], 2: &data[1]}
-	s.Go("edit", func(a *st.Actor) {
+	s.Go("edit", func(a *schedtest.Actor) {
 		k := 1 + a.Choose("which", 2)
 		p := m[k]
 		delete(m, k)
@@ -207,10 +207,10 @@ func Borrow(s *st.Scenario) {
 	})
 }
 
-func Missing(s *st.Scenario) {
+func Missing(s *schedtest.Scenario) {
 	data := []int{7}
 	m := map[int]*int{1: &data[0]}
-	s.Go("edit", func(a *st.Actor) {
+	s.Go("edit", func(a *schedtest.Actor) {
 		delete(m, 1)
 		defer func() {
 			if recover() == nil {
@@ -222,10 +222,10 @@ func Missing(s *st.Scenario) {
 	s.Invariant(func() bool { return data[0] == 7 })
 }
 
-func MapEscape(s *st.Scenario) {
+func MapEscape(s *schedtest.Scenario) {
 	data := []int{7}
 	m := map[int]*int{1: &data[0]}
-	s.Go("edit", func(a *st.Actor) { m[1] = new(int) })
+	s.Go("edit", func(a *schedtest.Actor) { m[1] = new(int) })
 }
 
 func remove(m map[int]*int) int {
@@ -233,19 +233,19 @@ func remove(m map[int]*int) int {
 	return 9
 }
 
-func ChangedOperand(s *st.Scenario) {
+func ChangedOperand(s *schedtest.Scenario) {
 	data := []int{1}
 	m := map[int]*int{1: &data[0]}
-	s.Go("write", func(a *st.Actor) {
+	s.Go("write", func(a *schedtest.Actor) {
 		*m[1] = remove(m)
 	})
 }
 
-func PausedOperand(s *st.Scenario) {
+func PausedOperand(s *schedtest.Scenario) {
 	data := []int{1}
 	m := map[int]*int{1: &data[0]}
-	s.Go("write", func(a *st.Actor) { *m[1] = a.Choose("value", 2) })
-	s.Go("remove", func(a *st.Actor) { delete(m, 1) })
+	s.Go("write", func(a *schedtest.Actor) { *m[1] = a.Choose("value", 2) })
+	s.Go("remove", func(a *schedtest.Actor) { delete(m, 1) })
 }
 
 func putValue[K comparable](m map[K]int, k K, v int) {
@@ -254,10 +254,10 @@ func putValue[K comparable](m map[K]int, k K, v int) {
 
 // A store in a helper runs once per inner trip, for each worker.
 // The private map only needs one worker's share of the keys.
-func Nested(s *st.Scenario) {
+func Nested(s *schedtest.Scenario) {
 	m := map[int]int{}
 	alias := m
-	s.Group("fill", 2, func(a *st.Actor) {
+	s.Group("fill", 2, func(a *schedtest.Actor) {
 		local := map[int]int{}
 		start := a.Index() * 6
 		for i := range 2 {
@@ -274,18 +274,18 @@ func Nested(s *st.Scenario) {
 	})
 }
 
-func Growing(s *st.Scenario) {
+func Growing(s *schedtest.Scenario) {
 	m := map[int]int{1: 2}
-	s.Go("grow", func(a *st.Actor) {
+	s.Go("grow", func(a *schedtest.Actor) {
 		for k := range m {
 			m[k+1] = k
 		}
 	})
 }
 
-func TooLarge(s *st.Scenario) {
+func TooLarge(s *schedtest.Scenario) {
 	m := map[int]int{}
-	s.Go("grow", func(a *st.Actor) {
+	s.Go("grow", func(a *schedtest.Actor) {
 		for i := range 64 {
 			for j := range 64 {
 				m[i*64+j] = i
@@ -294,9 +294,9 @@ func TooLarge(s *st.Scenario) {
 	})
 }
 
-func UnknownSize(s *st.Scenario) {
+func UnknownSize(s *schedtest.Scenario) {
 	m := map[int]int{}
-	s.Go("grow", func(a *st.Actor) {
+	s.Go("grow", func(a *schedtest.Actor) {
 		n := a.Choose("count", 3)
 		for i := range n {
 			m[i] = i
@@ -306,7 +306,7 @@ func UnknownSize(s *st.Scenario) {
 
 // Both calls use the same generic function body but each has its
 // own iterator, saved key list and loop bound.
-func total[K comparable](a *st.Actor, m map[K]int) int {
+func total[K comparable](a *schedtest.Actor, m map[K]int) int {
 	n := 0
 	for _, v := range m {
 		a.Step("add")
@@ -315,9 +315,9 @@ func total[K comparable](a *st.Actor, m map[K]int) int {
 	return n
 }
 
-func Totals(s *st.Scenario) {
+func Totals(s *schedtest.Scenario) {
 	big := map[int]int{1: 1, 2: 2, 3: 3}
-	s.Go("sum", func(a *st.Actor) {
+	s.Go("sum", func(a *schedtest.Actor) {
 		small := map[int]int{1: 8}
 		if total(a, small) != 8 || total(a, big) != 6 || total(a, map[string]int{"x": 4, "y": 3}) != 7 {
 			panic("sum")
@@ -325,10 +325,10 @@ func Totals(s *st.Scenario) {
 	})
 }
 
-func MissingRead(s *st.Scenario) {
+func MissingRead(s *schedtest.Scenario) {
 	data := []int{7}
 	m := map[int]*int{0: &data[0]}
-	s.Go("read", func(a *st.Actor) {
+	s.Go("read", func(a *schedtest.Actor) {
 		p := m[a.Choose("key", 2)]
 		a.Step("dereference")
 		if *p != 7 {
@@ -337,10 +337,10 @@ func MissingRead(s *st.Scenario) {
 	})
 }
 
-func MissingWrite(s *st.Scenario) {
+func MissingWrite(s *schedtest.Scenario) {
 	data := []int{7}
 	m := map[int]*int{0: &data[0]}
-	s.Go("write", func(a *st.Actor) {
+	s.Go("write", func(a *schedtest.Actor) {
 		p := m[a.Choose("key", 2)]
 		a.Step("dereference")
 		*p = 9
@@ -352,9 +352,9 @@ func MissingWrite(s *st.Scenario) {
 
 // Both edit paths must merge with the untouched table at the pause.
 // Inserting false shifts true to a slot that starts out empty.
-func Erase(s *st.Scenario) {
+func Erase(s *schedtest.Scenario) {
 	m := map[bool]string{true: "kept"}
-	s.Go("edit", func(a *st.Actor) {
+	s.Go("edit", func(a *schedtest.Actor) {
 		switch a.Choose("path", 3) {
 		case 1:
 			m[false] = "removed"
@@ -372,9 +372,9 @@ func Erase(s *st.Scenario) {
 
 // Both loops fill their exact extent. Charging the final test as an
 // insertion in each loop would exceed the 1,024-slot limit.
-func FullTable(s *st.Scenario) {
+func FullTable(s *schedtest.Scenario) {
 	m := map[int]int{}
-	s.Go("fill", func(a *st.Actor) {
+	s.Go("fill", func(a *schedtest.Actor) {
 		for i := range 32 {
 			for j := 0; j < 32; j++ {
 				m[32*i+j] = i
@@ -387,9 +387,9 @@ func FullTable(s *st.Scenario) {
 }
 
 // The last failed test at the loop head still executes a store.
-func FinalWrite(s *st.Scenario) {
+func FinalWrite(s *schedtest.Scenario) {
 	m := map[int]int{}
-	s.Go("fill", func(a *st.Actor) {
+	s.Go("fill", func(a *schedtest.Actor) {
 		for i := -1; ; i++ {
 			m[i] = i
 			if i < 3 {

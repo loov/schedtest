@@ -3,7 +3,7 @@ package selectcase
 import (
 	"sync"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func finish[T any](c chan<- T, v T) {
@@ -13,13 +13,13 @@ func finish[T any](c chan<- T, v T) {
 
 // The sender can enqueue or initiate a handoff. Both leave a gap
 // before the close at the end of the generic helper.
-func DeferredHelper(s *st.Scenario) {
+func DeferredHelper(s *schedtest.Scenario) {
 	ch := make(chan int, 1)
-	s.Go("produce", func(*st.Actor) {
+	s.Go("produce", func(*schedtest.Actor) {
 		alias := ch
 		finish(alias, 42)
 	})
-	s.Go("read", func(*st.Actor) {
+	s.Go("read", func(*schedtest.Actor) {
 		if <-ch != 42 {
 			panic("lost send")
 		}
@@ -29,90 +29,90 @@ func DeferredHelper(s *st.Scenario) {
 	})
 }
 
-func DeferredOnly(s *st.Scenario) {
+func DeferredOnly(s *schedtest.Scenario) {
 	ch := make(chan int)
-	s.Go("close", func(*st.Actor) { defer close(ch) })
-	s.Go("read", func(*st.Actor) {
+	s.Go("close", func(*schedtest.Actor) { defer close(ch) })
+	s.Go("read", func(*schedtest.Actor) {
 		if _, ok := <-ch; ok {
 			panic("not closed")
 		}
 	})
 }
 
-func DeferredPanic(s *st.Scenario) {
+func DeferredPanic(s *schedtest.Scenario) {
 	ch := make(chan int, 1)
-	s.Go("close", func(*st.Actor) { defer close(ch); ch <- 42; panic("after send") })
+	s.Go("close", func(*schedtest.Actor) { defer close(ch); ch <- 42; panic("after send") })
 }
 
-func DeferredEarly(s *st.Scenario) {
+func DeferredEarly(s *schedtest.Scenario) {
 	ch := make(chan int, 2)
-	s.Go("close", func(*st.Actor) { finish(ch, 42); ch <- 7 })
+	s.Go("close", func(*schedtest.Actor) { finish(ch, 42); ch <- 7 })
 }
 
-func DeferredOther(s *st.Scenario) {
+func DeferredOther(s *schedtest.Scenario) {
 	ch := make(chan int)
-	s.Go("send", func(*st.Actor) { ch <- 1 })
-	s.Go("close", func(*st.Actor) { defer close(ch) })
+	s.Go("send", func(*schedtest.Actor) { ch <- 1 })
+	s.Go("close", func(*schedtest.Actor) { defer close(ch) })
 }
 
-func DeferredLater(s *st.Scenario) {
+func DeferredLater(s *schedtest.Scenario) {
 	ch := make(chan int)
-	s.Go("close", func(*st.Actor) { defer close(ch) })
-	s.Go("send", func(*st.Actor) { ch <- 1 })
+	s.Go("close", func(*schedtest.Actor) { defer close(ch) })
+	s.Go("send", func(*schedtest.Actor) { ch <- 1 })
 }
 
-func DeferredTwice(s *st.Scenario) {
+func DeferredTwice(s *schedtest.Scenario) {
 	ch := make(chan int)
-	s.Go("close", func(*st.Actor) { defer close(ch); defer close(ch) })
+	s.Go("close", func(*schedtest.Actor) { defer close(ch); defer close(ch) })
 }
 
-func DeferredMix(s *st.Scenario) {
+func DeferredMix(s *schedtest.Scenario) {
 	ch := make(chan int)
-	s.Go("close", func(*st.Actor) { defer close(ch); close(ch) })
+	s.Go("close", func(*schedtest.Actor) { defer close(ch); close(ch) })
 }
 
-func DeferredLoop(s *st.Scenario) {
+func DeferredLoop(s *schedtest.Scenario) {
 	ch := make(chan int)
-	s.Go("close", func(*st.Actor) {
+	s.Go("close", func(*schedtest.Actor) {
 		for range 2 {
 			defer close(ch)
 		}
 	})
 }
 
-func DeferredNil(s *st.Scenario) {
+func DeferredNil(s *schedtest.Scenario) {
 	var ch chan int
-	s.Go("close", func(*st.Actor) { defer close(ch) })
+	s.Go("close", func(*schedtest.Actor) { defer close(ch) })
 }
 
-func DeferredRebind(s *st.Scenario) {
+func DeferredRebind(s *schedtest.Scenario) {
 	ch := make(chan int)
-	s.Go("close", func(*st.Actor) { defer close(ch); ch = nil })
+	s.Go("close", func(*schedtest.Actor) { defer close(ch); ch = nil })
 }
 
-func DeferredPointer(s *st.Scenario) {
+func DeferredPointer(s *schedtest.Scenario) {
 	ch := make(chan int)
-	s.Go("close", func(*st.Actor) { p := &ch; defer close(*p); *p = nil })
+	s.Go("close", func(*schedtest.Actor) { p := &ch; defer close(*p); *p = nil })
 }
 
-func DeferredClosure(s *st.Scenario) {
+func DeferredClosure(s *schedtest.Scenario) {
 	ch := make(chan int)
-	s.Go("close", func(*st.Actor) { defer func() { close(ch) }() })
+	s.Go("close", func(*schedtest.Actor) { defer func() { close(ch) }() })
 }
 
-func DeferredOrder(s *st.Scenario) {
+func DeferredOrder(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	ch := make(chan int)
-	s.Go("close", func(*st.Actor) { mu.Lock(); defer mu.Unlock(); defer close(ch) })
+	s.Go("close", func(*schedtest.Actor) { mu.Lock(); defer mu.Unlock(); defer close(ch) })
 }
 
 // TryLock makes the acquisition itself observable. Another actor can
 // run between each pair of Lock, close, and Unlock.
-func DeferredProbe(s *st.Scenario) {
+func DeferredProbe(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	ch := make(chan int)
-	s.Go("close", func(*st.Actor) { mu.Lock(); defer mu.Unlock(); defer close(ch) })
-	s.Go("try", func(*st.Actor) {
+	s.Go("close", func(*schedtest.Actor) { mu.Lock(); defer mu.Unlock(); defer close(ch) })
+	s.Go("try", func(*schedtest.Actor) {
 		if mu.TryLock() {
 			mu.Unlock()
 		}

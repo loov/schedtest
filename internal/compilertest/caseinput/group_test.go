@@ -1,8 +1,8 @@
 package caseinput
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
-func GrowingGroup(s *st.Scenario, n int) {
-	s.Group("prefix", 2, func(*st.Actor) {})
-	s.Group("workers", n, func(a *st.Actor) { a.Step("pause") })
+func GrowingGroup(s *schedtest.Scenario, n int) {
+	s.Group("prefix", 2, func(*schedtest.Actor) {})
+	s.Group("workers", n, func(a *schedtest.Actor) { a.Step("pause") })
 }

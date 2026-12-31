@@ -3,7 +3,7 @@ package structcase
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 type callSite struct {
@@ -33,14 +33,14 @@ func TestStackZeroSecondLayout(t *testing.T) {
 	})
 }
 
-func checkCallers[S comparable](t *testing.T, m st.Machine[S], first, second int, inspect func(S) callSite) {
+func checkCallers[S comparable](t *testing.T, m schedtest.Machine[S], first, second int, inspect func(S) callSite) {
 	s := m.Initial
 	step := func(label string) {
 		t.Helper()
 		if got, n := m.Offer(s, 0); got != label || n != 1 {
 			t.Fatal("wrong pause", label, got, n, s)
 		}
-		s = m.Resume(s, st.Choice{Label: label})
+		s = m.Resume(s, schedtest.Choice{Label: label})
 	}
 	step("caller")
 	leaf, add, firstPC := -1, -1, inspect(s).caller
@@ -103,14 +103,14 @@ func TestStackDiscardTupleLayout(t *testing.T) {
 	})
 }
 
-func checkTuple[S comparable](t *testing.T, m st.Machine[S], inspect func(S, int) tupleSite) {
+func checkTuple[S comparable](t *testing.T, m schedtest.Machine[S], inspect func(S, int) tupleSite) {
 	step := func(s S, id int) S {
 		t.Helper()
 		label, n := m.Offer(s, id)
 		if n != 1 {
 			t.Fatal("missing pause", id, s)
 		}
-		next := m.Resume(s, st.Choice{Actor: id, Label: label})
+		next := m.Resume(s, schedtest.Choice{Actor: id, Label: label})
 		if err := m.Check(next); err != nil {
 			t.Fatal(err, id, next)
 		}

@@ -3,7 +3,7 @@ package structcase
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestChosenExitLayout(t *testing.T) {
@@ -20,7 +20,7 @@ func TestChosenExitLayout(t *testing.T) {
 		if access := m.Access(s, 0); access.Unknown || access.Write&writes != writes {
 			t.Fatal("wrong return store", label, access, writes)
 		}
-		return m.Resume(s, st.Choice{Label: label, Variant: k})
+		return m.Resume(s, schedtest.Choice{Label: label, Variant: k})
 	}
 	s := step(m.Initial, "caller", 1, 0, 0)
 	for _, want := range []int{30, 23, 15} {
@@ -52,7 +52,7 @@ func TestMixedExitDepthsLayout(t *testing.T) {
 		if access := m.Access(s, 0); access.Unknown || access.Write&writes != writes {
 			t.Fatal("wrong return store", label, access, writes)
 		}
-		s = m.Resume(s, st.Choice{Label: label})
+		s = m.Resume(s, schedtest.Choice{Label: label})
 	}
 	// The shared branch can return to y through a silent child. It
 	// cannot reach x because the first call has only one level.
@@ -66,8 +66,8 @@ func TestMixedExitDepthsLayout(t *testing.T) {
 	if s.Shared.X0 != 2 || s.Shared.X1 != 27 {
 		t.Fatal("wrong results", s)
 	}
-	writer := st.Choice{Actor: 2, Label: "right"}
-	if m.Resume(s, writer).Shared.X1 != -1 || m.Resume(m.Resume(saved, writer), st.Choice{Label: "branch"}).Shared.X1 != 27 {
+	writer := schedtest.Choice{Actor: 2, Label: "right"}
+	if m.Resume(s, writer).Shared.X1 != -1 || m.Resume(m.Resume(saved, writer), schedtest.Choice{Label: "branch"}).Shared.X1 != 27 {
 		t.Fatal("lost competing writer")
 	}
 }
@@ -81,7 +81,7 @@ func TestSharedReturnsLayout(t *testing.T) {
 		if got != label || variant >= n {
 			t.Fatal(label, variant, got, n)
 		}
-		state = m.Resume(state, st.Choice{Label: label, Variant: variant})
+		state = m.Resume(state, schedtest.Choice{Label: label, Variant: variant})
 	}
 	step("caller", 0)
 	step("input", 1)
@@ -127,6 +127,6 @@ func TestStackWriteLayout(t *testing.T) {
 				t.Fatal("lost the conflicting return store", a, b)
 			}
 		}
-		s = m.Resume(s, st.Choice{Label: label})
+		s = m.Resume(s, schedtest.Choice{Label: label})
 	}
 }

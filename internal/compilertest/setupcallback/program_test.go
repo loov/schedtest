@@ -3,22 +3,22 @@ package setupcallback
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestCaseCallbacks(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		m, err := st.Compile(Distinct)
+	schedtest.Run(t, func(t *testing.T) {
+		m, err := schedtest.Compile(Distinct)
 		if err != nil {
 			t.Fatal(err)
 		}
 		checkWidths(t, m, 4, 3)
-		m, err = st.Compile(Captured)
+		m, err = schedtest.Compile(Captured)
 		if err != nil {
 			t.Fatal(err)
 		}
 		checkWidths(t, m, 4)
-		m, err = st.Compile(CapturedLoop)
+		m, err = schedtest.Compile(CapturedLoop)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -26,14 +26,14 @@ func TestCaseCallbacks(t *testing.T) {
 	})
 }
 
-func checkWidths(t *testing.T, m st.Compiled, widths ...int) {
+func checkWidths(t *testing.T, m schedtest.Compiled, widths ...int) {
 	t.Helper()
 	for actor, width := range widths {
 		label, n := m.Offer(m.Initial, actor)
 		if n != 1 {
 			t.Fatal(actor, label, n)
 		}
-		state := m.Resume(m.Initial, st.Choice{Actor: actor, Label: label})
+		state := m.Resume(m.Initial, schedtest.Choice{Actor: actor, Label: label})
 		if label, n := m.Offer(state, actor); label != "pick" || n != width {
 			t.Fatal(actor, label, n)
 		}
@@ -41,16 +41,16 @@ func checkWidths(t *testing.T, m st.Compiled, widths ...int) {
 }
 
 func TestShared(t *testing.T) {
-	for name, setup := range map[string]func(*st.Scenario){
+	for name, setup := range map[string]func(*schedtest.Scenario){
 		"Captured": Captured, "CapturedLoop": CapturedLoop, "PollTwice": PollTwice,
 	} {
 		t.Run(name, func(t *testing.T) {
-			m, err := (st.ModelConfig{SharedMemory: true}).Compile(setup)
+			m, err := (schedtest.ModelConfig{SharedMemory: true}).Compile(setup)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, r := range []st.Reduction{st.ReductionNone, st.ReductionEntry, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
-				got, err := m.Explore(st.Options{Reduction: r, Verify: r != st.ReductionNone})
+			for _, r := range []schedtest.Reduction{schedtest.ReductionNone, schedtest.ReductionEntry, schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR} {
+				got, err := m.Explore(schedtest.Options{Reduction: r, Verify: r != schedtest.ReductionNone})
 				if err != nil || !got.Complete {
 					t.Fatal(r, got, err)
 				}

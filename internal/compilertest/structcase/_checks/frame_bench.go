@@ -8,7 +8,7 @@ import (
 	"testing"
 	"unsafe"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 var graphPathSSA = flag.String("frame-graph", "", "record the reachable graph before timing")
@@ -16,7 +16,7 @@ var graphPathSSA = flag.String("frame-graph", "", "record the reachable graph be
 // Discovery order assigns each snapshot an ID independent of its layout.
 // Each row has one offer per actor and one target ID per variant. Edges
 // into an existing state must agree too, including terminal merges.
-func frameStates(b *testing.B, m st.Machine[worldSSA]) []worldSSA {
+func frameStates(b *testing.B, m schedtest.Machine[worldSSA]) []worldSSA {
 	type offer struct {
 		Label   string
 		Targets []int
@@ -32,7 +32,7 @@ func frameStates(b *testing.B, m st.Machine[worldSSA]) []worldSSA {
 			label, n := m.Offer(s, id)
 			row[id].Label = label
 			for k := range n {
-				next := m.Resume(s, st.Choice{Actor: id, Label: label, Variant: k})
+				next := m.Resume(s, schedtest.Choice{Actor: id, Label: label, Variant: k})
 				if m.Check != nil {
 					if err := m.Check(next); err != nil {
 						b.Fatal(err)
@@ -75,7 +75,7 @@ func BenchmarkFrame(b *testing.B) {
 				for id := range m.Actors {
 					label, n := m.Offer(s, id)
 					for k := range n {
-						next := m.Resume(s, st.Choice{Actor: id, Label: label, Variant: k})
+						next := m.Resume(s, schedtest.Choice{Actor: id, Label: label, Variant: k})
 						runtime.KeepAlive(next)
 					}
 				}
@@ -94,7 +94,7 @@ func BenchmarkFrame(b *testing.B) {
 func BenchmarkFrameSearch(b *testing.B) {
 	b.Run(nameSSA, func(b *testing.B) {
 		m := machineSSA()
-		opts := st.Options{}
+		opts := schedtest.Options{}
 		first, err := m.Explore(opts)
 		if err != nil || !first.Complete || first.Steps != stepsSSA {
 			b.Fatal(first, err)

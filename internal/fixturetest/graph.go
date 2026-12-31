@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 type GraphCheck[S comparable] struct {
@@ -17,7 +17,7 @@ type GraphCheck[S comparable] struct {
 
 func (c GraphCheck[S]) Check(t *testing.T) {
 	m := c.Snapshot()
-	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionEntry, Verify: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
+	for _, opts := range []schedtest.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: schedtest.ReductionEntry, Verify: true}, {Reduction: schedtest.ReductionPartialOrder, Verify: true}, {Reduction: schedtest.ReductionDynamicOrder, Verify: true}, {Reduction: schedtest.ReductionDPOR, Verify: true}} {
 		// With billions of schedules, compare the state graph once
 		// per vertex and check copied and journaled searches.
 		if c.Paths == 0 && (opts.Exhaustive || opts.Verify) {
@@ -46,7 +46,7 @@ func (c GraphCheck[S]) Check(t *testing.T) {
 // mapping so a lost merge cannot mask an extra merge elsewhere.
 func (c GraphCheck[S]) Compare(t *testing.T) {
 	f := c.Snapshot()
-	m, err := c.Managed(st.ModelConfig{})
+	m, err := c.Managed(schedtest.ModelConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,16 +54,16 @@ func (c GraphCheck[S]) Compare(t *testing.T) {
 	// managed frame's reserved slots stay idle at every prefix.
 	wantActors := f.Actors
 	if f.Delay != nil {
-		wantActors += st.CallbackSlots
+		wantActors += schedtest.CallbackSlots
 	}
 	if m.Actors != wantActors {
 		t.Fatalf("managed actors = %d, want %d", m.Actors, wantActors)
 	}
-	forward := map[st.ModelState]S{}
-	reverse := map[S]st.ModelState{}
+	forward := map[schedtest.ModelState]S{}
+	reverse := map[S]schedtest.ModelState{}
 	leaves, panics := 0, 0
-	var walk func(st.ModelState, S, []st.Choice)
-	walk = func(a st.ModelState, b S, path []st.Choice) {
+	var walk func(schedtest.ModelState, S, []schedtest.Choice)
+	walk = func(a schedtest.ModelState, b S, path []schedtest.Choice) {
 		if old, ok := forward[a]; ok && old != b {
 			t.Fatal(path, "lost merge", old, b)
 		}
@@ -75,11 +75,11 @@ func (c GraphCheck[S]) Compare(t *testing.T) {
 		}
 		forward[a], reverse[b] = b, a
 		if want := m.Check(a); want != nil {
-			if _, ok := errors.AsType[st.ModelPanic](want); !ok || c.Panics == 0 || f.Check == nil || f.Check(b) != want {
+			if _, ok := errors.AsType[schedtest.ModelPanic](want); !ok || c.Panics == 0 || f.Check == nil || f.Check(b) != want {
 				t.Fatal(path, "unexpected failure", want, b)
 			}
-			_, err := f.Explore(st.Options{Schedule: st.Schedule(path)})
-			failure, ok := errors.AsType[*st.Failure](err)
+			_, err := f.Explore(schedtest.Options{Schedule: schedtest.Schedule(path)})
+			failure, ok := errors.AsType[*schedtest.Failure](err)
 			if !ok || failure.Cause != want || !slices.Equal(failure.Path, path) {
 				t.Fatal(path, "replay", want, err)
 			}
@@ -102,14 +102,14 @@ func (c GraphCheck[S]) Compare(t *testing.T) {
 			label, count := f.Offer(b, i)
 			want := l
 			if m.Unstarted(a, i) {
-				want = st.EntryLabel(m, a, i)
+				want = schedtest.EntryLabel(m, a, i)
 			}
 			if n != count || n != 0 && want != label {
 				t.Fatal(path, i, want, n, label, count, b)
 			}
 			for v := range n {
 				leaf = false
-				c := st.Choice{Actor: i, Label: l, Variant: v}
+				c := schedtest.Choice{Actor: i, Label: l, Variant: v}
 				after := m.Resume(a, c)
 				c.Label = label
 				walk(after, f.Resume(b, c), append(path, c))
@@ -124,7 +124,7 @@ func (c GraphCheck[S]) Compare(t *testing.T) {
 			}
 			if d := m.Delay(a); d > 0 {
 				leaf = false
-				c := st.Choice{Actor: -1, Delay: d}
+				c := schedtest.Choice{Actor: -1, Delay: d}
 				walk(m.Resume(a, c), f.Resume(b, c), append(path, c))
 			}
 		}

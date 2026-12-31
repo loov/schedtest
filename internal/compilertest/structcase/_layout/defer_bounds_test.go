@@ -5,17 +5,17 @@ import (
 	"slices"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestDeferredBounds(t *testing.T) {
 	checkDeferredBounds(t, snapshot_DeferredBounds_machineSSA, func(s snapshot_DeferredBounds_worldSSA) int { return s.Shared.X0 })
 }
 
-func boundsPaths(yield func([]st.Choice, int) bool) {
+func boundsPaths(yield func([]schedtest.Choice, int) bool) {
 	for slot := range 4 {
 		for delta := range 2 {
-			path := []st.Choice{
+			path := []schedtest.Choice{
 				{Label: "caller"},
 				{Label: "slot", Variant: slot},
 				{Label: "index"},
@@ -33,32 +33,32 @@ func boundsPaths(yield func([]st.Choice, int) bool) {
 	}
 }
 
-func replayBounds[S comparable](t *testing.T, m st.Machine[S], path []st.Choice, want int) error {
+func replayBounds[S comparable](t *testing.T, m schedtest.Machine[S], path []schedtest.Choice, want int) error {
 	t.Helper()
-	_, err := m.Explore(st.Options{Schedule: st.Schedule(path)})
+	_, err := m.Explore(schedtest.Options{Schedule: schedtest.Schedule(path)})
 	if want != 0 {
 		if err != nil {
 			t.Fatal(path, err)
 		}
 		return nil
 	}
-	f, ok := errors.AsType[*st.Failure](err)
+	f, ok := errors.AsType[*schedtest.Failure](err)
 	if !ok || !slices.Equal(f.Path, path) {
 		t.Fatal(path, err)
 	}
-	p, ok := errors.AsType[st.ModelPanic](f.Cause)
+	p, ok := errors.AsType[schedtest.ModelPanic](f.Cause)
 	if !ok {
 		t.Fatal(path, f.Cause)
 	}
 	return p
 }
 
-func checkDeferredBounds[S comparable](t *testing.T, fixed func() st.Machine[S], result func(S) int) {
+func checkDeferredBounds[S comparable](t *testing.T, fixed func() schedtest.Machine[S], result func(S) int) {
 	t.Helper()
 	t.Run("compiled", func(t *testing.T) {
 		m := fixed()
-		_, err := m.Explore(st.Options{Compact: true, Audit: true})
-		if _, ok := errors.AsType[st.ModelPanic](err); !ok {
+		_, err := m.Explore(schedtest.Options{Compact: true, Audit: true})
+		if _, ok := errors.AsType[schedtest.ModelPanic](err); !ok {
 			t.Fatal("missed bounds panic", err)
 		}
 		counts := [...]int{1, 4, 1, 2, 1}
@@ -89,15 +89,15 @@ func checkDeferredBounds[S comparable](t *testing.T, fixed func() st.Machine[S],
 		}
 		// Restore each snapshot after all the other indices have run.
 		for s, fault := range saved {
-			if got := m.Check(m.Resume(s, st.Choice{Label: "finish"})); got != fault {
+			if got := m.Check(m.Resume(s, schedtest.Choice{Label: "finish"})); got != fault {
 				t.Fatal("changed pending fault", got, fault)
 			}
 		}
 	})
 	t.Run("compare", func(t *testing.T) {
 		f := fixed()
-		for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
-			m, err := st.ManagedFixture(cfg, DeferredBounds)
+		for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelCompare}} {
+			m, err := schedtest.ManagedFixture(cfg, DeferredBounds)
 			if err != nil {
 				t.Fatal(err)
 			}

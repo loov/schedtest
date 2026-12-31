@@ -3,12 +3,12 @@ package laneobserver
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestCaseOrderedRead(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		m, err := st.Compile(OrderedRead)
+	schedtest.Run(t, func(t *testing.T) {
+		m, err := schedtest.Compile(OrderedRead)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -26,12 +26,12 @@ func TestCaseOrderedRead(t *testing.T) {
 		// Only the first worker scheduled contributes to the saved
 		// result. The remaining two run while the reader is paused.
 		for _, path := range []string{"1,0,2,3,0,0.4", "2,0,3,1,0,0.2", "3,0,1,2,0,0.1"} {
-			got, err := m.Explore(st.Options{Schedule: path})
+			got, err := m.Explore(schedtest.Options{Schedule: path})
 			if err != nil || !got.Replayed || got.Steps != 6 {
 				t.Fatal(path, got, err)
 			}
 		}
-		got, err := m.Explore(st.Options{Schedule: "3,0,1,2,0,0.2"})
+		got, err := m.Explore(schedtest.Options{Schedule: "3,0,1,2,0,0.2"})
 		if err == nil || got.Steps != 5 {
 			t.Fatal("late writes changed the saved result", got, err)
 		}

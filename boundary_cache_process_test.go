@@ -24,12 +24,12 @@ func TestConcurrentBoundaryBuild(t *testing.T) {
 import (
  "os"
  "testing"
- st "github.com/loov/schedtest"
+ "github.com/loov/schedtest"
 )
 var version string
 
 func TestVersion(t *testing.T) {
- st.Run(t,func(t *testing.T) {
+ schedtest.Run(t,func(t *testing.T) {
   if version!=os.Getenv("WANT") {t.Fatalf("wrong version %q",version)}
  })
 }

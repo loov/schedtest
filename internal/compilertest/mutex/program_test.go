@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 // The fixed overlay models ordinary scheduling. Exercise the same
@@ -12,7 +12,7 @@ import (
 func TestMutexShared(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
-		setup    func(*st.Scenario)
+		setup    func(*schedtest.Scenario)
 		deadlock bool
 	}{
 		{"Split", Split, false},
@@ -35,15 +35,15 @@ func TestMutexShared(t *testing.T) {
 		{"FreshLoop", FreshLoop, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, err := (st.ModelConfig{SharedMemory: true}).Compile(tc.setup)
+			m, err := (schedtest.ModelConfig{SharedMemory: true}).Compile(tc.setup)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, r := range []st.Reduction{st.ReductionNone, st.ReductionEntry, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
-				got, err := m.Explore(st.Options{Reduction: r, Verify: r != st.ReductionNone})
+			for _, r := range []schedtest.Reduction{schedtest.ReductionNone, schedtest.ReductionEntry, schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR} {
+				got, err := m.Explore(schedtest.Options{Reduction: r, Verify: r != schedtest.ReductionNone})
 				if tc.deadlock {
-					var f *st.Failure
-					if !errors.As(err, &f) || f.Cause != st.Deadlock(0) {
+					var f *schedtest.Failure
+					if !errors.As(err, &f) || f.Cause != schedtest.Deadlock(0) {
 						t.Fatal(r, err)
 					}
 				} else if err != nil || !got.Complete {

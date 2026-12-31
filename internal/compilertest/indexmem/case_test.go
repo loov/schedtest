@@ -5,13 +5,13 @@ import (
 	"strings"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestSharedCases(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
-			cfg := st.ModelConfig{SharedMemory: true, Mode: mode}
+	schedtest.Run(t, func(t *testing.T) {
+		for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference, schedtest.ModelCompare} {
+			cfg := schedtest.ModelConfig{SharedMemory: true, Mode: mode}
 			for _, n := range []int{2, 3, 1} {
 				a, err := cfg.CompileCase(n, Scalar)
 				if err != nil {
@@ -21,10 +21,10 @@ func TestSharedCases(t *testing.T) {
 				if err != nil {
 					t.Fatal(mode, n, err)
 				}
-				for _, m := range []st.Compiled{a, b} {
-					got, err := m.Explore(st.Options{Exhaustive: true})
+				for _, m := range []schedtest.Compiled{a, b} {
+					got, err := m.Explore(schedtest.Options{Exhaustive: true})
 					if n == 3 {
-						f, ok := errors.AsType[*st.Failure](err)
+						f, ok := errors.AsType[*schedtest.Failure](err)
 						if !ok || len(f.Path) != 6 {
 							t.Fatal(mode, n, err)
 						}
@@ -41,7 +41,7 @@ func TestSharedCases(t *testing.T) {
 			if err != nil {
 				t.Fatal(mode, err)
 			}
-			if got := m.Search(t, st.Options{Exhaustive: true}); got.Runs != 2 {
+			if got := m.Search(t, schedtest.Options{Exhaustive: true}); got.Runs != 2 {
 				t.Fatal(mode, got)
 			}
 		}
@@ -49,8 +49,8 @@ func TestSharedCases(t *testing.T) {
 }
 
 func TestSharedPointers(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		cfg := st.ModelConfig{SharedMemory: true, Mode: st.ModelCompare}
+	schedtest.Run(t, func(t *testing.T) {
+		cfg := schedtest.ModelConfig{SharedMemory: true, Mode: schedtest.ModelCompare}
 		for _, n := range []int{2, 3, 1} {
 			input := Input{N: n, Limit: 4}
 			m, err := cfg.CompileCase(&input, Fields)
@@ -58,9 +58,9 @@ func TestSharedPointers(t *testing.T) {
 				t.Fatal(n, err)
 			}
 			input.N = 8
-			got, err := m.Explore(st.Options{Exhaustive: true})
+			got, err := m.Explore(schedtest.Options{Exhaustive: true})
 			if n == 3 {
-				if _, ok := errors.AsType[st.Violation](err); !ok {
+				if _, ok := errors.AsType[schedtest.Violation](err); !ok {
 					t.Fatal(n, err)
 				}
 			} else if err != nil || !got.Complete || got.Runs != 70 {

@@ -180,11 +180,11 @@ func TestLivenessBudget(t *testing.T) {
 func TestScenarioHandleLayout(t *testing.T) {
 	pkg := globalsPackage(t, `package modeltest
 import (
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/native"
 )
-type Worker = st.Actor
-func handles(st.Scenario, native.Scenario, Worker, native.Actor, native.Scheduler) {}
+type Worker = schedtest.Actor
+func handles(schedtest.Scenario, native.Scenario, Worker, native.Actor, native.Scheduler) {}
 `)
 	params := pkg.Func("handles").Signature.Params()
 	for i, want := range []traceKind{traceHandle, traceHandle, traceHandle, traceHandle, traceScalar} {

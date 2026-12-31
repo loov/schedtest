@@ -3,7 +3,7 @@ package structcase
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func viewCallbacks[T ~int](view []T, p *T) (func() T, func(T)) {
@@ -16,9 +16,9 @@ func viewCallbacks[T ~int](view []T, p *T) (func() T, func(T)) {
 
 // Growing current must leave both closures bound to the old array,
 // even when another writer's publication has moved it.
-func ViewCallbacks(s *st.Scenario) {
+func ViewCallbacks(s *schedtest.Scenario) {
 	data := []int{1, 7}
-	s.Group("writer", 2, func(a *st.Actor) {
+	s.Group("writer", 2, func(a *schedtest.Actor) {
 		current := []int{1 + a.Index(), 7}
 		data = current
 		view := current[1:]
@@ -47,8 +47,8 @@ func replaceView(view []int) func() int {
 	}
 }
 
-func ReplaceView(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func ReplaceView(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		read := replaceView([]int{1, 2, 3})
 		first := read()
 		a.Step("moved")
@@ -66,8 +66,8 @@ func redirect(p, q *int) func() {
 	}
 }
 
-func RedirectPointer(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func RedirectPointer(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		data := []int{1, 7}
 		write := redirect(&data[0], &data[1])
 		a.Step("held")
@@ -79,15 +79,15 @@ func RedirectPointer(s *st.Scenario) {
 }
 
 func TestViewCallbacks(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		st.Check(t, ViewCallbacks, st.Options{Compact: true, Audit: true})
-		fixed, err := st.Compile(ViewCallbacks)
+	schedtest.Run(t, func(t *testing.T) {
+		schedtest.Check(t, ViewCallbacks, schedtest.Options{Compact: true, Audit: true})
+		fixed, err := schedtest.Compile(ViewCallbacks)
 		if err != nil {
 			t.Fatal(err)
 		}
 		// An explicit step budget selects managed frames. Keep the
 		// limit above every branch so it cannot change the graph.
-		managed, err := (st.ModelConfig{MaxInstructions: 10000}).Compile(ViewCallbacks)
+		managed, err := (schedtest.ModelConfig{MaxInstructions: 10000}).Compile(ViewCallbacks)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -99,16 +99,16 @@ func TestViewCallbacks(t *testing.T) {
 
 // Compare both directions of the state mapping. A lost merge and an
 // extra merge could otherwise cancel in the total state count.
-func compareViews(t *testing.T, fixed, managed st.Compiled) {
+func compareViews(t *testing.T, fixed, managed schedtest.Compiled) {
 	t.Helper()
 	if fixed.Actors != 2 || managed.Actors != 2 {
 		t.Fatal(fixed.Actors, managed.Actors)
 	}
-	forward := map[st.ModelState]st.ModelState{}
-	reverse := map[st.ModelState]st.ModelState{}
+	forward := map[schedtest.ModelState]schedtest.ModelState{}
+	reverse := map[schedtest.ModelState]schedtest.ModelState{}
 	leaves := 0
-	var walk func(st.ModelState, st.ModelState)
-	walk = func(x, y st.ModelState) {
+	var walk func(schedtest.ModelState, schedtest.ModelState)
+	walk = func(x, y schedtest.ModelState) {
 		if prev, ok := forward[x]; ok && prev != y {
 			t.Fatal("managed frames lost a merge", x, prev, y)
 		}
@@ -128,8 +128,8 @@ func compareViews(t *testing.T, fixed, managed st.Compiled) {
 			}
 			for v := range n {
 				leaf = false
-				walk(fixed.Resume(x, st.Choice{Actor: id, Label: a, Variant: v}),
-					managed.Resume(y, st.Choice{Actor: id, Label: b, Variant: v}))
+				walk(fixed.Resume(x, schedtest.Choice{Actor: id, Label: a, Variant: v}),
+					managed.Resume(y, schedtest.Choice{Actor: id, Label: b, Variant: v}))
 			}
 		}
 		if leaf {
@@ -153,15 +153,15 @@ func compareViews(t *testing.T, fixed, managed st.Compiled) {
 	}
 }
 
-func replayViews(t *testing.T, m st.Compiled) {
+func replayViews(t *testing.T, m schedtest.Compiled) {
 	t.Helper()
-	step := func(s st.ModelState, id, variant int) st.ModelState {
+	step := func(s schedtest.ModelState, id, variant int) schedtest.ModelState {
 		t.Helper()
 		label, count := m.Offer(s, id)
 		if variant >= count {
 			t.Fatal(id, label, count)
 		}
-		next := m.Resume(s, st.Choice{Actor: id, Label: label, Variant: variant})
+		next := m.Resume(s, schedtest.Choice{Actor: id, Label: label, Variant: variant})
 		if err := m.Check(next); err != nil {
 			t.Fatal(err)
 		}
@@ -173,7 +173,7 @@ func replayViews(t *testing.T, m st.Compiled) {
 		held := step(m.Initial, first, 0)
 		both := step(held, 1-first, 0)
 		choice := step(both, first, 0)
-		var updated [2]st.ModelState
+		var updated [2]schedtest.ModelState
 		for i, grow := range []int{0, 1, 1, 0} {
 			s := step(choice, first, grow)
 			if i >= 2 && s != updated[grow] {

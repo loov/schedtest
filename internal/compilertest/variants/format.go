@@ -1,6 +1,6 @@
 package variants
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
 type rank int
 
@@ -11,6 +11,6 @@ type stable int
 type genericRank[T any] int
 type aliasRank = rank
 
-func printRank(s *st.Scenario) {
-	s.Go("print", func(a *st.Actor) { a.Fatal("host setup") })
+func printRank(s *schedtest.Scenario) {
+	s.Go("print", func(a *schedtest.Actor) { a.Fatal("host setup") })
 }

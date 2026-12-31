@@ -1,8 +1,8 @@
 package structcase
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
-func tupleDepth(a *st.Actor, n int, p, q *int) (*int, int, *int) {
+func tupleDepth(a *schedtest.Actor, n int, p, q *int) (*int, int, *int) {
 	if n == 0 {
 		a.Step("leaf")
 		return p, 1, q
@@ -16,10 +16,10 @@ func tupleDepth(a *st.Actor, n int, p, q *int) (*int, int, *int) {
 
 // Each call retains a different pointer result. Both identify the
 // published element even if collection moves it during the return.
-func StackTupleCallers(s *st.Scenario) {
+func StackTupleCallers(s *schedtest.Scenario) {
 	var fixed [2]int
 	data := []int{1, 7}
-	s.Group("writer", 2, func(a *st.Actor) {
+	s.Group("writer", 2, func(a *schedtest.Actor) {
 		i := a.Index()
 		saved := []int{1, 7 + i}
 		data = saved
@@ -39,9 +39,9 @@ func StackTupleCallers(s *st.Scenario) {
 
 // The first call discards the entire tuple and the second discards
 // just the scalar. Both sets of writes must reach the same elements.
-func StackDiscardTuple(s *st.Scenario) {
+func StackDiscardTuple(s *schedtest.Scenario) {
 	var left, right [2]int
-	s.Go("caller", func(a *st.Actor) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		tupleDepth(a, 2, &left[1], &right[0])
 		x, _, y := tupleDepth(a, 1, &left[1], &right[0])
 		a.Step("returned")

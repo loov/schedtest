@@ -3,13 +3,13 @@ package structcase
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestCaseArguments(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		for _, tc := range []struct {
-			setup func(*st.Scenario)
+			setup func(*schedtest.Scenario)
 			runs  int
 			all   int
 		}{
@@ -21,11 +21,11 @@ func TestCaseArguments(t *testing.T) {
 			{SetupGetter, 1, 1}, {MixedBorrow, 2, 2}, {PointerResult, 4, 4},
 			{CounterPair, 2, 2},
 		} {
-			m, err := st.Compile(tc.setup)
+			m, err := schedtest.Compile(tc.setup)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, o := range []st.Options{{Exhaustive: true}, {Compact: true, Audit: true}} {
+			for _, o := range []schedtest.Options{{Exhaustive: true}, {Compact: true, Audit: true}} {
 				want := tc.runs
 				if o.Exhaustive {
 					want = tc.all

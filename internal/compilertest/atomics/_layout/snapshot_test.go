@@ -3,7 +3,7 @@ package atomics
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestLayoutPanic(t *testing.T) {
@@ -12,7 +12,7 @@ func TestLayoutPanic(t *testing.T) {
 		b := f.Initial
 		for i, label := range []string{"actor", "n", "atomic.StoreInt64", "atomic.StoreInt64"} {
 			got, k := f.Offer(b, 0)
-			c := st.Choice{Label: label}
+			c := schedtest.Choice{Label: label}
 			if i == 1 {
 				c.Variant = v
 			}
@@ -32,8 +32,8 @@ func TestLayoutPanic(t *testing.T) {
 
 func TestComparePanic(t *testing.T) {
 	f := snapshot_Panic_machineSSA()
-	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}, {SharedMemory: true}} {
-		m, err := st.ManagedFixture(cfg, Panic)
+	for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelCompare}, {SharedMemory: true}} {
+		m, err := schedtest.ManagedFixture(cfg, Panic)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -45,7 +45,7 @@ func TestComparePanic(t *testing.T) {
 				if label != got || n != k || n == 0 {
 					t.Fatal(v, i, label, n, got, k)
 				}
-				c := st.Choice{Label: label}
+				c := schedtest.Choice{Label: label}
 				if i == 1 {
 					c.Variant = v
 				}
@@ -67,7 +67,7 @@ type referenceState struct {
 	old   [2]int32
 }
 
-func referenceMachine() st.Machine[referenceState] {
+func referenceMachine() schedtest.Machine[referenceState] {
 	const (
 		start = iota
 		load
@@ -75,7 +75,7 @@ func referenceMachine() st.Machine[referenceState] {
 		store
 		done
 	)
-	return st.Machine[referenceState]{
+	return schedtest.Machine[referenceState]{
 		Actors: 2, Initial: referenceState{total: 10},
 		Offer: func(s referenceState, i int) (string, int) {
 			if s.pc[i] == done {
@@ -83,7 +83,7 @@ func referenceMachine() st.Machine[referenceState] {
 			}
 			return [...]string{"try", "load", "swap", "store"}[s.pc[i]], 1
 		},
-		Resume: func(s referenceState, c st.Choice) referenceState {
+		Resume: func(s referenceState, c schedtest.Choice) referenceState {
 			i := c.Actor
 			switch s.pc[i] {
 			case start:
@@ -106,14 +106,14 @@ func referenceMachine() st.Machine[referenceState] {
 		},
 		Check: func(s referenceState) error {
 			if s.flag && s.total < 11 {
-				return st.Violation("flag before count")
+				return schedtest.Violation("flag before count")
 			}
 			return nil
 		},
 		Terminal: func(s referenceState) error {
 			for i, pc := range s.pc {
 				if pc != done {
-					return st.Deadlock(i)
+					return schedtest.Deadlock(i)
 				}
 			}
 			return nil
@@ -126,8 +126,8 @@ func TestLayoutCompete(t *testing.T) {
 	if p.Actors != f.Actors {
 		t.Fatal(p.Actors, f.Actors)
 	}
-	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}} {
-		a, err := p.Explore(st.Options{Symmetry: opts.Symmetry})
+	for _, opts := range []schedtest.Options{{}, {Compact: true, Audit: true}} {
+		a, err := p.Explore(schedtest.Options{Symmetry: opts.Symmetry})
 		if err != nil || !a.Complete {
 			t.Fatal(opts, a, err)
 		}
@@ -163,7 +163,7 @@ func TestLayoutCompete(t *testing.T) {
 			}
 			for v := range n {
 				steps++
-				walk(p.Resume(a, st.Choice{Actor: i, Label: l, Variant: v}), f.Resume(b, st.Choice{Actor: i, Label: r, Variant: v}))
+				walk(p.Resume(a, schedtest.Choice{Actor: i, Label: l, Variant: v}), f.Resume(b, schedtest.Choice{Actor: i, Label: r, Variant: v}))
 			}
 		}
 		if before == steps && p.Terminal(a) != nil {

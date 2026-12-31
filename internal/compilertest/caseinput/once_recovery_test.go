@@ -4,17 +4,17 @@ import (
 	"sync"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/fixturetest"
 )
 
 // A pointer phi may carry nil even when the only address is a known cell.
 // A recovering caller must leave the Once completed for other workers.
-func onceNilStore(s *st.Scenario) {
+func onceNilStore(s *schedtest.Scenario) {
 	var once sync.Once
 	var x int
 	enabled := false
-	s.Group("worker", 2, func(*st.Actor) {
+	s.Group("worker", 2, func(*schedtest.Actor) {
 		defer func() { recover() }()
 		once.Do(func() {
 			var p *int
@@ -26,11 +26,11 @@ func onceNilStore(s *st.Scenario) {
 	})
 }
 
-func onceNilLoad(s *st.Scenario) {
+func onceNilLoad(s *schedtest.Scenario) {
 	var once sync.Once
 	var x int
 	enabled := false
-	s.Group("worker", 2, func(*st.Actor) {
+	s.Group("worker", 2, func(*schedtest.Actor) {
 		defer func() { recover() }()
 		once.Do(func() {
 			var p *int
@@ -44,11 +44,11 @@ func onceNilLoad(s *st.Scenario) {
 
 func TestOnceRecovery(t *testing.T) {
 	for _, setup := range []fixturetest.Setup{onceNilStore, onceNilLoad} {
-		m, err := st.Compile(setup)
+		m, err := schedtest.Compile(setup)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := m.Explore(st.Options{}); err != nil || !got.Complete {
+		if got, err := m.Explore(schedtest.Options{}); err != nil || !got.Complete {
 			t.Error(got, err)
 		}
 	}

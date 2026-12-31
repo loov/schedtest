@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/fixturetest/fixtureargs"
 )
 
@@ -17,14 +17,14 @@ type Replay[S comparable] struct {
 }
 
 func escaped(invariant bool, t *testing.T, m interface {
-	Explore(st.Options) (st.Stats, error)
-}, opts st.Options) *st.Failure {
+	Explore(schedtest.Options) (schedtest.Stats, error)
+}, opts schedtest.Options) *schedtest.Failure {
 	t.Helper()
 	_, err := m.Explore(opts)
-	var f *st.Failure
-	var cause any = new(st.ModelPanic)
+	var f *schedtest.Failure
+	var cause any = new(schedtest.ModelPanic)
 	if invariant {
-		cause = new(st.Violation)
+		cause = new(schedtest.Violation)
 	}
 	if !errors.As(err, &f) || !errors.As(f.Cause, cause) {
 		t.Fatal(opts, err)
@@ -34,11 +34,11 @@ func escaped(invariant bool, t *testing.T, m interface {
 
 func (c Replay[S]) Check(t *testing.T) {
 	m := c.Snapshot()
-	options := []st.Options{{}, {Symmetry: true}, {Symmetry: true, Compact: true, Audit: true}}
+	options := []schedtest.Options{{}, {Symmetry: true}, {Symmetry: true, Compact: true, Audit: true}}
 	if m.Actors <= 3 {
-		options = append(options, st.Options{Symmetry: true, Verify: true}, st.Options{Symmetry: true, Workers: 2}, st.Options{Exhaustive: true})
-		for _, r := range []st.Reduction{st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
-			options = append(options, st.Options{Reduction: r, Verify: true})
+		options = append(options, schedtest.Options{Symmetry: true, Verify: true}, schedtest.Options{Symmetry: true, Workers: 2}, schedtest.Options{Exhaustive: true})
+		for _, r := range []schedtest.Reduction{schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR} {
+			options = append(options, schedtest.Options{Reduction: r, Verify: true})
 		}
 	}
 	for _, opts := range options {
@@ -55,25 +55,25 @@ func (c Replay[S]) Check(t *testing.T) {
 
 func (c Replay[S]) Compare(t *testing.T) {
 	f := c.Snapshot()
-	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
+	for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelCompare}} {
 		m, err := c.Managed(cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, schedule := range c.Passing {
-			want, err := m.Explore(st.Options{Schedule: schedule})
+			want, err := m.Explore(schedtest.Options{Schedule: schedule})
 			if err != nil || !want.Replayed {
 				t.Fatal(schedule, want, err)
 			}
-			got, err := f.Explore(st.Options{Schedule: schedule})
+			got, err := f.Explore(schedtest.Options{Schedule: schedule})
 			if err != nil || got != want {
 				t.Fatal(schedule, got, want, err)
 			}
 		}
 		for _, schedule := range c.Schedules {
-			a := escaped(c.Invariant, t, m, st.Options{Schedule: schedule})
-			b := escaped(c.Invariant, t, f, st.Options{Schedule: st.Schedule(a.Path)})
-			c := escaped(c.Invariant, t, m, st.Options{Schedule: st.Schedule(b.Path)})
+			a := escaped(c.Invariant, t, m, schedtest.Options{Schedule: schedule})
+			b := escaped(c.Invariant, t, f, schedtest.Options{Schedule: schedtest.Schedule(a.Path)})
+			c := escaped(c.Invariant, t, m, schedtest.Options{Schedule: schedtest.Schedule(b.Path)})
 			if a.Cause != b.Cause || c.Cause != b.Cause || !slices.Equal(a.Path, b.Path) || !slices.Equal(c.Path, b.Path) {
 				t.Fatalf("%s: %#v %#v %#v", schedule, a, b, c)
 			}

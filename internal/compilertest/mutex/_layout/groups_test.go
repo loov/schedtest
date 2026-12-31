@@ -3,7 +3,7 @@ package mutex
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestLockGroups(t *testing.T) {
@@ -14,7 +14,7 @@ func TestLockGroups(t *testing.T) {
 	t.Run("Counter", func(t *testing.T) { checkGroups(t, snapshot_Counter_machineSSA(), 1) })
 }
 
-func checkGroups[S comparable](t *testing.T, m st.Machine[S], groups int) {
+func checkGroups[S comparable](t *testing.T, m schedtest.Machine[S], groups int) {
 	t.Helper()
 	if (m.Canonical != nil) != (groups > 0) || (m.Representative != nil) != (groups > 0) {
 		t.Fatal("unexpected symmetry proof")
@@ -22,12 +22,12 @@ func checkGroups[S comparable](t *testing.T, m st.Machine[S], groups int) {
 	if groups == 0 {
 		return
 	}
-	for _, opts := range []st.Options{
+	for _, opts := range []schedtest.Options{
 		{Symmetry: true, Verify: true}, {Compact: true, Symmetry: true, Verify: true},
-		{Reduction: st.ReductionPartialOrder, Verify: true},
-		{Reduction: st.ReductionDynamicOrder, Verify: true},
-		{Reduction: st.ReductionDPOR, Verify: true},
-		{Reduction: st.ReductionEntry, Verify: true},
+		{Reduction: schedtest.ReductionPartialOrder, Verify: true},
+		{Reduction: schedtest.ReductionDynamicOrder, Verify: true},
+		{Reduction: schedtest.ReductionDPOR, Verify: true},
+		{Reduction: schedtest.ReductionEntry, Verify: true},
 	} {
 		if got, err := m.Explore(opts); err != nil || !got.Complete {
 			t.Fatal(opts, got, err)
@@ -46,7 +46,7 @@ func checkGroups[S comparable](t *testing.T, m st.Machine[S], groups int) {
 			}
 			return label, n
 		}
-		if _, err := bad.Explore(st.Options{Symmetry: true, Verify: true}); st.RejectedSwap(err) != 2*i {
+		if _, err := bad.Explore(schedtest.Options{Symmetry: true, Verify: true}); schedtest.RejectedSwap(err) != 2*i {
 			t.Fatal(i, err)
 		}
 	}

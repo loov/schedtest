@@ -95,10 +95,10 @@ func saveBenchmark(t *testing.T, bin, saved string) {
 }
 
 const searchBenchmark = `package %[4]s
-import ("testing"; st "github.com/loov/schedtest")
+import ("testing"; "github.com/loov/schedtest")
 func BenchmarkCompiledSearch%[1]s(b *testing.B){
  m:=machineSSA()
- var opts st.Options
+ var opts schedtest.Options
  bench:=func(b *testing.B){
  first,err:=m.Explore(opts)
  if err!=nil||!first.Complete||first.SymmetryDropped!=""{b.Fatal(first,err)}
@@ -113,7 +113,7 @@ func BenchmarkCompiledSearch%[1]s(b *testing.B){
  if err!=nil||got!=first{b.Fatal(got,err)}
  }
  b.ReportMetric(float64(first.Steps),"steps/op")
- if n:=st.WorkspaceCapacity(m,opts.Compact);n>0{
+ if n:=schedtest.WorkspaceCapacity(m,opts.Compact);n>0{
  b.ReportMetric(float64(n),"B/workspace")
  }
  }
@@ -205,12 +205,12 @@ func depthFixtures(t testing.TB, depths ...int) *ssa.Package {
 	t.Helper()
 	src := []byte(`package structcase
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 `)
 	for _, depth := range depths {
 		src = fmt.Appendf(src, `
-func Depth%[1]d(s *st.Scenario) {
-	s.Go("tree", func(a *st.Actor) {
+func Depth%[1]d(s *schedtest.Scenario) {
+	s.Go("tree", func(a *schedtest.Actor) {
 		if twiceRec(a, %[1]d) != 1 << %[1]d {
 			a.Fatal("wrong tree")
 		}
@@ -388,9 +388,9 @@ func checkTransitionAllocs(t *testing.T, dir string, code []byte, params, steps 
 	t.Helper()
 	pkg := filepath.Base(dir)
 	if params == 1 {
-		code = append(code, "\nfunc initialSSA()(st.Machine[worldSSA],error){return machineSSA(),nil}\n"...)
+		code = append(code, "\nfunc initialSSA()(schedtest.Machine[worldSSA],error){return machineSSA(),nil}\n"...)
 	} else {
-		code = append(code, "\nfunc initialSSA()(st.Machine[worldSSA],error){return machineSSA(&input{Count:1,Limit:100})}\n"...)
+		code = append(code, "\nfunc initialSSA()(schedtest.Machine[worldSSA],error){return machineSSA(&input{Count:1,Limit:100})}\n"...)
 	}
 	src := fmt.Sprintf(`package %s
 import (

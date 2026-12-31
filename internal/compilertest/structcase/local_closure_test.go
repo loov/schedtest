@@ -3,15 +3,15 @@ package structcase
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 // The closures and their caller share the original backing even when
 // the append moves current to a new one. The second actor can replace
 // the last shared reference to that backing while the first is paused.
-func LocalClosures(s *st.Scenario) {
+func LocalClosures(s *schedtest.Scenario) {
 	published := []int{1, 7}
-	s.Group("writer", 2, func(a *st.Actor) {
+	s.Group("writer", 2, func(a *schedtest.Actor) {
 		current := []int{1 + a.Index(), 7}
 		view := current[1:]
 		p := pausedElement(a, current)
@@ -40,8 +40,8 @@ func LocalClosures(s *st.Scenario) {
 }
 
 // Both closures use p on each iteration. Only the element changes.
-func RepeatedLocalClosures(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func RepeatedLocalClosures(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		var data [2]int
 		view := data[:]
 		index := a.Choose("slot", 2)
@@ -61,8 +61,8 @@ func RepeatedLocalClosures(s *st.Scenario) {
 	})
 }
 
-func LateLocalPointer(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func LateLocalPointer(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		var p *int
 		read := func() int { return *p }
 		data := []int{1}
@@ -72,8 +72,8 @@ func LateLocalPointer(s *st.Scenario) {
 	})
 }
 
-func ReplaceLocalView(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func ReplaceLocalView(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		view := []int{1, 2}
 		get := func() int { return view[0] }
 		view = view[1:]
@@ -84,8 +84,8 @@ func ReplaceLocalView(s *st.Scenario) {
 	})
 }
 
-func RedirectLocalPointer(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func RedirectLocalPointer(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		data := []int{1, 2}
 		p := &data[0]
 		redirect := func() {
@@ -101,21 +101,21 @@ func RedirectLocalPointer(s *st.Scenario) {
 }
 
 func TestLocalClosures(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		st.Check(t, LocalClosures, st.Options{Compact: true, Audit: true})
-		st.Check(t, RepeatedLocalClosures, st.Options{Compact: true, Audit: true})
+	schedtest.Run(t, func(t *testing.T) {
+		schedtest.Check(t, LocalClosures, schedtest.Options{Compact: true, Audit: true})
+		schedtest.Check(t, RepeatedLocalClosures, schedtest.Options{Compact: true, Audit: true})
 	})
 }
 
 func TestLocalClosuresShared(t *testing.T) {
-	m, err := (st.ModelConfig{SharedMemory: true}).Compile(LocalClosures)
+	m, err := (schedtest.ModelConfig{SharedMemory: true}).Compile(LocalClosures)
 	if err != nil {
 		t.Fatal(err)
 	}
 	run := func(verify bool) {
 		t.Helper()
-		for _, r := range []st.Reduction{st.ReductionNone, st.ReductionEntry, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
-			if got, err := m.Explore(st.Options{Reduction: r, Verify: verify && r != st.ReductionNone}); err != nil || !got.Complete {
+		for _, r := range []schedtest.Reduction{schedtest.ReductionNone, schedtest.ReductionEntry, schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR} {
+			if got, err := m.Explore(schedtest.Options{Reduction: r, Verify: verify && r != schedtest.ReductionNone}); err != nil || !got.Complete {
 				t.Fatal(r, got, err)
 			}
 		}
@@ -133,7 +133,7 @@ func TestLocalClosuresShared(t *testing.T) {
 				if label == "updated" && n == 1 {
 					break
 				}
-				c := st.Choice{Actor: id, Label: label}
+				c := schedtest.Choice{Actor: id, Label: label}
 				if label == "append" && n == 2 {
 					c.Variant = (mask >> id) & 1
 				} else if n != 1 {

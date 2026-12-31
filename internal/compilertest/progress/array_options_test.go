@@ -3,14 +3,14 @@ package progress
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 // The named choice in modeltest.scripted assigns a new array before
 // slicing it. Both choices must preserve the order after that assignment.
-func arrayOptions(s *st.Scenario) {
+func arrayOptions(s *schedtest.Scenario) {
 	var picked string
-	s.Go("worker", func(a *st.Actor) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		names := [2]string{"keep", "drop"}
 		if a.ChooseNamed("order", []string{"direct", "reverse"}) != 0 {
 			names = [2]string{"drop", "keep"}
@@ -23,8 +23,8 @@ func arrayOptions(s *st.Scenario) {
 
 // A held slice still points at the destination after the whole array
 // is copied. A later write through the source cannot change the copy.
-func copyOptions(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func copyOptions(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		var names [2]string
 		alias := names[:]
 		src := [2]string{"keep", "drop"}
@@ -40,8 +40,8 @@ func copyOptions(s *st.Scenario) {
 
 // The second assignment must use the value loaded before the pause,
 // including when the first assignment changes the original array.
-func arrayAcrossPause(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func arrayAcrossPause(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		var src, dst [2]int
 		src[0] = a.Choose("value", 2)
 		src[0], dst, _ = 7, src, a.Step("pause")
@@ -54,23 +54,23 @@ func arrayAcrossPause(s *st.Scenario) {
 	})
 }
 
-func sharedArrayDestination(s *st.Scenario) {
+func sharedArrayDestination(s *schedtest.Scenario) {
 	var names [2]string
-	s.Go("worker", func(a *st.Actor) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		names = [2]string{"keep", "drop"}
 		a.ChooseNamed("action", names[:])
 	})
 }
 
-func sharedArraySource(s *st.Scenario) {
+func sharedArraySource(s *schedtest.Scenario) {
 	var names [2]string
-	s.Go("worker", func(a *st.Actor) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		copied := names
 		a.ChooseNamed("action", copied[:])
 	})
 }
 
-func checkArrayOptions(t *testing.T, cfg st.ModelConfig) {
+func checkArrayOptions(t *testing.T, cfg schedtest.ModelConfig) {
 	t.Helper()
 	m, err := cfg.Compile(arrayOptions)
 	if err != nil {
@@ -80,11 +80,11 @@ func checkArrayOptions(t *testing.T, cfg st.ModelConfig) {
 		{"direct", "0,0,0.1"},
 		{"reverse", "0,0.1,0"},
 	} {
-		var script st.Script
+		var script schedtest.Script
 		script.Choose("worker", "order", tc.order)
 		script.Choose("worker", "action", "drop")
 		script.Expect("dropped")
-		if path, err := script.Resolve(m); err != nil || st.Schedule(path) != tc.want {
+		if path, err := script.Resolve(m); err != nil || schedtest.Schedule(path) != tc.want {
 			t.Fatal(tc, path, err)
 		}
 	}
@@ -92,9 +92,9 @@ func checkArrayOptions(t *testing.T, cfg st.ModelConfig) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var script st.Script
+	var script schedtest.Script
 	script.Choose("worker", "action", "drop")
-	if path, err := script.Resolve(copied); err != nil || st.Schedule(path) != "0,0,0.1" {
+	if path, err := script.Resolve(copied); err != nil || schedtest.Schedule(path) != "0,0,0.1" {
 		t.Fatal(path, err)
 	}
 }

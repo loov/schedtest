@@ -1,6 +1,6 @@
 package structcase
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
 type answer[T any] struct {
 	Value T
@@ -9,7 +9,7 @@ type answer[T any] struct {
 
 type reply = answer[int]
 
-func makeReply[T ~int](a *st.Actor, v T) answer[T] {
+func makeReply[T ~int](a *schedtest.Actor, v T) answer[T] {
 	if a.Choose("present", 2) == 0 {
 		return answer[T]{}
 	}
@@ -19,10 +19,10 @@ func makeReply[T ~int](a *st.Actor, v T) answer[T] {
 	return r
 }
 
-func forward(a *st.Actor, v int) reply { return makeReply(a, v) }
+func forward(a *schedtest.Actor, v int) reply { return makeReply(a, v) }
 
-func Records(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func Records(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		x := forward(a, 11)
 		saved := x
 		x.Value = 99
@@ -34,8 +34,8 @@ func Records(s *st.Scenario) {
 	})
 }
 
-func RecordClosure(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func RecordClosure(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		k := a.Choose("input", 2)
 		get := func() reply { return reply{7 + k, true} }
 		v := get()
@@ -53,8 +53,8 @@ func bump(v reply) (reply, int) {
 	return v, n
 }
 
-func RecordLoop(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func RecordLoop(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		for i := range 2 {
 			r := reply{i, true}
 			next, before := bump(r)
@@ -66,8 +66,8 @@ func RecordLoop(s *st.Scenario) {
 	})
 }
 
-func BranchWrite(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func BranchWrite(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		x := forward(a, 2)
 		if a.Choose("edit", 2) > 0 {
 			x.Value = 1
@@ -78,13 +78,13 @@ func BranchWrite(s *st.Scenario) {
 	})
 }
 
-func EscapeField(s *st.Scenario) {
+func EscapeField(s *schedtest.Scenario) {
 	var saved *int
-	s.Go("caller", func(a *st.Actor) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		x := forward(a, 7)
 		saved = &x.Value
 	})
-	s.Go("reader", func(*st.Actor) {
+	s.Go("reader", func(*schedtest.Actor) {
 		if saved != nil && *saved == 9 {
 			panic("bad result")
 		}
@@ -93,16 +93,16 @@ func EscapeField(s *st.Scenario) {
 
 func pointerReply() answer[*int] { v := 3; return answer[*int]{&v, true} }
 
-func RecordPointer(s *st.Scenario) {
-	s.Go("caller", func(*st.Actor) {
+func RecordPointer(s *schedtest.Scenario) {
+	s.Go("caller", func(*schedtest.Actor) {
 		if *pointerReply().Value != 3 {
 			panic("bad result")
 		}
 	})
 }
 
-func RecordAlias(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func RecordAlias(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		x := forward(a, 3)
 		edit := func() { x.Value++ }
 		edit()

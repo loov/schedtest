@@ -1,9 +1,9 @@
 package selectcase
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
-func Disabled(s *st.Scenario) {
-	s.Go("poll", func(a *st.Actor) {
+func Disabled(s *schedtest.Scenario) {
+	s.Go("poll", func(a *schedtest.Actor) {
 		var ch chan int
 		select {
 		case ch <- a.Choose("value", 2):
@@ -15,8 +15,8 @@ func Disabled(s *st.Scenario) {
 	})
 }
 
-func DisabledPointer(s *st.Scenario) {
-	s.Go("poll", func(*st.Actor) {
+func DisabledPointer(s *schedtest.Scenario) {
+	s.Go("poll", func(*schedtest.Actor) {
 		var ch chan *int
 		select {
 		case <-ch:

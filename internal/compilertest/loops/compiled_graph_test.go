@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 
 	"github.com/loov/schedtest/internal/fixturetest"
 )
@@ -42,13 +42,13 @@ func TestLongLoops(t *testing.T) {
 // A call inside an invariant may reach a write. Reject it when the
 // invariant runs, even if the call goes through a pointer.
 func TestInvariantWrite(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
-			m, err := (st.ModelConfig{Mode: mode}).Compile(checkWrite)
+	schedtest.Run(t, func(t *testing.T) {
+		for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference, schedtest.ModelCompare} {
+			m, err := (schedtest.ModelConfig{Mode: mode}).Compile(checkWrite)
 			if err != nil {
 				t.Fatal(mode, err)
 			}
-			if _, err := m.Explore(st.Options{}); err == nil || !strings.Contains(err.Error(), "changed shared state") {
+			if _, err := m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), "changed shared state") {
 				t.Fatal(mode, err)
 			}
 		}

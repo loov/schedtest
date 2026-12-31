@@ -4,14 +4,14 @@ import (
 	"errors"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func checkCompiled(t *testing.T) {
 	m := machineSSA()
 	m.Check = func(s worldSSA) error {
 		if s.Shared.X0 != s.Shared.X1 {
-			return st.Violation("lost hit")
+			return schedtest.Violation("lost hit")
 		}
 		return nil
 	}
@@ -19,11 +19,11 @@ func checkCompiled(t *testing.T) {
 	witness(t, m, schedule)
 }
 
-func witness[S comparable](t *testing.T, m st.Machine[S], schedule string) string {
+func witness[S comparable](t *testing.T, m schedtest.Machine[S], schedule string) string {
 	t.Helper()
-	_, err := m.Explore(st.Options{Schedule: schedule})
-	var f *st.Failure
-	if !errors.As(err, &f) || !errors.Is(err, st.Violation("lost hit")) {
+	_, err := m.Explore(schedtest.Options{Schedule: schedule})
+	var f *schedtest.Failure
+	if !errors.As(err, &f) || !errors.Is(err, schedtest.Violation("lost hit")) {
 		t.Fatal(schedule, err)
 	}
 	path := f.Reproducer()
@@ -36,5 +36,5 @@ func witness[S comparable](t *testing.T, m st.Machine[S], schedule string) strin
 			t.Fatal("lost hit", path)
 		}
 	}
-	return st.Schedule(path)
+	return schedtest.Schedule(path)
 }

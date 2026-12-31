@@ -3,26 +3,26 @@ package setupglobal
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestOperandOrderModels(t *testing.T) {
 	for _, shared := range []bool{false, true} {
-		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
-			checkOperandOrder(t, st.ModelConfig{Mode: mode, SharedMemory: shared})
+		for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference, schedtest.ModelCompare} {
+			checkOperandOrder(t, schedtest.ModelConfig{Mode: mode, SharedMemory: shared})
 		}
 	}
 }
 
 func TestOperandOrder(t *testing.T) {
-	st.Run(t, func(t *testing.T) { checkOperandOrder(t, st.ModelConfig{}) })
+	schedtest.Run(t, func(t *testing.T) { checkOperandOrder(t, schedtest.ModelConfig{}) })
 }
 
-func checkOperandOrder(t *testing.T, cfg st.ModelConfig) {
+func checkOperandOrder(t *testing.T, cfg schedtest.ModelConfig) {
 	t.Helper()
 	for _, tc := range []struct {
 		name             string
-		setup            func(*st.Scenario)
+		setup            func(*schedtest.Scenario)
 		runs, sharedRuns int
 	}{
 		{"Delayed", Delayed, 5, 36},
@@ -37,9 +37,9 @@ func checkOperandOrder(t *testing.T, cfg st.ModelConfig) {
 		if cfg.SharedMemory {
 			want = tc.sharedRuns
 		}
-		options := []st.Options{{Exhaustive: true}}
-		if cfg.Mode == st.ModelOptimized {
-			options = append(options, st.Options{Reduction: st.ReductionDPOR, Verify: true})
+		options := []schedtest.Options{{Exhaustive: true}}
+		if cfg.Mode == schedtest.ModelOptimized {
+			options = append(options, schedtest.Options{Reduction: schedtest.ReductionDPOR, Verify: true})
 		}
 		for _, o := range options {
 			got, err := m.Explore(o)

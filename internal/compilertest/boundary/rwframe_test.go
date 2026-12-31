@@ -4,25 +4,25 @@ import (
 	"sync"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 // A writer can resume twice at one Lock. Its choice and the address
 // selected before the first resume must survive the announcement.
 func TestCaseRWFrame(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		m, err := st.Compile(func(s *st.Scenario) {
+	schedtest.Run(t, func(t *testing.T) {
+		m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 			var state struct {
 				mu     sync.RWMutex
 				values [2]int
 				index  int
 			}
-			s.Go("reader", func(a *st.Actor) {
+			s.Go("reader", func(a *schedtest.Actor) {
 				state.mu.RLock()
 				a.Step("hold")
 				state.mu.RUnlock()
 			})
-			s.Go("writer", func(a *st.Actor) {
+			s.Go("writer", func(a *schedtest.Actor) {
 				i := a.Choose("index", 2)
 				state.index = i
 				p := &state.values[i]
@@ -38,13 +38,13 @@ func TestCaseRWFrame(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, opts := range []st.Options{
+		for _, opts := range []schedtest.Options{
 			{Schedule: "0,0,1,1.1,1,0,1"},
 			{Compact: true, Audit: true},
 			{Exhaustive: true},
-			{Reduction: st.ReductionPartialOrder, Verify: true},
-			{Reduction: st.ReductionDynamicOrder, Verify: true},
-			{Reduction: st.ReductionDPOR, Verify: true},
+			{Reduction: schedtest.ReductionPartialOrder, Verify: true},
+			{Reduction: schedtest.ReductionDynamicOrder, Verify: true},
+			{Reduction: schedtest.ReductionDPOR, Verify: true},
 		} {
 			if _, err := m.Explore(opts); err != nil {
 				t.Fatal(opts, err)

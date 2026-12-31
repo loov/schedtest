@@ -3,7 +3,7 @@ package selectcase
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestDisabledShared(t *testing.T) {
@@ -11,12 +11,12 @@ func TestDisabledShared(t *testing.T) {
 }
 
 func TestDisabled(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		m, err := st.Compile(Disabled)
+	schedtest.Run(t, func(t *testing.T) {
+		m, err := schedtest.Compile(Disabled)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := m.Explore(st.Options{Compact: true, Audit: true, Verify: true}); err != nil || !got.Complete || got.Runs != 2 {
+		if got, err := m.Explore(schedtest.Options{Compact: true, Audit: true, Verify: true}); err != nil || !got.Complete || got.Runs != 2 {
 			t.Fatal(got, err)
 		}
 	})

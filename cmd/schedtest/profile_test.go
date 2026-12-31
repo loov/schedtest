@@ -41,18 +41,18 @@ func TestFailure(t *testing.T){t.Fatal("failed")}`,
 func TestCompiledProfile(t *testing.T) {
 	module(t, "cpus", map[string]string{
 		"cpu_test.go": `package cpus
-import ("os";"testing";"time"; st "github.com/loov/schedtest")
+import ("os";"testing";"time"; "github.com/loov/schedtest")
 
 func busy() {
  start:=time.Now()
  for time.Since(start)<200*time.Millisecond {}
 }
 func TestHost(t *testing.T) {busy()}
-func TestChild(t *testing.T) {st.Run(t, measuredTest)}
+func TestChild(t *testing.T) {schedtest.Run(t, measuredTest)}
 func measuredTest(t *testing.T) {busy()}
-func BenchmarkChild(b *testing.B) {st.RunBenchmark(b, measuredBenchmark)}
+func BenchmarkChild(b *testing.B) {schedtest.RunBenchmark(b, measuredBenchmark)}
 func measuredBenchmark(b *testing.B) {busy()}
-func TestAbrupt(t *testing.T) {st.Run(t,func(t *testing.T){os.Exit(1)})}
+func TestAbrupt(t *testing.T) {schedtest.Run(t,func(t *testing.T){os.Exit(1)})}
 `,
 	})
 	if err := run([]string{"profile", "-run=^Test(Host|Child)$", ".", "--", "-bench=^BenchmarkChild$", "-benchtime=1x", "-outputdir=" + t.TempDir()}); err != nil {

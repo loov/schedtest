@@ -6,7 +6,7 @@ import (
 	"go/types"
 	"slices"
 
-	modelruntime "github.com/loov/schedtest/internal/runtime"
+	"github.com/loov/schedtest/internal/runtime"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -343,7 +343,7 @@ func (c *compiler) emitReslice(x *ssa.Slice) {
 		size := hostSizes.Sizeof(elem)
 		c.line("{view:=%s", base)
 		n := c.operand(x.High, "length")
-		c.runtimeError(x, fmt.Sprintf("uint64(%s)>%d", n, modelruntime.MaxElements(size, 0)), "makeslice: len out of range")
+		c.runtimeError(x, fmt.Sprintf("uint64(%s)>%d", n, runtime.MaxElements(size, 0)), "makeslice: len out of range")
 		c.runtimeError(x, fmt.Sprintf("uint64(%s)>uint64(view[2])", n), "makeslice: cap out of range")
 		c.line("view[1]=int(%s);%s=view}", n, c.vars[x])
 		return

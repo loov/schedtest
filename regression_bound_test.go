@@ -116,18 +116,18 @@ func TestCompiledRegressions(t *testing.T) {
 	dir := docModule(t)
 	const setups = `package demo
 import (
- st "github.com/loov/schedtest"
+ "github.com/loov/schedtest"
  "github.com/loov/schedtest/linear"
 )
-func setup(s *st.Scenario) {
- s.Go("actor",func(a *st.Actor){if !fixed(){a.Fatal("old helper")}})
+func setup(s *schedtest.Scenario) {
+ s.Go("actor",func(a *schedtest.Actor){if !fixed(){a.Fatal("old helper")}})
 }
 var spec = linear.Spec[int,int,int,int]{
- Model:st.ModelConfig{Overlay:map[string][]byte{"helper.go":[]byte("package demo\nfunc fixed()bool{return true}\n")}},
+ Model:schedtest.ModelConfig{Overlay:map[string][]byte{"helper.go":[]byte("package demo\nfunc fixed()bool{return true}\n")}},
  Initial:func(v int)int{return v},
  Step:func(n,v int)(int,int){return n,v},
- Setup:func(s *st.Scenario,h *st.History[int,int],p *linear.Plan[int,int]){
-  s.Go("actor",func(a *st.Actor){if !fixed(){a.Fatal("old helper")}; h.End(h.Begin(1),1)})
+ Setup:func(s *schedtest.Scenario,h *schedtest.History[int,int],p *linear.Plan[int,int]){
+  s.Go("actor",func(a *schedtest.Actor){if !fixed(){a.Fatal("old helper")}; h.End(h.Begin(1),1)})
  },
 }
 `

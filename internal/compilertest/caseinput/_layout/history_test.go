@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestQueueHistory(t *testing.T) {
@@ -13,7 +13,7 @@ func TestQueueHistory(t *testing.T) {
 		if err != nil || m.History == nil {
 			t.Fatal(capacity, err)
 		}
-		for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
+		for _, opts := range []schedtest.Options{{}, {Compact: true, Audit: true}, {Reduction: schedtest.ReductionPartialOrder, Verify: true}, {Reduction: schedtest.ReductionDynamicOrder, Verify: true}, {Reduction: schedtest.ReductionDPOR, Verify: true}} {
 			if got, err := m.Explore(opts); err != nil || !got.Complete {
 				t.Fatal(opts, got, err)
 			}
@@ -29,12 +29,12 @@ func TestQueueHistoryPrefixes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		m, err := st.ManagedCaseFixture(st.ModelConfig{}, capacity, QueueHistory)
+		m, err := schedtest.ManagedCaseFixture(schedtest.ModelConfig{}, capacity, QueueHistory)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var walk func(snapshot_QueueHistory_worldSSA, []st.Event)
-		walk = func(s snapshot_QueueHistory_worldSSA, path []st.Event) {
+		var walk func(snapshot_QueueHistory_worldSSA, []schedtest.Event)
+		walk = func(s snapshot_QueueHistory_worldSSA, path []schedtest.Event) {
 			a, b := slices.Clone(path), slices.Clone(path)
 			got, want := f.History(a), m.History(b)
 			compare := func() {
@@ -62,8 +62,8 @@ func TestQueueHistoryPrefixes(t *testing.T) {
 			for id := range f.Actors {
 				label, n := f.Offer(s, id)
 				for v := range n {
-					c := st.Choice{Actor: id, Label: label, Variant: v}
-					walk(f.Resume(s, c), append(path, st.Event{Step: len(path) + 1, Choice: c}))
+					c := schedtest.Choice{Actor: id, Label: label, Variant: v}
+					walk(f.Resume(s, c), append(path, schedtest.Event{Step: len(path) + 1, Choice: c}))
 				}
 			}
 		}

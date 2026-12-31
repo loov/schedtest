@@ -2,7 +2,7 @@ package schedtest
 
 import (
 	"fmt"
-	gobuild "go/build"
+	"go/build"
 	"path/filepath"
 	"testing"
 
@@ -32,7 +32,7 @@ func TestBoundaryFileSelection(t *testing.T) {
 		t.Fatal("need registrations on both sides of 386")
 	}
 	for _, arch := range []string{"amd64", "386"} {
-		ctx := gobuild.Default
+		ctx := build.Default
 		ctx.GOARCH = arch
 		for _, src := range files {
 			if src == "" {

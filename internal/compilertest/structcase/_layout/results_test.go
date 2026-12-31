@@ -3,7 +3,7 @@ package structcase
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestStackResultLayout(t *testing.T) {
@@ -14,7 +14,7 @@ func TestStackResultLayout(t *testing.T) {
 		if n != 1 {
 			t.Fatal("missing step", id, s)
 		}
-		next := m.Resume(s, st.Choice{Actor: id, Label: label})
+		next := m.Resume(s, schedtest.Choice{Actor: id, Label: label})
 		if err := m.Check(next); err != nil {
 			t.Fatal(id, err, next)
 		}
@@ -60,7 +60,7 @@ func TestStackPointerCallersLayout(t *testing.T) {
 		if n != 1 {
 			t.Fatal("missing pause", id, s)
 		}
-		s = m.Resume(s, st.Choice{Actor: id, Label: label})
+		s = m.Resume(s, schedtest.Choice{Actor: id, Label: label})
 		if err := m.Check(s); err != nil {
 			t.Fatal(id, err, s)
 		}
@@ -103,7 +103,7 @@ func TestStackPrivateCallersLayout(t *testing.T) {
 		if n != 1 {
 			t.Fatal("missing pause", i, s)
 		}
-		s = m.Resume(s, st.Choice{Label: label})
+		s = m.Resume(s, schedtest.Choice{Label: label})
 		var local, saved [2]int
 		if i == 5 {
 			local[1] = 17
@@ -129,7 +129,7 @@ func TestPublishDepthLayout(t *testing.T) {
 		if variant >= n {
 			t.Fatal("missing choice", label, n, s)
 		}
-		return m.Resume(s, st.Choice{Label: label, Variant: variant})
+		return m.Resume(s, schedtest.Choice{Label: label, Variant: variant})
 	}
 	leaf := step(m.Initial, 0)
 	inner := step(leaf, 0)

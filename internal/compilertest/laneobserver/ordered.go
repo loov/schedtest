@@ -1,6 +1,6 @@
 package laneobserver
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
 func digits[T ~int](slots []T) T {
 	var x T
@@ -12,21 +12,21 @@ func digits[T ~int](slots []T) T {
 
 // A worker can run after the scan but before the reader offers a choice.
 // Actor one contributes the high bit and actor three the low bit.
-func OrderedRead(s *st.Scenario) {
+func OrderedRead(s *schedtest.Scenario) {
 	slots := make([]int, 3)
-	s.Go("reader", func(a *st.Actor) {
+	s.Go("reader", func(a *schedtest.Actor) {
 		alias := slots
 		value := digits(alias)
 		a.Step("pause")
 		a.Choose("seen", value+1)
 	})
 	for id := range worker(3) {
-		s.Go("worker", func(*st.Actor) { slots[id] = 1 })
+		s.Go("worker", func(*schedtest.Actor) { slots[id] = 1 })
 	}
 	s.Lanes(1, slots)
 }
 
-func ChangedStride(s *st.Scenario) {
+func ChangedStride(s *schedtest.Scenario) {
 	observe(s, func(slots []int) int {
 		x := 0
 		for i := 0; i < len(slots); {
@@ -41,7 +41,7 @@ func ChangedStride(s *st.Scenario) {
 	})
 }
 
-func PastEnd(s *st.Scenario) {
+func PastEnd(s *schedtest.Scenario) {
 	observe(s, func(slots []int) int {
 		x := 0
 		for i := 0; i < len(slots)+1; i++ {
@@ -51,9 +51,9 @@ func PastEnd(s *st.Scenario) {
 	})
 }
 
-func PauseInsideScan(s *st.Scenario) {
+func PauseInsideScan(s *schedtest.Scenario) {
 	slots := make([]int, 2)
-	s.Go("reader", func(a *st.Actor) {
+	s.Go("reader", func(a *schedtest.Actor) {
 		scan := func(vs []int) int {
 			x := 0
 			for i, v := range vs {
@@ -67,12 +67,12 @@ func PauseInsideScan(s *st.Scenario) {
 		a.Choose("seen", scan(slots)+1)
 	})
 	for id := range worker(2) {
-		s.Go("worker", func(*st.Actor) { slots[id] = 1 })
+		s.Go("worker", func(*schedtest.Actor) { slots[id] = 1 })
 	}
 	s.Lanes(1, slots)
 }
 
-func SavedAddress(s *st.Scenario) {
+func SavedAddress(s *schedtest.Scenario) {
 	observe(s, func(slots []int) int {
 		var p *int
 		for i := range slots {
@@ -82,7 +82,7 @@ func SavedAddress(s *st.Scenario) {
 	})
 }
 
-func WriteThroughAlias(s *st.Scenario) {
+func WriteThroughAlias(s *schedtest.Scenario) {
 	observe(s, func(slots []int) int {
 		x := 0
 		for i, v := range slots {

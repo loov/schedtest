@@ -5,11 +5,11 @@ import (
 	"slices"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 type divideOutcome struct {
-	path  []st.Choice
+	path  []schedtest.Choice
 	fault error
 }
 
@@ -19,11 +19,11 @@ func TestDeferredDivide(t *testing.T) {
 
 // Either actor can park first. Follow every prefix through the handoff,
 // including the two ordinary returns through the same cleanup code.
-func divideOutcomes[S comparable](t *testing.T, m st.Machine[S]) []divideOutcome {
+func divideOutcomes[S comparable](t *testing.T, m schedtest.Machine[S]) []divideOutcome {
 	t.Helper()
 	var outcomes []divideOutcome
-	var visit func(S, []st.Choice)
-	visit = func(s S, path []st.Choice) {
+	var visit func(S, []schedtest.Choice)
+	visit = func(s S, path []schedtest.Choice) {
 		fault := m.Check(s)
 		if fault == nil {
 			leaf := true
@@ -31,7 +31,7 @@ func divideOutcomes[S comparable](t *testing.T, m st.Machine[S]) []divideOutcome
 				label, n := m.Offer(s, id)
 				for variant := range n {
 					leaf = false
-					c := st.Choice{Actor: id, Label: label, Variant: variant}
+					c := schedtest.Choice{Actor: id, Label: label, Variant: variant}
 					visit(m.Resume(s, c), append(path, c))
 				}
 			}
@@ -42,11 +42,11 @@ func divideOutcomes[S comparable](t *testing.T, m st.Machine[S]) []divideOutcome
 				t.Fatal("deadlock", path)
 			}
 		} else {
-			if _, ok := errors.AsType[st.ModelPanic](fault); !ok || path[len(path)-1].Label != "last" {
+			if _, ok := errors.AsType[schedtest.ModelPanic](fault); !ok || path[len(path)-1].Label != "last" {
 				t.Fatal("unexpected fault", path, fault)
 			}
-			_, err := m.Explore(st.Options{Schedule: st.Schedule(path)})
-			f, ok := errors.AsType[*st.Failure](err)
+			_, err := m.Explore(schedtest.Options{Schedule: schedtest.Schedule(path)})
+			f, ok := errors.AsType[*schedtest.Failure](err)
 			if !ok || f.Cause != fault || !slices.Equal(f.Path, path) {
 				t.Fatal("replay", path, fault, err)
 			}
@@ -57,7 +57,7 @@ func divideOutcomes[S comparable](t *testing.T, m st.Machine[S]) []divideOutcome
 	return outcomes
 }
 
-func checkDeferredDivide[S comparable](t *testing.T, fixed func() st.Machine[S]) {
+func checkDeferredDivide[S comparable](t *testing.T, fixed func() schedtest.Machine[S]) {
 	t.Helper()
 	t.Run("compiled", func(t *testing.T) {
 		counts := map[error]int{}
@@ -77,8 +77,8 @@ func checkDeferredDivide[S comparable](t *testing.T, fixed func() st.Machine[S])
 	})
 	t.Run("compare", func(t *testing.T) {
 		got := divideOutcomes(t, fixed())
-		for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
-			m, err := st.ManagedFixture(cfg, DeferredDivide)
+		for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelCompare}} {
+			m, err := schedtest.ManagedFixture(cfg, DeferredDivide)
 			if err != nil {
 				t.Fatal(err)
 			}

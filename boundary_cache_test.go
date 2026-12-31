@@ -31,15 +31,15 @@ import (
 	"os"
 	"strconv"
 	"doccheck/dep"
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 var version string
 
 func TestCount(t *testing.T) {
-	st.Run(t,func(t *testing.T) {
-		stats:=st.Check(t,func(s *st.Scenario) {
-			s.Go("count",func(a *st.Actor){a.Choose("n",dep.N+1)})
-		},st.Options{})
+	schedtest.Run(t,func(t *testing.T) {
+		stats:=schedtest.Check(t,func(s *schedtest.Scenario) {
+			s.Go("count",func(a *schedtest.Actor){a.Choose("n",dep.N+1)})
+		},schedtest.Options{})
 		if version+strconv.Itoa(stats.Runs)!=os.Getenv("WANT") { t.Fatalf("got %s%d",version,stats.Runs) }
 	})
 }
@@ -113,20 +113,20 @@ import (
     "os"
     "strconv"
     "testing"
-    st "github.com/loov/schedtest"
+    "github.com/loov/schedtest"
 )
-func setup(s *st.Scenario) {
-    s.Go("actor",func(a *st.Actor){ a.Choose("pick",count()) })
+func setup(s *schedtest.Scenario) {
+    s.Go("actor",func(a *schedtest.Actor){ a.Choose("pick",count()) })
 }
 func three() int {return 3}
 func TestVariant(t *testing.T){
-    cfg:=st.ModelConfig{Overlay:map[string][]byte{"count.go":[]byte(os.Getenv("SOURCE"))}}
-    alt:=st.ModelConfig{Replace:map[string]string{"example.count":"three"}}
-    configs:=[]st.ModelConfig{cfg,alt}
-    if os.Getenv("REVERSE")=="1"{configs=[]st.ModelConfig{alt,cfg,alt}}
-    st.RunWithVariants(t,configs,func(t *testing.T){
-        if got:=cfg.Check(t,setup,st.Options{});strconv.Itoa(got.Runs)!=os.Getenv("WANT"){t.Fatal(got)}
-        if got:=alt.Check(t,setup,st.Options{});got.Runs!=3{t.Fatal(got)}
+    cfg:=schedtest.ModelConfig{Overlay:map[string][]byte{"count.go":[]byte(os.Getenv("SOURCE"))}}
+    alt:=schedtest.ModelConfig{Replace:map[string]string{"example.count":"three"}}
+    configs:=[]schedtest.ModelConfig{cfg,alt}
+    if os.Getenv("REVERSE")=="1"{configs=[]schedtest.ModelConfig{alt,cfg,alt}}
+    schedtest.RunWithVariants(t,configs,func(t *testing.T){
+        if got:=cfg.Check(t,setup,schedtest.Options{});strconv.Itoa(got.Runs)!=os.Getenv("WANT"){t.Fatal(got)}
+        if got:=alt.Check(t,setup,schedtest.Options{});got.Runs!=3{t.Fatal(got)}
     })
 }
 `)
@@ -166,9 +166,9 @@ func TestImportedSetup(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const setup = `import st "github.com/loov/schedtest"
-func Setup(s *st.Scenario) {
- s.Go("actor", func(a *st.Actor){a.Choose("pick",count())})
+	const setup = `import "github.com/loov/schedtest"
+func Setup(s *schedtest.Scenario) {
+ s.Go("actor", func(a *schedtest.Actor){a.Choose("pick",count())})
 }
 `
 	write("setup.go", "package example\n"+setup+"func count() int {return 2}\n")
@@ -182,17 +182,17 @@ import (
  "strconv"
  "testing"
  "doccheck/lib"
- st "github.com/loov/schedtest"
+ "github.com/loov/schedtest"
 )
 func TestImport(t *testing.T){
- cfg:=st.ModelConfig{Overlay:map[string][]byte{"./libcount.go":[]byte("package lib\nimport \"doccheck/dep\"\nfunc count() int {return dep.N}\n")}}
+ cfg:=schedtest.ModelConfig{Overlay:map[string][]byte{"./libcount.go":[]byte("package lib\nimport \"doccheck/dep\"\nfunc count() int {return dep.N}\n")}}
  shared:=cfg
  shared.SharedMemory=true
- st.RunWithVariants(t,[]st.ModelConfig{cfg,shared},func(t *testing.T){
-    if got:=st.Check(t,Setup,st.Options{});got.Runs!=2 {t.Fatal(got)}
-    if got:=st.Check(t,lib.Setup,st.Options{});got.Runs!=3 {t.Fatal(got)}
-    for _,c:=range []st.ModelConfig{cfg,shared}{
-      if got:=c.Check(t,lib.Setup,st.Options{});strconv.Itoa(got.Runs)!=os.Getenv("WANT"){t.Fatal(got)}
+ schedtest.RunWithVariants(t,[]schedtest.ModelConfig{cfg,shared},func(t *testing.T){
+    if got:=schedtest.Check(t,Setup,schedtest.Options{});got.Runs!=2 {t.Fatal(got)}
+    if got:=schedtest.Check(t,lib.Setup,schedtest.Options{});got.Runs!=3 {t.Fatal(got)}
+    for _,c:=range []schedtest.ModelConfig{cfg,shared}{
+      if got:=c.Check(t,lib.Setup,schedtest.Options{});strconv.Itoa(got.Runs)!=os.Getenv("WANT"){t.Fatal(got)}
     }
     if _,err:=cfg.Compile(Setup);err==nil{t.Fatal("applied dependency edit to a local setup")}
  })
@@ -224,28 +224,28 @@ func TestImportedLiterals(t *testing.T) {
 	const lib = `package lib
 import (
  "testing"
- st "github.com/loov/schedtest"
+ "github.com/loov/schedtest"
 )
-type S = *st.Scenario
+type S = *schedtest.Scenario
 func New() func(S) {
  var optional *testing.T
  return func(s S) {
-  s.Go("actor",func(a *st.Actor){if optional!=nil {a.Fatal("non-nil")};a.Choose("pick",2)})
+  s.Go("actor",func(a *schedtest.Actor){if optional!=nil {a.Fatal("non-nil")};a.Choose("pick",2)})
  }
 }
 var Case = func(s S,n *int) {
- s.Go("case",func(a *st.Actor){a.Choose("pick",*n)})
+ s.Go("case",func(a *schedtest.Actor){a.Choose("pick",*n)})
 }
 type Base struct{}
 type Factory struct{Base}
 func (*Factory) Setup() func(S) {
- return func(s S) { s.Go("method",func(a *st.Actor){a.Choose("pick",3)}) }
+ return func(s S) { s.Go("method",func(a *schedtest.Actor){a.Choose("pick",3)}) }
 }
 func Handle(t *testing.T) func(S) {
- return func(s S){ s.Go("helper",func(*st.Actor){t.Helper()}) }
+ return func(s S){ s.Go("helper",func(*schedtest.Actor){t.Helper()}) }
 }
 func Capture(n int) func(S) {
- return func(s S){ s.Go("capture",func(a *st.Actor){a.Choose("pick",n)}) }
+ return func(s S){ s.Go("capture",func(a *schedtest.Actor){a.Choose("pick",n)}) }
 }
 func Generic[T any]() func(S) {
  return func(s S){}
@@ -258,7 +258,7 @@ import (
  "strings"
  "testing"
  "doccheck/lib"
- st "github.com/loov/schedtest"
+ "github.com/loov/schedtest"
 )
 func TestLiterals(t *testing.T) {
  src,err:=os.ReadFile("lib/lib.go")
@@ -266,33 +266,33 @@ func TestLiterals(t *testing.T) {
  edit:="\n"+strings.Replace(string(src),",2)",",4)",1)
  edit=strings.Replace(edit,",3)",",6)",1)
  edit=strings.Replace(edit,"*n)","*n+1)",1)
- cfg:=st.ModelConfig{Overlay:map[string][]byte{"lib.go":[]byte(edit)}}
+ cfg:=schedtest.ModelConfig{Overlay:map[string][]byte{"lib.go":[]byte(edit)}}
  wrong:=strings.Replace(edit,"(*Factory)","(*Base)",1)
  wrong=strings.Replace(wrong,"var Case =","var Case = other\nvar other =",1)
- invalid:=st.ModelConfig{Overlay:map[string][]byte{"lib.go":[]byte(wrong)}}
+ invalid:=schedtest.ModelConfig{Overlay:map[string][]byte{"lib.go":[]byte(wrong)}}
  shared:=cfg
  shared.SharedMemory=true
- st.RunWithVariants(t,[]st.ModelConfig{cfg,shared,invalid},func(t *testing.T){
+ schedtest.RunWithVariants(t,[]schedtest.ModelConfig{cfg,shared,invalid},func(t *testing.T){
   n:=5
   f:=new(lib.Factory)
-  for _,c:=range []st.ModelConfig{{},{SharedMemory:true},cfg,shared}{
+  for _,c:=range []schedtest.ModelConfig{{},{SharedMemory:true},cfg,shared}{
    factory,method,input:=2,3,n
    if c.Overlay!=nil {factory,method,input=4,6,n+1}
-   if got:=c.Check(t,lib.New(),st.Options{});!got.Complete || got.Runs!=factory {t.Fatalf("factory want %d: %v",factory,got)}
-   if got:=c.Check(t,f.Setup(),st.Options{});!got.Complete || got.Runs!=method {t.Fatalf("method want %d: %v",method,got)}
+   if got:=c.Check(t,lib.New(),schedtest.Options{});!got.Complete || got.Runs!=factory {t.Fatalf("factory want %d: %v",factory,got)}
+   if got:=c.Check(t,f.Setup(),schedtest.Options{});!got.Complete || got.Runs!=method {t.Fatalf("method want %d: %v",method,got)}
    m,err:=c.CompileCase(&n,lib.Case)
    if err!=nil {t.Fatal(err)}
-   if got:=m.Search(t,st.Options{});!got.Complete || got.Runs!=input {t.Fatalf("case want %d: %v",input,got)}
+   if got:=m.Search(t,schedtest.Options{});!got.Complete || got.Runs!=input {t.Fatalf("case want %d: %v",input,got)}
   }
   if _,err:=invalid.Compile(f.Setup());err==nil || !strings.Contains(err.Error(),"enclosing declaration"){t.Fatalf("promoted method: %v",err)}
   if _,err:=invalid.CompileCase(&n,lib.Case);err==nil || !strings.Contains(err.Error(),"enclosing declaration"){t.Fatalf("changed variable: %v",err)}
-  for text,setup:=range map[string]func(*st.Scenario){
+  for text,setup:=range map[string]func(*schedtest.Scenario){
     "captured variable":lib.Capture(2),
     "captured testing handle":lib.Handle(t),
     "type arguments":lib.Generic[int](),
     "own line":lib.Pair[1],
   }{
-   if _,err:=st.Compile(setup);err==nil || !strings.Contains(err.Error(),text){t.Errorf("want %q, got %v",text,err)}
+   if _,err:=schedtest.Compile(setup);err==nil || !strings.Contains(err.Error(),text){t.Errorf("want %q, got %v",text,err)}
   }
  })
 }
@@ -323,11 +323,11 @@ func TestTrimmedImportAcrossCheckouts(t *testing.T) {
 import (
 	"testing"
 	"doccheck/redirect"
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 func TestImport(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		if got := st.Check(t, redirect.Imported, st.Options{}); got.Runs != 5 {
+	schedtest.Run(t, func(t *testing.T) {
+		if got := schedtest.Check(t, redirect.Imported, schedtest.Options{}); got.Runs != 5 {
 			t.Fatal(got)
 		}
 	})
@@ -352,15 +352,15 @@ func TestChildBoundaryScope(t *testing.T) {
 		}
 	}
 	write("scope_test.go", `package example
-import("os";"testing";st "github.com/loov/schedtest")
+import("os";"testing";"github.com/loov/schedtest")
 func check(t testing.TB){
  for _,key:=range []string{"SCHEDTEST_SSA_RESULT","SCHEDTEST_SSA_SOURCES"}{
    if _,ok:=os.LookupEnv(key);ok{t.Errorf("%s would leak into nested tests",key)}
  }
 }
-func TestScope(t *testing.T){ st.Run(t,func(t *testing.T){check(t)}) }
-func BenchmarkScope(b *testing.B){st.RunBenchmark(b,func(b *testing.B){check(b)})}
-func TestDuplicate(t *testing.T){for range 2 {st.Run(t,func(t *testing.T){})}}
+func TestScope(t *testing.T){ schedtest.Run(t,func(t *testing.T){check(t)}) }
+func BenchmarkScope(b *testing.B){schedtest.RunBenchmark(b,func(b *testing.B){check(b)})}
+func TestDuplicate(t *testing.T){for range 2 {schedtest.Run(t,func(t *testing.T){})}}
 `)
 	if out, err := goTest(dir, "-run=TestScope", "-bench=BenchmarkScope", "-benchtime=1x", "."); err != nil {
 		t.Error(err, out)
@@ -368,8 +368,8 @@ func TestDuplicate(t *testing.T){for range 2 {st.Run(t,func(t *testing.T){})}}
 	write("host_test.go", `//go:build !schedtest_ssa
 
 package example
-import("testing";st "github.com/loov/schedtest")
-func TestMain(*testing.M){st.CompiledTestMain(nil)}
+import("testing";"github.com/loov/schedtest")
+func TestMain(*testing.M){schedtest.CompiledTestMain(nil)}
 `)
 	if out, err := goTest(dir, "-run=TestDuplicate", "."); err == nil || !strings.Contains(out, "one Run per test") {
 		t.Error(err, out)
@@ -379,18 +379,18 @@ func TestMain(*testing.M){st.CompiledTestMain(nil)}
 func TestCaseOverlayLibraryFields(t *testing.T) {
 	dir := docModule(t)
 	const src = `package example
-import ("testing";"sync"; st "github.com/loov/schedtest")
+import ("testing";"sync"; "github.com/loov/schedtest")
 type Lock struct { Mu sync.Mutex }
-func lock(s *st.Scenario,x *Lock){s.Go("check",func(*st.Actor){x.Mu.Lock();x.Mu.Unlock()})}
-func stamp(s *st.Scenario,x *Stamp){s.Go("check",func(*st.Actor){})}
-func history(s *st.Scenario,h *st.History[int,int],x *Stamp){s.Go("check",func(*st.Actor){ h.End(h.Begin(1),1) })}
+func lock(s *schedtest.Scenario,x *Lock){s.Go("check",func(*schedtest.Actor){x.Mu.Lock();x.Mu.Unlock()})}
+func stamp(s *schedtest.Scenario,x *Stamp){s.Go("check",func(*schedtest.Actor){})}
+func history(s *schedtest.Scenario,h *schedtest.History[int,int],x *Stamp){s.Go("check",func(*schedtest.Actor){ h.End(h.Begin(1),1) })}
 func step(s,x int)(int,int){return s,x}
 func TestCases(t *testing.T){
- configs:=[]st.ModelConfig{}
+ configs:=[]schedtest.ModelConfig{}
  for _, fields:=range []string{"At time.Time","At time.Duration"}{
-  configs=append(configs,st.ModelConfig{Overlay:map[string][]byte{"stamp.go":[]byte("package example\nimport \"time\"\ntype Stamp struct{"+fields+"}\n")}})
+  configs=append(configs,schedtest.ModelConfig{Overlay:map[string][]byte{"stamp.go":[]byte("package example\nimport \"time\"\ntype Stamp struct{"+fields+"}\n")}})
  }
- st.RunWithVariants(t,configs,func(t *testing.T){
+ schedtest.RunWithVariants(t,configs,func(t *testing.T){
   for i,cfg:=range configs{
    if _,err:=cfg.CompileCase(new(Lock),lock);err!=nil{t.Fatal(err)}
    _,ordinary:=cfg.CompileCase(new(Stamp),stamp)

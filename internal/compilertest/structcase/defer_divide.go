@@ -1,10 +1,10 @@
 package structcase
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
 // Both operators can fail before the receive parks. The final pause
 // must see the handoff even if there is no result to return.
-func divideResult(a *st.Actor, in <-chan int, op, divisor int) (n int) {
+func divideResult(a *schedtest.Actor, in <-chan int, op, divisor int) (n int) {
 	defer func() {
 		a.Step("last")
 		n *= 2
@@ -19,9 +19,9 @@ func divideResult(a *st.Actor, in <-chan int, op, divisor int) (n int) {
 	return 10 % divisor
 }
 
-func DeferredDivide(s *st.Scenario) {
+func DeferredDivide(s *schedtest.Scenario) {
 	in := make(chan int)
-	s.Go("caller", func(a *st.Actor) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		op := a.Choose("operator", 4)
 		divisor := -3 * (op / 2)
 		got := divideResult(a, in, op, divisor)
@@ -29,5 +29,5 @@ func DeferredDivide(s *st.Scenario) {
 			panic("wrong deferred division result")
 		}
 	})
-	s.Go("sender", func(*st.Actor) { in <- 7 })
+	s.Go("sender", func(*schedtest.Actor) { in <- 7 })
 }

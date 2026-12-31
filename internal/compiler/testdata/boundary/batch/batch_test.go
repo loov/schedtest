@@ -5,12 +5,12 @@ import (
 	"strconv"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
-func hits(s *st.Scenario) {
+func hits(s *schedtest.Scenario) {
 	var hits, served int
-	s.Group("handler", 4, func(a *st.Actor) {
+	s.Group("handler", 4, func(a *schedtest.Actor) {
 		seen := hits
 		a.Step("render")
 		a.Step("store")
@@ -21,7 +21,7 @@ func hits(s *st.Scenario) {
 }
 
 func TestModel(t *testing.T)    { search(t) }
-func TestBoundary(t *testing.T) { st.Run(t, search) }
+func TestBoundary(t *testing.T) { schedtest.Run(t, search) }
 
 // Include source loading, compilation and setup in the command timing.
 // Both runners have to do the same work in every search.
@@ -34,12 +34,12 @@ func search(t *testing.T) {
 			t.Fatal("invalid batch", raw)
 		}
 	}
-	m, err := st.Compile(hits)
+	m, err := schedtest.Compile(hits)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for range n {
-		got, err := m.Explore(st.Options{})
+		got, err := m.Explore(schedtest.Options{})
 		if err != nil || !got.Complete || got.States != 1120 || got.Steps != 2804 || got.Runs != 1688 {
 			t.Fatal(got, err)
 		}

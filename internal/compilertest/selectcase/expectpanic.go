@@ -1,12 +1,12 @@
 package selectcase
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
 // A bounds fault and an ordinary return reach the same defer. The
 // latter must raise the failure at the assertion, not at the return.
-func ExpectActor(s *st.Scenario) {
+func ExpectActor(s *schedtest.Scenario) {
 	data := []int{9}
-	s.Go("run", func(a *st.Actor) {
+	s.Go("run", func(a *schedtest.Actor) {
 		i := a.Choose("index", 2)
 		defer func() {
 			if recover() == nil {
@@ -23,15 +23,15 @@ func requirePanic[T ~int]() {
 	}
 }
 
-func expectDivide(a *st.Actor, i int) {
+func expectDivide(a *schedtest.Actor, i int) {
 	defer requirePanic[int]()
 	a.Step("divide")
 	_ = 1 / i
 }
 
 // Only the divide fault should resume the caller.
-func ExpectHelper(s *st.Scenario) {
-	s.Go("run", func(a *st.Actor) {
+func ExpectHelper(s *schedtest.Scenario) {
+	s.Go("run", func(a *schedtest.Actor) {
 		i := a.Choose("divisor", 2)
 		expectDivide(a, i)
 		a.Step("resumed")
@@ -43,8 +43,8 @@ func ExpectHelper(s *st.Scenario) {
 
 // The second registration can consume the panic first. In that case
 // recover in the first registration sees nil and raises its own panic.
-func ExpectAfterRecovery(s *st.Scenario) {
-	s.Go("run", func(a *st.Actor) {
+func ExpectAfterRecovery(s *schedtest.Scenario) {
+	s.Go("run", func(a *schedtest.Actor) {
 		defer requirePanic[int]()
 		if a.Choose("recover", 2) != 0 {
 			defer consume()
@@ -56,8 +56,8 @@ func ExpectAfterRecovery(s *st.Scenario) {
 
 // A failed assertion in a helper must skip the caller's next step
 // and deliver the asserted value to the caller's active recovery.
-func ExpectOuter(s *st.Scenario) {
-	s.Go("run", func(a *st.Actor) {
+func ExpectOuter(s *schedtest.Scenario) {
+	s.Go("run", func(a *schedtest.Actor) {
 		i := a.Choose("divisor", 2)
 		var got any
 		func() {
@@ -73,8 +73,8 @@ func ExpectOuter(s *st.Scenario) {
 
 // An unexpected panic is replaced only while it is active. The
 // runtime error for panic(nil) is also visible to the deferred test.
-func UnexpectedPanic(s *st.Scenario) {
-	s.Go("run", func(a *st.Actor) {
+func UnexpectedPanic(s *schedtest.Scenario) {
+	s.Go("run", func(a *schedtest.Actor) {
 		defer func() {
 			if recover() != nil {
 				panic("unexpected non-nil panic")
@@ -92,7 +92,7 @@ func unexpected[T ~int]() {
 	}
 }
 
-func replaceDivide(a *st.Actor, i int) {
+func replaceDivide(a *schedtest.Actor, i int) {
 	defer unexpected[int]()
 	a.Step("divide")
 	_ = 1 / i
@@ -100,8 +100,8 @@ func replaceDivide(a *st.Actor, i int) {
 
 // On an ordinary return there is no replacement. After the fault the
 // caller must receive the new value instead of the original error.
-func UnexpectedHelper(s *st.Scenario) {
-	s.Go("run", func(a *st.Actor) {
+func UnexpectedHelper(s *schedtest.Scenario) {
+	s.Go("run", func(a *schedtest.Actor) {
 		i := a.Choose("divisor", 2)
 		var got any
 		func() {
@@ -115,8 +115,8 @@ func UnexpectedHelper(s *st.Scenario) {
 	})
 }
 
-func UnexpectedAfterRecovery(s *st.Scenario) {
-	s.Go("run", func(a *st.Actor) {
+func UnexpectedAfterRecovery(s *schedtest.Scenario) {
+	s.Go("run", func(a *schedtest.Actor) {
 		defer unexpected[int]()
 		if a.Choose("recover", 2) != 0 {
 			defer consume()

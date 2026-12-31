@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 // Deliberately use the same name as the generated type alias.
@@ -21,41 +21,41 @@ func panicNilError() {
 }
 
 func TestCaseNativePanic(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		for _, setup := range []func(*st.Scenario){
-			func(s *st.Scenario) {
-				s.Go("code", func(a *st.Actor) {
+	schedtest.Run(t, func(t *testing.T) {
+		for _, setup := range []func(*schedtest.Scenario){
+			func(s *schedtest.Scenario) {
+				s.Go("code", func(a *schedtest.Actor) {
 					a.Step("ready")
 					panicWithCode()
 				})
 			},
-			func(s *st.Scenario) {
-				s.Go("nil", func(*st.Actor) { panicNilError() })
+			func(s *schedtest.Scenario) {
+				s.Go("nil", func(*schedtest.Actor) { panicNilError() })
 			},
-			func(s *st.Scenario) {
-				s.Go("flag", func(*st.Actor) { panic(false) })
+			func(s *schedtest.Scenario) {
+				s.Go("flag", func(*schedtest.Actor) { panic(false) })
 			},
-			func(s *st.Scenario) {
-				s.Go("large", func(*st.Actor) { panic(uint64(1<<64 - 1)) })
+			func(s *schedtest.Scenario) {
+				s.Go("large", func(*schedtest.Actor) { panic(uint64(1<<64 - 1)) })
 			},
-			func(s *st.Scenario) {
-				s.Go("empty", func(*st.Actor) { panic("") })
+			func(s *schedtest.Scenario) {
+				s.Go("empty", func(*schedtest.Actor) { panic("") })
 			},
 		} {
-			m, err := st.Compile(setup)
+			m, err := schedtest.Compile(setup)
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, failure := m.Explore(st.Options{Storage: func(st.StorageStats) {}})
-			f, ok := errors.AsType[*st.Failure](failure)
+			_, failure := m.Explore(schedtest.Options{Storage: func(schedtest.StorageStats) {}})
+			f, ok := errors.AsType[*schedtest.Failure](failure)
 			if !ok {
 				t.Fatal(failure)
 			}
 			r, err := m.ReplayNative(t, f)
-			if err != nil || !r.Reproduced || r.Reference == nil || r.Native == nil || r.Schedule != st.Schedule(f.Path) {
+			if err != nil || !r.Reproduced || r.Reference == nil || r.Native == nil || r.Schedule != schedtest.Schedule(f.Path) {
 				t.Fatal(err, r, failure)
 			}
-			wrong := &st.Failure{Path: f.Path, Cause: st.Violation(f.Cause.Error())}
+			wrong := &schedtest.Failure{Path: f.Path, Cause: schedtest.Violation(f.Cause.Error())}
 			if r, err := m.ReplayNative(t, wrong); err == nil || r.Native != nil || r.Reproduced {
 				t.Fatal("matched violation with panic text", r, err)
 			}
@@ -64,48 +64,48 @@ func TestCaseNativePanic(t *testing.T) {
 }
 
 func TestCaseNativePanicProjection(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		for _, setup := range []func(*st.Scenario){
-			func(s *st.Scenario) {
-				s.Go("pick", func(a *st.Actor) { panic(a.Choose("pick", 2)) })
+	schedtest.Run(t, func(t *testing.T) {
+		for _, setup := range []func(*schedtest.Scenario){
+			func(s *schedtest.Scenario) {
+				s.Go("pick", func(a *schedtest.Actor) { panic(a.Choose("pick", 2)) })
 			},
-			func(s *st.Scenario) {
-				s.Go("nil", func(*st.Actor) { panic(nil) })
-				s.Go("text", func(*st.Actor) { panic("panic called with nil argument") })
+			func(s *schedtest.Scenario) {
+				s.Go("nil", func(*schedtest.Actor) { panic(nil) })
+				s.Go("text", func(*schedtest.Actor) { panic("panic called with nil argument") })
 			},
-			func(s *st.Scenario) {
-				s.Go("divide", func(a *st.Actor) {
+			func(s *schedtest.Scenario) {
+				s.Go("divide", func(a *schedtest.Actor) {
 					_ = 1 / a.Choose("pick", 2)
 					panic(nil)
 				})
 			},
-			func(s *st.Scenario) {
-				s.Go("first", func(*st.Actor) { panic(1) })
-				s.Go("second", func(*st.Actor) { panic("1") })
+			func(s *schedtest.Scenario) {
+				s.Go("first", func(*schedtest.Actor) { panic(1) })
+				s.Go("second", func(*schedtest.Actor) { panic("1") })
 			},
-			func(s *st.Scenario) {
-				s.Go("mixed", func(a *st.Actor) {
+			func(s *schedtest.Scenario) {
+				s.Go("mixed", func(a *schedtest.Actor) {
 					_ = 1 / a.Choose("pick", 2)
 					panic("runtime error: integer divide by zero")
 				})
 			},
-			func(s *st.Scenario) {
-				s.Go("index", func(a *st.Actor) {
+			func(s *schedtest.Scenario) {
+				s.Go("index", func(a *schedtest.Actor) {
 					var data [2]int
 					_ = data[a.Choose("pick", 3)]
 					panic("index out of range")
 				})
 			},
-			func(s *st.Scenario) {
-				s.Go("generic", func(*st.Actor) { panic(panicNumber[string](3)) })
+			func(s *schedtest.Scenario) {
+				s.Go("generic", func(*schedtest.Actor) { panic(panicNumber[string](3)) })
 			},
 		} {
-			m, err := st.Compile(setup)
+			m, err := schedtest.Compile(setup)
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, failure := m.Explore(st.Options{})
-			f, ok := errors.AsType[*st.Failure](failure)
+			_, failure := m.Explore(schedtest.Options{})
+			f, ok := errors.AsType[*schedtest.Failure](failure)
 			if !ok {
 				t.Fatal(failure)
 			}
@@ -115,7 +115,7 @@ func TestCaseNativePanicProjection(t *testing.T) {
 			}
 			// The same text without the modeled type must never be
 			// enough to authorize running a native actor.
-			forged := &st.Failure{Path: f.Path, Cause: st.Fault(f.Cause.Error())}
+			forged := &schedtest.Failure{Path: f.Path, Cause: schedtest.Fault(f.Cause.Error())}
 			if r, err := m.ReplayNative(t, forged); err == nil || r.Native != nil || r.Schedule != "" {
 				t.Fatal(err, r)
 			}
@@ -126,9 +126,9 @@ func TestCaseNativePanicProjection(t *testing.T) {
 // A local type can shadow a package type with the same spelling. Its
 // identity is unavailable to the full-copy projection.
 func TestCaseNativeLocalPanic(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		m, err := st.Compile(func(s *st.Scenario) {
-			s.Go("local", func(*st.Actor) {
+	schedtest.Run(t, func(t *testing.T) {
+		m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+			s.Go("local", func(*schedtest.Actor) {
 				type panicTypeSSA int8
 				panic(panicTypeSSA(-3))
 			})
@@ -136,7 +136,7 @@ func TestCaseNativeLocalPanic(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, failure := m.Explore(st.Options{})
+		_, failure := m.Explore(schedtest.Options{})
 		r, err := m.ReplayNative(t, failure)
 		if err == nil || r.Reference == nil || r.Native != nil || r.Reproduced || r.Schedule != "" {
 			t.Fatal(failure, err, r)

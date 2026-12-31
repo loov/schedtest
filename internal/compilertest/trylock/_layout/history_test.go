@@ -5,28 +5,28 @@ import (
 	"strings"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestTryLockHistory(t *testing.T) {
-	m, err := (st.ModelConfig{SharedMemory: true}).Compile(TryShared)
+	m, err := (schedtest.ModelConfig{SharedMemory: true}).Compile(TryShared)
 	if err != nil {
 		t.Fatal(err)
 	}
 	check := func(actors []int, want ...string) {
 		t.Helper()
 		s := m.Initial
-		var events []st.Event
+		var events []schedtest.Event
 		for i, actor := range actors {
 			label, n := m.Offer(s, actor)
 			if n != 1 {
 				t.Fatal(i, label, n)
 			}
-			c := st.Choice{Actor: actor, Label: label}
-			events = append(events, st.Event{Step: i + 1, Choice: c})
+			c := schedtest.Choice{Actor: actor, Label: label}
+			events = append(events, schedtest.Event{Step: i + 1, Choice: c})
 			s = m.Resume(s, c)
 		}
-		st.ReplayFixtureHistory(m, events)
+		schedtest.ReplayFixtureHistory(m, events)
 		var got []string
 		for _, event := range events {
 			for _, note := range event.Sync {

@@ -4,41 +4,41 @@ import (
 	"sync"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 // A helper hides the read that prevents the actor from starting early.
 // Moving the reader first would remove a terminal state.
 func readForEntry(p *int) int { return *p }
 
-func ReadBeforeLock(s *st.Scenario) {
+func ReadBeforeLock(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	var x, seen int
-	s.Go("reader", func(*st.Actor) {
+	s.Go("reader", func(*schedtest.Actor) {
 		v := readForEntry(&x)
 		mu.Lock()
 		seen += v
 		mu.Unlock()
 	})
-	s.Go("writer", func(*st.Actor) { x = 1 })
+	s.Go("writer", func(*schedtest.Actor) { x = 1 })
 }
 
 func TestCompiledEntry(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		opts := st.Options{Reduction: st.ReductionEntry, Verify: true}
+	schedtest.Run(t, func(t *testing.T) {
+		opts := schedtest.Options{Reduction: schedtest.ReductionEntry, Verify: true}
 		for _, tc := range []struct {
-			setup  func(*st.Scenario)
+			setup  func(*schedtest.Scenario)
 			reduce bool
 		}{
 			{Reset, true},
 			{ReadBeforeLock, false},
 			{Counter, false}, // invariant
 		} {
-			m, err := st.Compile(tc.setup)
+			m, err := schedtest.Compile(tc.setup)
 			if err != nil {
 				t.Fatal(err)
 			}
-			full := m.Search(t, st.Options{})
+			full := m.Search(t, schedtest.Options{})
 			reduced := m.Search(t, opts)
 			if tc.reduce {
 				if reduced.States >= full.States || reduced.Steps >= full.Steps {
@@ -47,7 +47,7 @@ func TestCompiledEntry(t *testing.T) {
 				// Replacing Terminal selects the ModelState view without
 				// changing the proof about intermediate steps.
 				terminal := m.Terminal
-				m.Terminal = func(s st.ModelState) error { return terminal(s) }
+				m.Terminal = func(s schedtest.ModelState) error { return terminal(s) }
 				if got := m.Search(t, opts); got != reduced {
 					t.Fatal(got, reduced)
 				}
@@ -56,22 +56,22 @@ func TestCompiledEntry(t *testing.T) {
 			}
 		}
 
-		m, err := st.Compile(Reset)
+		m, err := schedtest.Compile(Reset)
 		if err != nil {
 			t.Fatal(err)
 		}
 		// An actor may have already entered in a changed initial state.
 		started := m
-		started.Initial = m.Resume(m.Initial, st.Choice{Actor: 0})
-		if got, want := started.Search(t, opts), started.Search(t, st.Options{}); got != want {
+		started.Initial = m.Resume(m.Initial, schedtest.Choice{Actor: 0})
+		if got, want := started.Search(t, opts), started.Search(t, schedtest.Options{}); got != want {
 			t.Fatal(got, want)
 		}
 		// Editing Check can expose the entry order. The model state
 		// view must keep the original Check callable even without an
 		// invariant in the generated machine.
 		check := m.Check
-		m.Check = func(s st.ModelState) error { return check(s) }
-		if got, want := m.Search(t, opts), m.Search(t, st.Options{}); got != want {
+		m.Check = func(s schedtest.ModelState) error { return check(s) }
+		if got, want := m.Search(t, opts), m.Search(t, schedtest.Options{}); got != want {
 			t.Fatal(got, want)
 		}
 	})

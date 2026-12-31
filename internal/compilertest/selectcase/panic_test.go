@@ -5,14 +5,14 @@ import (
 	"strings"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestPanicHelpers(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		for _, n := range []int{0, 2} {
-			m, err := st.CompileCase(n, func(s *st.Scenario, n int) {
-				s.Go("run", func(a *st.Actor) {
+			m, err := schedtest.CompileCase(n, func(s *schedtest.Scenario, n int) {
+				s.Go("run", func(a *schedtest.Actor) {
 					if 2%n == 0 {
 						a.Step("before")
 						latePanic()
@@ -22,8 +22,8 @@ func TestPanicHelpers(t *testing.T) {
 			if err != nil {
 				t.Fatal(n, err)
 			}
-			_, err = m.Explore(st.Options{})
-			var f *st.Failure
+			_, err = m.Explore(schedtest.Options{})
+			var f *schedtest.Failure
 			if !errors.As(err, &f) {
 				t.Fatal(n, err)
 			}
@@ -35,14 +35,14 @@ func TestPanicHelpers(t *testing.T) {
 				t.Fatal(n, f)
 			}
 		}
-		m, err := st.Compile(func(s *st.Scenario) {
-			s.Go("defer", func(*st.Actor) { defer latePanic() })
+		m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+			s.Go("defer", func(*schedtest.Actor) { defer latePanic() })
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = m.Explore(st.Options{})
-		var f *st.Failure
+		_, err = m.Explore(schedtest.Options{})
+		var f *schedtest.Failure
 		if !errors.As(err, &f) || !strings.HasSuffix(f.Cause.Error(), "latePanic: panic: 3") {
 			t.Fatal(err)
 		}

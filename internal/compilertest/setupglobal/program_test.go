@@ -3,18 +3,18 @@ package setupglobal
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestShared(t *testing.T) {
-	for name, setup := range map[string]func(*st.Scenario){"Reset": Reset, "Relay": Relay, "Lanes": Lanes, "Declared": Declared, "Push": Push} {
+	for name, setup := range map[string]func(*schedtest.Scenario){"Reset": Reset, "Relay": Relay, "Lanes": Lanes, "Declared": Declared, "Push": Push} {
 		t.Run(name, func(t *testing.T) {
-			m, err := (st.ModelConfig{SharedMemory: true}).Compile(setup)
+			m, err := (schedtest.ModelConfig{SharedMemory: true}).Compile(setup)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, r := range []st.Reduction{st.ReductionNone, st.ReductionEntry, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
-				got, err := m.Explore(st.Options{Reduction: r, Verify: r != st.ReductionNone})
+			for _, r := range []schedtest.Reduction{schedtest.ReductionNone, schedtest.ReductionEntry, schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR} {
+				got, err := m.Explore(schedtest.Options{Reduction: r, Verify: r != schedtest.ReductionNone})
 				if err != nil || !got.Complete {
 					t.Fatal(r, got, err)
 				}
@@ -24,16 +24,16 @@ func TestShared(t *testing.T) {
 }
 
 func TestCaseIsolation(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		for _, n := range []int{0, 3, 2} {
-			m, err := st.CompileCase(n, Width)
+			m, err := schedtest.CompileCase(n, Width)
 			if err != nil {
 				t.Fatal(err)
 			}
 			width := max(n, 1)
 			// Each first choice i leaves width+i variants at the next choice.
 			for range 2 {
-				got, err := m.Explore(st.Options{Exhaustive: true})
+				got, err := m.Explore(schedtest.Options{Exhaustive: true})
 				if err != nil || !got.Complete || got.Runs != width*(3*width-1)/2 {
 					t.Fatal(n, got, err)
 				}
@@ -42,7 +42,7 @@ func TestCaseIsolation(t *testing.T) {
 				}
 			}
 		}
-		m, err := st.Compile(Relay)
+		m, err := schedtest.Compile(Relay)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -54,9 +54,9 @@ func TestCaseIsolation(t *testing.T) {
 }
 
 func TestCaseDeclared(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		for _, n := range []int{0, 3, 0} {
-			m, err := st.CompileCase(n, Conditional)
+			m, err := schedtest.CompileCase(n, Conditional)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -64,18 +64,18 @@ func TestCaseDeclared(t *testing.T) {
 			if n == 0 {
 				want = 47
 			}
-			got, err := m.Explore(st.Options{Exhaustive: true})
+			got, err := m.Explore(schedtest.Options{Exhaustive: true})
 			if err != nil || !got.Complete || got.Runs != want {
 				t.Fatal(n, got, err)
 			}
 		}
 
-		m, err := st.Compile(Declared)
+		m, err := schedtest.Compile(Declared)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for range 2 {
-			got, err := m.Explore(st.Options{Compact: true, Audit: true})
+			got, err := m.Explore(schedtest.Options{Compact: true, Audit: true})
 			if err != nil || !got.Complete || got.States != 10 || got.Steps != 17 {
 				t.Fatal(got, err)
 			}

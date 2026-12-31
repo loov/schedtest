@@ -5,15 +5,15 @@ import (
 
 	"github.com/loov/schedtest/native"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
-func Set(s *st.Scenario) {
+func Set(s *schedtest.Scenario) {
 	var x int
-	s.Go("set", func(a *st.Actor) { x = 1 })
+	s.Go("set", func(a *schedtest.Actor) { x = 1 })
 	s.Invariant(func() bool { return x == 0 })
 }
-func TestNative(t *testing.T) { native.Check(t, Set, st.Options{}) }
+func TestNative(t *testing.T) { native.Check(t, Set, schedtest.Options{}) }
 func TestCompiledSetup(t *testing.T) {
-	st.Run(t, func(t *testing.T) { st.Check(t, Set, st.Options{}) })
+	schedtest.Run(t, func(t *testing.T) { schedtest.Check(t, Set, schedtest.Options{}) })
 }

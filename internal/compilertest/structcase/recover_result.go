@@ -1,8 +1,8 @@
 package structcase
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
-func reportFault(a *st.Actor, data []int, i int, normal bool) (failed bool) {
+func reportFault(a *schedtest.Actor, data []int, i int, normal bool) (failed bool) {
 	defer func() {
 		if recover() != nil {
 			failed = true
@@ -14,9 +14,9 @@ func reportFault(a *st.Actor, data []int, i int, normal bool) (failed bool) {
 
 // Both invocations park in recoverResult's defer. Keep the first
 // result through the second recovery without keeping the choices.
-func RecoverBool(s *st.Scenario) {
+func RecoverBool(s *schedtest.Scenario) {
 	data := []int{9, 6}
-	s.Go("caller", func(a *st.Actor) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		first := reportFault(a, data, a.Choose("first", 4), false)
 		second := reportFault(a, data, a.Choose("second", 4), false)
 		a.Step("returned")
@@ -33,7 +33,7 @@ func RecoverBool(s *st.Scenario) {
 	})
 }
 
-func assignFault(a *st.Actor, data []int, i int) (failed bool) {
+func assignFault(a *schedtest.Actor, data []int, i int) (failed bool) {
 	defer func() { failed = recover() != nil }()
 	recoverResult(a, data, i)
 	return true
@@ -41,9 +41,9 @@ func assignFault(a *st.Actor, data []int, i int) (failed bool) {
 
 // On an ordinary return the conditional defer leaves true alone.
 // The unconditional assignment must replace it with false.
-func RecoveryWrites(s *st.Scenario) {
+func RecoveryWrites(s *schedtest.Scenario) {
 	data := []int{9, 6}
-	s.Go("caller", func(a *st.Actor) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		i := a.Choose("exit", 4)
 		kept := reportFault(a, data, i, true)
 		assigned := assignFault(a, data, i)
@@ -56,7 +56,7 @@ func RecoveryWrites(s *st.Scenario) {
 
 // An inner recovery must leave the outer registration in place.
 // An ordinary inner return must pop it before the second fault.
-func outerFault(a *st.Actor, data []int, i int) (failed bool) {
+func outerFault(a *schedtest.Actor, data []int, i int) (failed bool) {
 	defer func() { failed = recover() != nil }()
 	if reportFault(a, data, i, false) {
 		a.Step("inner recovered")
@@ -69,9 +69,9 @@ func outerFault(a *st.Actor, data []int, i int) (failed bool) {
 	return false
 }
 
-func NestedRecovery(s *st.Scenario) {
+func NestedRecovery(s *schedtest.Scenario) {
 	data := []int{9, 6}
-	s.Go("caller", func(a *st.Actor) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		if outerFault(a, data, a.Choose("inner", 4)) {
 			a.Step("outer recovered")
 		} else {
@@ -80,7 +80,7 @@ func NestedRecovery(s *st.Scenario) {
 	})
 }
 
-func catchDivision(a *st.Actor, n int) (failed bool) {
+func catchDivision(a *schedtest.Actor, n int) (failed bool) {
 	defer func() {
 		if recover() != nil {
 			failed = true
@@ -91,8 +91,8 @@ func catchDivision(a *st.Actor, n int) (failed bool) {
 	return false
 }
 
-func CatchDivision(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func CatchDivision(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		n := a.Choose("divisor", 2)
 		if catchDivision(a, n) != (n == 0) {
 			panic("wrong result")
@@ -101,7 +101,7 @@ func CatchDivision(s *st.Scenario) {
 	})
 }
 
-func divideTwice(a *st.Actor, n int) {
+func divideTwice(a *schedtest.Actor, n int) {
 	if catchDivision(a, n) != (n == 0) {
 		panic("first result")
 	}
@@ -110,6 +110,6 @@ func divideTwice(a *st.Actor, n int) {
 	}
 }
 
-func NestedDivision(s *st.Scenario) {
-	s.Go("actor", func(a *st.Actor) { divideTwice(a, a.Choose("divisor", 2)) })
+func NestedDivision(s *schedtest.Scenario) {
+	s.Go("actor", func(a *schedtest.Actor) { divideTwice(a, a.Choose("divisor", 2)) })
 }

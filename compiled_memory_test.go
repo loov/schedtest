@@ -16,36 +16,36 @@ func TestCompiledSharedMemory(t *testing.T) {
 func TestCompiledSharedMemoryLimits(t *testing.T) {
 	pkg := depthPackage(t, []byte(`package structcase
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
 func memoryIncrement[T ~int](p *T){ *p++ }
-func ScalarAlias(s *st.Scenario) {
+func ScalarAlias(s *schedtest.Scenario) {
 	var n int
-	s.Go("increment",func(a *st.Actor){
+	s.Go("increment",func(a *schedtest.Actor){
 		for range 2 {
 			p:=&n
 			memoryIncrement(p)
 		}
 	})
 }
-func CapturedPointer(s *st.Scenario) {
+func CapturedPointer(s *schedtest.Scenario) {
 	var n int
 	p := &n
-	s.Go("increment",func(*st.Actor){ *p++ })
+	s.Go("increment",func(*schedtest.Actor){ *p++ })
 }
-func DynamicIndex(s *st.Scenario) {
+func DynamicIndex(s *schedtest.Scenario) {
 	var n int
 	data:=[]int{1}
-	s.Go("increment",func(a *st.Actor){ n+=data[a.Choose("index",1)] })
+	s.Go("increment",func(a *schedtest.Actor){ n+=data[a.Choose("index",1)] })
 }
 func noView() []int {return nil}
-func NilResult(s *st.Scenario) {
+func NilResult(s *schedtest.Scenario) {
 	var n int
-	s.Go("increment",func(*st.Actor){n+=noView()[0]})
+	s.Go("increment",func(*schedtest.Actor){n+=noView()[0]})
 }
-func LocalCapture(s *st.Scenario) {
+func LocalCapture(s *schedtest.Scenario) {
 	var n int
-	s.Go("increment",func(*st.Actor){
+	s.Go("increment",func(*schedtest.Actor){
 		var local int
 		inc:=func(){local++}
 		inc()

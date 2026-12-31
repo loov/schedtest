@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 // Store each actor as one of five possible states. Sorting those
@@ -22,8 +22,8 @@ const (
 	finished
 )
 
-func referenceMachine(addLabel string) st.Machine[referenceState] {
-	return st.Machine[referenceState]{
+func referenceMachine(addLabel string) schedtest.Machine[referenceState] {
+	return schedtest.Machine[referenceState]{
 		Actors: 4,
 		Offer: func(s referenceState, i int) (string, int) {
 			switch s.workers[i] {
@@ -36,7 +36,7 @@ func referenceMachine(addLabel string) st.Machine[referenceState] {
 			}
 			return "", 0
 		},
-		Resume: func(s referenceState, c st.Choice) referenceState {
+		Resume: func(s referenceState, c schedtest.Choice) referenceState {
 			i := c.Actor
 			switch s.workers[i] {
 			case startWorker:
@@ -70,10 +70,10 @@ func TestLockedCollectPlan(t *testing.T) {
 }
 
 // read returns the sum and saved contribution for one worker.
-func checkPlan[S comparable](t *testing.T, label string, f st.Machine[S], read func(S, int) (int, int)) {
+func checkPlan[S comparable](t *testing.T, label string, f schedtest.Machine[S], read func(S, int) (int, int)) {
 	p := referenceMachine(label)
-	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Symmetry: true}, {Symmetry: true, Compact: true, Audit: true}} {
-		want, err := p.Explore(st.Options{Symmetry: opts.Symmetry})
+	for _, opts := range []schedtest.Options{{}, {Compact: true, Audit: true}, {Symmetry: true}, {Symmetry: true, Compact: true, Audit: true}} {
+		want, err := p.Explore(schedtest.Options{Symmetry: opts.Symmetry})
 		if err != nil || !want.Complete || want.SymmetryDropped != "" {
 			t.Fatal(opts, want, err)
 		}
@@ -117,7 +117,7 @@ func checkPlan[S comparable](t *testing.T, label string, f st.Machine[S], read f
 			}
 			for v := range n {
 				edges++
-				c := st.Choice{Actor: i, Label: l, Variant: v}
+				c := schedtest.Choice{Actor: i, Label: l, Variant: v}
 				x, y := p.Resume(a, c), f.Resume(b, c)
 				if old, ok := fixed[x]; ok {
 					if old != y {

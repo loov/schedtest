@@ -11,11 +11,11 @@ import (
 	"slices"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/gosource"
 )
 
-func writers(t *testing.T, m st.Compiled, first int) st.ModelState {
+func writers(t *testing.T, m schedtest.Compiled, first int) schedtest.ModelState {
 	t.Helper()
 	s := m.Initial
 	for _, id := range []int{first, 1 - first} {
@@ -23,16 +23,16 @@ func writers(t *testing.T, m st.Compiled, first int) st.ModelState {
 		if n != 1 {
 			t.Fatal("writer", id, label, n)
 		}
-		s = m.Resume(s, st.Choice{Actor: id, Label: label})
+		s = m.Resume(s, schedtest.Choice{Actor: id, Label: label})
 	}
 	return s
 }
 
 func TestTransferGraph(t *testing.T) {
-	configs := []st.ModelConfig{{}, {MaxInstructions: 10000}, observeTransfer(t)}
-	st.RunWithVariants(t, configs, func(t *testing.T) { checkTransferGraph(t, configs) })
+	configs := []schedtest.ModelConfig{{}, {MaxInstructions: 10000}, observeTransfer(t)}
+	schedtest.RunWithVariants(t, configs, func(t *testing.T) { checkTransferGraph(t, configs) })
 }
-func checkTransferGraph(t *testing.T, configs []st.ModelConfig) {
+func checkTransferGraph(t *testing.T, configs []schedtest.ModelConfig) {
 	for _, cfg := range configs {
 		m, err := cfg.Compile(transferFixed)
 		if err != nil {
@@ -41,7 +41,7 @@ func checkTransferGraph(t *testing.T, configs []st.ModelConfig) {
 		if m.Actors != 4 || writers(t, m, 0) != writers(t, m, 1) {
 			t.Fatal("writer entry order changed the state before locking")
 		}
-		stats, err := m.Explore(st.Options{})
+		stats, err := m.Explore(schedtest.Options{})
 		if err != nil || !stats.Complete || stats.States != 1387 || stats.Steps != 4332 || stats.Runs != 2946 {
 			t.Fatal(stats, err)
 		}
@@ -55,7 +55,7 @@ func checkTransferGraph(t *testing.T, configs []st.ModelConfig) {
 
 // Add a delivery predicate to the real setup without changing the
 // input used for the two timed searches.
-func observeTransfer(t *testing.T) st.ModelConfig {
+func observeTransfer(t *testing.T) schedtest.ModelConfig {
 	// Helpers, methods and benchmarks can share the setup file. Use the
 	// same declaration position as the setup passed to Compile.
 	setup := runtime.FuncForPC(reflect.ValueOf(transferFixed).Pointer())
@@ -85,15 +85,15 @@ func observeTransfer(t *testing.T) st.ModelConfig {
 	at := set.Position(body.Rbrace).Offset
 	observe := fmt.Sprintf("s.Eventually(func() bool { return b.next == rows && b.output == %#v })\n", expected)
 	src = slices.Insert(src, at, []byte(observe)...)
-	return st.ModelConfig{Overlay: map[string][]byte{name: src}}
+	return schedtest.ModelConfig{Overlay: map[string][]byte{name: src}}
 }
 
 // Reuse suffix counts at each join instead of enumerating billions
 // of schedules. A zero count marks a state still on the active path.
-func transferPaths(t *testing.T, m st.Compiled) uint64 {
-	memo := make(map[st.ModelState]uint64)
-	var visit func(st.ModelState) uint64
-	visit = func(s st.ModelState) uint64 {
+func transferPaths(t *testing.T, m schedtest.Compiled) uint64 {
+	memo := make(map[schedtest.ModelState]uint64)
+	var visit func(schedtest.ModelState) uint64
+	visit = func(s schedtest.ModelState) uint64 {
 		if paths, ok := memo[s]; ok {
 			if paths == 0 {
 				t.Fatal("transfer cycle", s)
@@ -107,7 +107,7 @@ func transferPaths(t *testing.T, m st.Compiled) uint64 {
 			switch n {
 			case 0:
 			case 1:
-				next := m.Resume(s, st.Choice{Actor: id, Label: label})
+				next := m.Resume(s, schedtest.Choice{Actor: id, Label: label})
 				if err := m.Check(next); err != nil {
 					t.Fatal(err)
 				}
@@ -128,23 +128,23 @@ func transferPaths(t *testing.T, m st.Compiled) uint64 {
 	return visit(m.Initial)
 }
 
-func replayTransfer(t *testing.T, m st.Compiled, schedule string, complete bool) {
+func replayTransfer(t *testing.T, m schedtest.Compiled, schedule string, complete bool) {
 	t.Helper()
 	var delivered bool
 	if m.Eventually != nil {
 		check := m.Check
-		m.Check = func(s st.ModelState) error {
+		m.Check = func(s schedtest.ModelState) error {
 			delivered = m.Eventually(s)
 			return check(s)
 		}
 	}
 	terminal := m.Terminal
 	done := false
-	m.Terminal = func(s st.ModelState) error {
+	m.Terminal = func(s schedtest.ModelState) error {
 		done = true
 		return terminal(s)
 	}
-	stats, err := m.Explore(st.Options{Schedule: schedule})
+	stats, err := m.Explore(schedtest.Options{Schedule: schedule})
 	if m.Eventually != nil && delivered != complete {
 		t.Fatal(schedule, "delivered", delivered)
 	}

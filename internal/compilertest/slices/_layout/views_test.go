@@ -4,19 +4,19 @@ import (
 	"fmt"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestLayoutGrow(t *testing.T) {
 	m := snapshot_Grow_machineSSA()
-	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}} {
+	for _, opts := range []schedtest.Options{{}, {Compact: true, Audit: true}} {
 		got, err := m.Explore(opts)
 		if err != nil || !got.Complete || got.States != 75 || got.Steps != 120 || got.Runs != 53 {
 			t.Fatal(got, err)
 		}
 	}
-	for _, reduce := range []st.Reduction{st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
-		if got, err := m.Explore(st.Options{Reduction: reduce, Verify: true}); err != nil || !got.Complete {
+	for _, reduce := range []schedtest.Reduction{schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR} {
+		if got, err := m.Explore(schedtest.Options{Reduction: reduce, Verify: true}); err != nil || !got.Complete {
 			t.Fatal(reduce, got, err)
 		}
 	}
@@ -57,7 +57,7 @@ func TestLayoutGrow(t *testing.T) {
 				t.Fatal(i, a, access)
 			}
 			for variant := range n {
-				c := st.Choice{Actor: i, Label: label, Variant: variant}
+				c := schedtest.Choice{Actor: i, Label: label, Variant: variant}
 				x := want
 				u := &x.actors[i]
 				u.pc++
@@ -97,7 +97,7 @@ func TestLayoutGrow(t *testing.T) {
 
 func TestLayoutOverlap(t *testing.T) {
 	m := snapshot_Overlap_machineSSA()
-	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}} {
+	for _, opts := range []schedtest.Options{{}, {Compact: true, Audit: true}} {
 		if got, err := m.Explore(opts); err != nil || !got.Complete || got.Runs != 2 {
 			t.Fatal(got, err)
 		}
@@ -105,7 +105,7 @@ func TestLayoutOverlap(t *testing.T) {
 	for _, v := range []int{1, 0, 1} {
 		s := m.Initial
 		for _, label := range []string{"owner", "length", "fill", "read"} {
-			c := st.Choice{Label: label}
+			c := schedtest.Choice{Label: label}
 			if label == "length" {
 				c.Variant = v
 			}
@@ -124,13 +124,13 @@ func TestLayoutOverlap(t *testing.T) {
 
 func TestLayoutDirect(t *testing.T) {
 	m := snapshot_Direct_machineSSA()
-	if got, err := m.Explore(st.Options{Compact: true, Audit: true}); err != nil || !got.Complete || got.Runs != 2 {
+	if got, err := m.Explore(schedtest.Options{Compact: true, Audit: true}); err != nil || !got.Complete || got.Runs != 2 {
 		t.Fatal(got, err)
 	}
 	for i := range 2 {
-		s := m.Resume(m.Initial, st.Choice{Label: "user"})
-		s = m.Resume(s, st.Choice{Label: "element", Variant: i})
-		s = m.Resume(s, st.Choice{Label: "update"})
+		s := m.Resume(m.Initial, schedtest.Choice{Label: "user"})
+		s = m.Resume(s, schedtest.Choice{Label: "element", Variant: i})
+		s = m.Resume(s, schedtest.Choice{Label: "update"})
 		want := [3]int{5}
 		want[1+i] = 5
 		if s.Shared.X0 != want {
@@ -143,26 +143,26 @@ func TestLayoutOffset(t *testing.T) {
 	m := snapshot_Offset_machineSSA()
 	s := m.Initial
 	for _, label := range []string{"user", "extend", "write"} {
-		s = m.Resume(s, st.Choice{Label: label})
+		s = m.Resume(s, schedtest.Choice{Label: label})
 	}
 	if s.Shared.X0[1] != 17 || s.Shared.X0[0] != 7 {
 		t.Fatal(s.Shared.X0)
 	}
-	if _, err := m.Explore(st.Options{Compact: true, Audit: true}); err != nil {
+	if _, err := m.Explore(schedtest.Options{Compact: true, Audit: true}); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestLayoutCapture(t *testing.T) {
 	m := snapshot_Capture_machineSSA()
-	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}} {
+	for _, opts := range []schedtest.Options{{}, {Compact: true, Audit: true}} {
 		got, err := m.Explore(opts)
 		if err != nil || !got.Complete || got.States != 74 || got.Steps != 120 || got.Runs != 53 {
 			t.Fatal(got, err)
 		}
 	}
-	for _, reduce := range []st.Reduction{st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
-		if got, err := m.Explore(st.Options{Reduction: reduce, Verify: true}); err != nil || !got.Complete {
+	for _, reduce := range []schedtest.Reduction{schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR} {
+		if got, err := m.Explore(schedtest.Options{Reduction: reduce, Verify: true}); err != nil || !got.Complete {
 			t.Fatal(reduce, got, err)
 		}
 	}
@@ -171,7 +171,7 @@ func TestLayoutCapture(t *testing.T) {
 		for i := range 2 {
 			for step := range 4 {
 				label, n := m.Offer(s, i)
-				c := st.Choice{Actor: i, Label: label}
+				c := schedtest.Choice{Actor: i, Label: label}
 				if n == 2 {
 					c.Variant = spare
 				}
@@ -190,13 +190,13 @@ func TestLayoutCapture(t *testing.T) {
 
 func TestLayoutObserve(t *testing.T) {
 	m := snapshot_Observe_machineSSA()
-	if got, err := m.Explore(st.Options{Verify: true}); err != nil || !got.Complete {
+	if got, err := m.Explore(schedtest.Options{Verify: true}); err != nil || !got.Complete {
 		t.Fatal(got, err)
 	}
 	s := m.Initial
 	for i := range 2 {
 		label, _ := m.Offer(s, i)
-		s = m.Resume(s, st.Choice{Actor: i, Label: label})
+		s = m.Resume(s, schedtest.Choice{Actor: i, Label: label})
 		if s.Shared.X0[1] != i+1 || m.Check(s) != nil {
 			t.Fatal(s)
 		}
@@ -209,22 +209,22 @@ func TestLayoutObserve(t *testing.T) {
 
 func TestLayoutIdentity(t *testing.T) {
 	m := snapshot_Identity_machineSSA()
-	for _, opts := range []st.Options{{Verify: true}, {Compact: true, Audit: true}} {
+	for _, opts := range []schedtest.Options{{Verify: true}, {Compact: true, Audit: true}} {
 		got, err := m.Explore(opts)
 		if err != nil || !got.Complete || got.States != 5 || got.Steps != 5 || got.Runs != 2 {
 			t.Fatal(got, err)
 		}
 	}
-	start := m.Resume(m.Initial, st.Choice{Label: "owner"})
+	start := m.Resume(m.Initial, schedtest.Choice{Label: "owner"})
 	var saved [2]snapshot_Identity_worldSSA
 	for n := range saved {
-		saved[n] = m.Resume(start, st.Choice{Label: "capacity", Variant: n})
+		saved[n] = m.Resume(start, schedtest.Choice{Label: "capacity", Variant: n})
 	}
 	if saved[0] == saved[1] {
 		t.Fatal("merged distinct alias relationships")
 	}
 	for _, n := range []int{1, 0, 1} {
-		s := m.Resume(saved[n], st.Choice{Label: "compare"})
+		s := m.Resume(saved[n], schedtest.Choice{Label: "compare"})
 		if s.Shared.X0 != (n == 1) || s.Shared.X1 != 7*n {
 			t.Fatal(n, s)
 		}

@@ -1,6 +1,6 @@
 package structcase
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
 func panicInside(exit, value int) {
 	if exit == 2 {
@@ -8,7 +8,7 @@ func panicInside(exit, value int) {
 	}
 }
 
-func deferredExit(a *st.Actor, exit, value int) (n int) {
+func deferredExit(a *schedtest.Actor, exit, value int) (n int) {
 	defer func() {
 		a.Step("finish")
 		n *= 2
@@ -28,9 +28,9 @@ func deferredExit(a *st.Actor, exit, value int) (n int) {
 // The first call to panicInside can unwind before the second registration.
 // Only an ordinary return publishes the result. A panic keeps the value
 // evaluated before either defer runs.
-func DeferPanic(s *st.Scenario) {
+func DeferPanic(s *schedtest.Scenario) {
 	var result int
-	s.Go("caller", func(a *st.Actor) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		exit := a.Choose("exit", 4)
 		value := 7 + a.Choose("value", 2)
 		result = deferredExit(a, exit, value)

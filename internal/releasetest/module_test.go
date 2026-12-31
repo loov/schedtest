@@ -84,12 +84,12 @@ func TestModule(t *testing.T) {
 	t.Setenv("GOBIN", filepath.Join(tmp, "bin"))
 	write(filepath.Join(tmp, "go.mod"), "module example.test/consumer\n\ngo 1.27.0\nrequire "+path+" "+version+"\n")
 	write(filepath.Join(tmp, "example_test.go"), `package consumer
-import ("testing"; st "github.com/loov/schedtest")
+import ("testing"; "github.com/loov/schedtest")
 func TestConsumer(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		st.Check(t, func(s *st.Scenario) {
-			s.Go("actor", func(a *st.Actor) { a.Step("ready") })
-		}, st.Options{})
+	schedtest.Run(t, func(t *testing.T) {
+		schedtest.Check(t, func(s *schedtest.Scenario) {
+			s.Go("actor", func(a *schedtest.Actor) { a.Step("ready") })
+		}, schedtest.Options{})
 	})
 }
 `)

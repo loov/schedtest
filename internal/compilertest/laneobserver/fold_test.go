@@ -3,12 +3,12 @@ package laneobserver
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestCaseRange(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		m, err := st.Compile(CountZero)
+	schedtest.Run(t, func(t *testing.T) {
+		m, err := schedtest.Compile(CountZero)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -21,7 +21,7 @@ func TestCaseRange(t *testing.T) {
 		}
 		// Both rows are zero at the first offer. The two updates cannot
 		// retroactively change the number of choices.
-		got, err := m.Explore(st.Options{Schedule: "0,1,2,0.2"})
+		got, err := m.Explore(schedtest.Options{Schedule: "0,1,2,0.2"})
 		if err != nil || !got.Replayed || got.Steps != 4 {
 			t.Fatal(got, err)
 		}

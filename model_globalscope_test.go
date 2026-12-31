@@ -124,7 +124,7 @@ func TestScenarioHelperScope(t *testing.T) {
 	}
 	file := filepath.Join(meta.Dir, "helpers_test.go")
 	const source = `package modeltest
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 var g, h, k, l, m, n int
 var inactive, closure, active, activeArray, unknown int
 func unused(*S) { inactive++ }
@@ -139,7 +139,7 @@ func table(i int) {
 	other := []func(*S){maybe, used}
 	pass(other[i])
 }
-type S = st.Scenario
+type S = schedtest.Scenario
 func init() { initialize(nil) }
 func initialize(*S) { g++ }
 func direct(*S) { h++ }
@@ -154,7 +154,7 @@ func TestHelpers() {
 	pass(indirect)
 	generic(nil, 1)
 	worker(0).update(nil)
-	st.Compile(func(s *S) { n++ })
+	schedtest.Compile(func(s *S) { n++ })
 }
 `
 	pkg, err := loadOverlay(meta, []string{file}, map[string][]byte{file: []byte(source)})
@@ -196,7 +196,7 @@ func globalsPackage(t *testing.T, src string) *ssa.Package {
 
 func TestGenericGlobalReceiver(t *testing.T) {
 	pkg := globalsPackage(t, `package modeltest
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 type Counter[T any] struct{ n int }
 func (c *Counter[T]) Inc(){ c.n++ }
 func (c *Counter[T]) Read() Counter[T] { return *c }
@@ -205,8 +205,8 @@ var c Ints
 func TestRead(){_ = c.Read()}
 func original(){}
 func replacement(){}
-func setup(s *st.Scenario){
-    s.Go("actor",func(a *st.Actor){ c.Inc(); original() })
+func setup(s *schedtest.Scenario){
+    s.Go("actor",func(a *schedtest.Actor){ c.Inc(); original() })
 }
 `)
 	for _, cfg := range []ModelConfig{{}, {Replace: map[string]string{"modeltest.original": "replacement"}}} {
@@ -256,9 +256,9 @@ func TestEscapingScenarioCallbacks(t *testing.T) {
 import (
 	"fmt"
 	"reflect"
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
-type S = st.Scenario
+type S = schedtest.Scenario
 type setup func(*S)
 var direct, captured, forwarded, linked, opaque, compiled, printed int
 func preset(*S) { direct++ }
@@ -275,7 +275,7 @@ func TestReflect() {
 	expose(through)
 	reflect.ValueOf(stored).Call(arg)
 	external(outside)
-	st.Compile(func(*S){ compiled++ })
+	schedtest.Compile(func(*S){ compiled++ })
 	_ = fmt.Sprint(func(*S){ printed++ })
 }
 `)
@@ -294,22 +294,22 @@ func TestReflect() {
 
 func TestSetupIdentity(t *testing.T) {
 	pkg := globalsPackage(t, `package modeltest
-import ("reflect"; st "github.com/loov/schedtest")
+import ("reflect"; "github.com/loov/schedtest")
 var named, table, generic, called int
-func preset(*st.Scenario) { named++ }
-func withCase(*st.Scenario, int) { generic++ }
+func preset(*schedtest.Scenario) { named++ }
+func withCase(*schedtest.Scenario, int) { generic++ }
 func identity(v any) uintptr { return reflect.ValueOf(v).Pointer() }
-func key(f func(*st.Scenario)) uintptr { return identity(f) }
+func key(f func(*schedtest.Scenario)) uintptr { return identity(f) }
 func TestIdentity() {
 	_ = key(preset)
-	for _, f := range []func(*st.Scenario){func(*st.Scenario){ table++ }} {
+	for _, f := range []func(*schedtest.Scenario){func(*schedtest.Scenario){ table++ }} {
 		_ = identity(f)
-		st.Compile(f)
+		schedtest.Compile(f)
 	}
-	st.CompileCase(1, withCase)
-	v := reflect.ValueOf(func(*st.Scenario){called++})
+	schedtest.CompileCase(1, withCase)
+	v := reflect.ValueOf(func(*schedtest.Scenario){called++})
 	_ = v.Pointer()
-	v.Call([]reflect.Value{reflect.ValueOf((*st.Scenario)(nil))})
+	v.Call([]reflect.Value{reflect.ValueOf((*schedtest.Scenario)(nil))})
 }
 `)
 	s := newScope(pkg)
@@ -332,27 +332,27 @@ func TestVariantOwnerCallback(t *testing.T) {
 		{"read", "invoke(v[0].Owner)", true},
 		{"reflect", "invoke(reflect.ValueOf(v[0]).Field(0).Interface())", true},
 		{"opaque", "external(v)", true},
-		{"convert", "type variant st.TestVariant; invoke(variant(v[0]).Owner)", true},
+		{"convert", "type variant schedtest.TestVariant; invoke(variant(v[0]).Owner)", true},
 		{"init", "invoke(initial.Owner)", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pkg := globalsPackage(t, `package modeltest
-import ("reflect"; st "github.com/loov/schedtest")
+import ("reflect"; "github.com/loov/schedtest")
 var n int
-var initial = st.TestVariant{Owner:func(*st.Scenario){ initialOnly++ }}
+var initial = schedtest.TestVariant{Owner:func(*schedtest.Scenario){ initialOnly++ }}
 var initialOnly int
-type variants []st.TestVariant
-func (v *variants) add(x any) { *v = append(*v, st.TestVariant{Owner:x}) }
+type variants []schedtest.TestVariant
+func (v *variants) add(x any) { *v = append(*v, schedtest.TestVariant{Owner:x}) }
 func external(variants)
-func invoke(f any) { reflect.ValueOf(f).Call([]reflect.Value{reflect.ValueOf((*st.Scenario)(nil))}) }
-func update(*st.Scenario){ n++ }
+func invoke(f any) { reflect.ValueOf(f).Call([]reflect.Value{reflect.ValueOf((*schedtest.Scenario)(nil))}) }
+func update(*schedtest.Scenario){ n++ }
 func TestMain() {
 	var v variants
-	for _, setup := range []func(*st.Scenario){update} {
+	for _, setup := range []func(*schedtest.Scenario){update} {
 		v.add(setup)
 	}
 	`+tc.use+`
-	st.CompiledTestMain(v)
+	schedtest.CompiledTestMain(v)
 }
 `)
 			s := newScope(pkg)

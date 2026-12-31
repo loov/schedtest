@@ -3,7 +3,7 @@ package structcase
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestRecoverBool(t *testing.T) {
@@ -19,11 +19,11 @@ func resultLabel(call string, i int) string {
 	return call + " recovered"
 }
 
-func checkResults[S comparable](t *testing.T, m st.Machine[S]) {
+func checkResults[S comparable](t *testing.T, m schedtest.Machine[S]) {
 	t.Helper()
 	for first := range 4 {
 		for second := range 4 {
-			path := []st.Choice{
+			path := []schedtest.Choice{
 				{Label: "caller"},
 				{Label: "first", Variant: first},
 				{Label: "last"},
@@ -49,21 +49,21 @@ func checkResults[S comparable](t *testing.T, m st.Machine[S]) {
 			if _, count := m.Offer(s, 0); count != 0 {
 				t.Fatal("unexpected step after both results", path)
 			}
-			if _, err := m.Explore(st.Options{Schedule: st.Schedule(path)}); err != nil {
+			if _, err := m.Explore(schedtest.Options{Schedule: schedtest.Schedule(path)}); err != nil {
 				t.Fatal(path, err)
 			}
 		}
 	}
 }
 
-func checkSearch[S comparable](t *testing.T, m st.Machine[S]) {
+func checkSearch[S comparable](t *testing.T, m schedtest.Machine[S]) {
 	t.Helper()
-	for _, opts := range []st.Options{
+	for _, opts := range []schedtest.Options{
 		{}, {Exhaustive: true},
-		{Reduction: st.ReductionEntry, Verify: true},
-		{Reduction: st.ReductionPartialOrder, Verify: true},
-		{Reduction: st.ReductionDynamicOrder, Verify: true},
-		{Reduction: st.ReductionDPOR, Verify: true},
+		{Reduction: schedtest.ReductionEntry, Verify: true},
+		{Reduction: schedtest.ReductionPartialOrder, Verify: true},
+		{Reduction: schedtest.ReductionDynamicOrder, Verify: true},
+		{Reduction: schedtest.ReductionDPOR, Verify: true},
 	} {
 		got, err := m.Explore(opts)
 		if err != nil || !got.Complete || opts.Exhaustive && got.Runs != 16 {
@@ -72,19 +72,19 @@ func checkSearch[S comparable](t *testing.T, m st.Machine[S]) {
 	}
 }
 
-func checkRecoverBool[S comparable](t *testing.T, fixed func() st.Machine[S]) {
+func checkRecoverBool[S comparable](t *testing.T, fixed func() schedtest.Machine[S]) {
 	t.Helper()
 	t.Run("compiled", func(t *testing.T) {
 		m := fixed()
 		checkResults(t, m)
 		checkSearch(t, m)
-		if got, err := m.Explore(st.Options{Compact: true, Audit: true}); err != nil || !got.Complete {
+		if got, err := m.Explore(schedtest.Options{Compact: true, Audit: true}); err != nil || !got.Complete {
 			t.Fatal(got, err)
 		}
 	})
 	t.Run("compare", func(t *testing.T) {
-		for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}, {SharedMemory: true}} {
-			m, err := st.ManagedFixture(cfg, RecoverBool)
+		for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelCompare}, {SharedMemory: true}} {
+			m, err := schedtest.ManagedFixture(cfg, RecoverBool)
 			if err != nil {
 				t.Fatal(err)
 			}

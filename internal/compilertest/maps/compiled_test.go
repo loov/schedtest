@@ -3,19 +3,19 @@ package maps
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestSharedMaps(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
-			m, err := (st.ModelConfig{Mode: mode, SharedMemory: true}).Compile(Merge)
+	schedtest.Run(t, func(t *testing.T) {
+		for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference, schedtest.ModelCompare} {
+			m, err := (schedtest.ModelConfig{Mode: mode, SharedMemory: true}).Compile(Merge)
 			if err != nil {
 				t.Fatal(mode, err)
 			}
-			got, err := m.Explore(st.Options{})
+			got, err := m.Explore(schedtest.Options{})
 			runs, steps, states := 29, 57, 30
-			if mode != st.ModelOptimized {
+			if mode != schedtest.ModelOptimized {
 				runs, steps, states = 90, 360, 360
 			}
 			if err != nil || !got.Complete || got.Runs != runs || got.Steps != steps || got.States != states {

@@ -3,18 +3,18 @@ package boundary_test
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestExternal(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		stats := st.Check(t, func(s *st.Scenario) {
-			s.Go("external", func(a *st.Actor) {
+	schedtest.Run(t, func(t *testing.T) {
+		stats := schedtest.Check(t, func(s *schedtest.Scenario) {
+			s.Go("external", func(a *schedtest.Actor) {
 				if a.Choose("delta", 2) > 1 {
 					panic("bad choice")
 				}
 			})
-		}, st.Options{})
+		}, schedtest.Options{})
 		if !stats.Complete || stats.Runs != 2 {
 			t.Fatal(stats)
 		}

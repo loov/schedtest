@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func rotate[T ~uint32](x T) uint32 {
@@ -17,9 +17,9 @@ func split(x uint32) uint32 {
 	return sum ^ carry
 }
 
-func wordOps(s *st.Scenario) {
+func wordOps(s *schedtest.Scenario) {
 	var seen uint
-	s.Go("word", func(a *st.Actor) {
+	s.Go("word", func(a *schedtest.Actor) {
 		x := uint32(a.Choose("high", 2))
 		var wrong uint32
 		for range 2 {
@@ -42,27 +42,27 @@ func wordOps(s *st.Scenario) {
 	})
 }
 
-func divide(s *st.Scenario) {
-	s.Go("divide", func(a *st.Actor) {
+func divide(s *schedtest.Scenario) {
+	s.Go("divide", func(a *schedtest.Actor) {
 		_, _ = bits.Div64(1, 1, uint64(a.Choose("divisor", 2)))
 	})
 }
 
 func TestWords(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		for _, shared := range []bool{false, true} {
-			cfg := st.ModelConfig{Mode: st.ModelCompare, SharedMemory: shared}
-			got := cfg.Check(t, wordOps, st.Options{})
+			cfg := schedtest.ModelConfig{Mode: schedtest.ModelCompare, SharedMemory: shared}
+			got := cfg.Check(t, wordOps, schedtest.Options{})
 			if got.Runs != 2 || !got.Complete {
 				t.Fatal(shared, got)
 			}
 		}
-		m, err := st.Compile(divide)
+		m, err := schedtest.Compile(divide)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for schedule, want := range map[string]string{"0,0": "integer divide by zero", "0,0.1": "integer overflow"} {
-			if _, err := m.Explore(st.Options{Schedule: schedule}); err == nil || !strings.Contains(err.Error(), want) {
+			if _, err := m.Explore(schedtest.Options{Schedule: schedule}); err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatal(schedule, err)
 			}
 		}

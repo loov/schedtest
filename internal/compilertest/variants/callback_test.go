@@ -3,7 +3,7 @@ package variants
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func dropCallback(func())   {}
@@ -18,8 +18,8 @@ type callbackCounter int
 func (p *callbackCounter) increment()                 { *p++ }
 func (p *callbackCounter) receiver() *callbackCounter { *p += 2; return p }
 
-func ignoredSetup(s *st.Scenario) {
-	s.Go("actor", func(a *st.Actor) {
+func ignoredSetup(s *schedtest.Scenario) {
+	s.Go("actor", func(a *schedtest.Actor) {
 		n := 0
 		var c callbackCounter
 		for range 2 {
@@ -33,8 +33,8 @@ func ignoredSetup(s *st.Scenario) {
 	})
 }
 
-func replacedCallback(s *st.Scenario) {
-	s.Go("actor", func(a *st.Actor) {
+func replacedCallback(s *schedtest.Scenario) {
+	s.Go("actor", func(a *schedtest.Actor) {
 		var n int
 		ptr := &n
 		dropCallback(func() { *ptr += 3 })
@@ -45,13 +45,13 @@ func replacedCallback(s *st.Scenario) {
 }
 
 func TestUnusedVariantCallback(t *testing.T) {
-	fresh := st.ModelConfig{FreshGlobals: true}
-	used := st.ModelConfig{FreshGlobals: true, Replace: map[string]string{"variants.dropCallback": "callCallback"}}
-	st.RunWithVariants(t, []st.ModelConfig{fresh, used}, func(t *testing.T) {
-		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
+	fresh := schedtest.ModelConfig{FreshGlobals: true}
+	used := schedtest.ModelConfig{FreshGlobals: true, Replace: map[string]string{"variants.dropCallback": "callCallback"}}
+	schedtest.RunWithVariants(t, []schedtest.ModelConfig{fresh, used}, func(t *testing.T) {
+		for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference, schedtest.ModelCompare} {
 			fresh.Mode, used.Mode = mode, mode
-			fresh.Check(t, ignoredSetup, st.Options{})
-			used.Check(t, replacedCallback, st.Options{})
+			fresh.Check(t, ignoredSetup, schedtest.Options{})
+			used.Check(t, replacedCallback, schedtest.Options{})
 		}
 	})
 }

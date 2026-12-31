@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestLayout(t *testing.T) {
@@ -14,7 +14,7 @@ func TestLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var configs []st.ModelConfig
+	var configs []schedtest.ModelConfig
 	for _, fields := range []string{"A, B [1]int", "B, A [1]int", "A, B [2]int", "A, B [1]int8", "A, B [1]int `json:\"value\"`"} {
 		data := bytes.Replace(src, []byte("A, B [1]int"), []byte(fields), 1)
 		data = bytes.Replace(data, []byte("x.A[0]"), []byte("int(x.A[0])+1"), 1)
@@ -22,9 +22,9 @@ func TestLayout(t *testing.T) {
 		if len(configs) > 0 {
 			data = bytes.Replace(data, []byte("option[int]"), []byte("option[uint]"), 1)
 		}
-		configs = append(configs, st.ModelConfig{Overlay: map[string][]byte{"input.go": data}})
+		configs = append(configs, schedtest.ModelConfig{Overlay: map[string][]byte{"input.go": data}})
 	}
-	st.RunWithVariants(t, configs, func(t *testing.T) {
+	schedtest.RunWithVariants(t, configs, func(t *testing.T) {
 		var x pair
 		x.A[0], x.B[0] = 2, 4
 		for i, cfg := range configs {
@@ -35,20 +35,20 @@ func TestLayout(t *testing.T) {
 				if errA != nil || errB != nil || errC != nil {
 					t.Fatal(errA, errB, errC)
 				}
-				if got := c.Search(t, st.Options{}); got.Runs != 3 {
+				if got := c.Search(t, schedtest.Options{}); got.Runs != 3 {
 					t.Fatal(got)
 				}
-				if got := a.Search(t, st.Options{}); got.Runs != 3 {
+				if got := a.Search(t, schedtest.Options{}); got.Runs != 3 {
 					t.Fatal(got)
 				}
-				if got := b.Search(t, st.Options{}); got.Runs != 5 {
+				if got := b.Search(t, schedtest.Options{}); got.Runs != 5 {
 					t.Fatal(got)
 				}
 				// Only the overlay adds a third choice. The subtest must
 				// keep the selected configuration when it calls CheckCase.
-				path := []st.Choice{{Label: "row"}, {Label: "pick", Variant: 2}}
+				path := []schedtest.Choice{{Label: "row"}, {Label: "pick", Variant: 2}}
 				cfg.CheckCases(t, []pair{x}, func(pair) string { return "overlay" }, row,
-					st.Options{Schedule: st.Schedule(path)})
+					schedtest.Options{Schedule: schedtest.Schedule(path)})
 				continue
 			}
 			for _, err := range []error{errA, errB, errC} {
@@ -67,7 +67,7 @@ func TestNestedLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var configs []st.ModelConfig
+	var configs []schedtest.ModelConfig
 	for _, edit := range [][2]string{
 		{"[1]foreign", "[1]image.Point"},
 		{"[1]foreign", "[1]Point"},
@@ -80,9 +80,9 @@ func TestNestedLayout(t *testing.T) {
 			t.Fatalf("no edit for %q", edit[0])
 		}
 		data = strings.ReplaceAll(data, "x.Choice.Count", "x.Choice.Count+1")
-		configs = append(configs, st.ModelConfig{Overlay: map[string][]byte{"nested.go": []byte(data)}})
+		configs = append(configs, schedtest.ModelConfig{Overlay: map[string][]byte{"nested.go": []byte(data)}})
 	}
-	st.RunWithVariants(t, configs, func(t *testing.T) {
+	schedtest.RunWithVariants(t, configs, func(t *testing.T) {
 		var x nested
 		x.Coords[0].X, x.Local.Y, x.Choice.Count = 1, 2, 3
 		step := func(n, x int) (int, int) { return n, x }
@@ -93,8 +93,8 @@ func TestNestedLayout(t *testing.T) {
 				if errA != nil || errB != nil {
 					t.Fatal(errA, errB)
 				}
-				for _, m := range []st.Compiled{a, b} {
-					if got := m.Search(t, st.Options{}); !got.Complete || got.Runs != 7 {
+				for _, m := range []schedtest.Compiled{a, b} {
+					if got := m.Search(t, schedtest.Options{}); !got.Complete || got.Runs != 7 {
 						t.Fatal(got)
 					}
 				}

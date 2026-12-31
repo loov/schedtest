@@ -1,11 +1,11 @@
 package dispatch
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
 // Positional rows may include callbacks before and after the setup.
 // A nested setup in a callback belongs to the callback, not the row.
 func positionalRows() {
-	type scenario = st.Scenario
+	type scenario = schedtest.Scenario
 	type row struct {
 		name   string
 		before func()
@@ -21,18 +21,18 @@ func positionalRows() {
 func keyedRows() {
 	type row struct {
 		name  string
-		setup func(*st.Scenario)
+		setup func(*schedtest.Scenario)
 	}
 	_ = []row{
-		{name: "target", setup: func(*st.Scenario) {}},
-		{name: "repeated", setup: func(*st.Scenario) {}},
-		{setup: func(*st.Scenario) {}, name: "repeated"},
+		{name: "target", setup: func(*schedtest.Scenario) {}},
+		{name: "repeated", setup: func(*schedtest.Scenario) {}},
+		{setup: func(*schedtest.Scenario) {}, name: "repeated"},
 	}
 }
 
 func mapRows() {
-	_ = map[string]func(*st.Scenario){
-		"other":  func(*st.Scenario) {},
-		"target": func(*st.Scenario) {},
+	_ = map[string]func(*schedtest.Scenario){
+		"other":  func(*schedtest.Scenario) {},
+		"target": func(*schedtest.Scenario) {},
 	}
 }

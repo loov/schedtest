@@ -9,7 +9,7 @@ import (
 	"slices"
 	"unicode/utf8"
 
-	modelruntime "github.com/loov/schedtest/internal/runtime"
+	"github.com/loov/schedtest/internal/runtime"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -520,7 +520,7 @@ const maxCallDepth = 128
 
 // limitation is a panic value for unsupported Go behavior.
 // It reports a gap in schedtest.
-type limitation = modelruntime.Limitation
+type limitation = runtime.Limitation
 
 // openOrder is the limitation for an operand whose value depends on how the
 // compiler orders the statement.

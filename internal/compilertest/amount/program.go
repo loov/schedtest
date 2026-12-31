@@ -1,6 +1,6 @@
 package amount
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
 type amount int8
 type account struct{ balance amount }
@@ -10,9 +10,9 @@ func (a *account) credit(x amount) (amount, bool) {
 	return a.balance, x > 0
 }
 
-func Credits(s *st.Scenario) {
+func Credits(s *schedtest.Scenario) {
 	var a account
-	s.Go("credit", func(actor *st.Actor) {
+	s.Go("credit", func(actor *schedtest.Actor) {
 		n, ok := a.credit(127)
 		actor.Step("receipt")
 		m, _ := a.credit(2)
@@ -29,9 +29,9 @@ func (o *orders) add(i int, x amount) {
 	a.balance += x
 }
 
-func Select(s *st.Scenario) {
+func Select(s *schedtest.Scenario) {
 	var o orders
-	s.Go("first", func(a *st.Actor) {
+	s.Go("first", func(a *schedtest.Actor) {
 		i := a.Choose("row", 2)
 		row := &o.items[i]
 		o.add(i, 1)
@@ -40,18 +40,18 @@ func Select(s *st.Scenario) {
 			a.Fatal("lost credit")
 		}
 	})
-	s.Go("second", func(*st.Actor) { o.items[0].balance++ })
+	s.Go("second", func(*schedtest.Actor) { o.items[0].balance++ })
 	s.Invariant(func() bool { return o.items[0].balance+o.items[1].balance <= 2 })
 }
 
-func NonScalar(s *st.Scenario) {
+func NonScalar(s *schedtest.Scenario) {
 	var data struct{ items [2]struct{ b [2]int } }
-	s.Go("select", func(a *st.Actor) { data.items[a.Choose("row", 2)].b[0]++ })
+	s.Go("select", func(a *schedtest.Actor) { data.items[a.Choose("row", 2)].b[0]++ })
 }
 
-func CompareRows(s *st.Scenario) {
+func CompareRows(s *schedtest.Scenario) {
 	var o orders
-	s.Go("select", func(a *st.Actor) {
+	s.Go("select", func(a *schedtest.Actor) {
 		if &o.items[a.Choose("row", 2)] == &o.items[0] {
 			a.Fatal("same")
 		}
@@ -74,9 +74,9 @@ func (b *book) charge(i int, x amount) (amount, bool) {
 	return row.cost, true
 }
 
-func Charges(s *st.Scenario) {
+func Charges(s *schedtest.Scenario) {
 	var b book
-	s.Go("pay", func(a *st.Actor) {
+	s.Go("pay", func(a *schedtest.Actor) {
 		i := a.Choose("which", 2)
 		old, ok := b.charge(i, -1)
 		if ok || old != 0 || b.orders[i].attempts != 1 {
@@ -96,9 +96,9 @@ func (b *book) move(i int) int {
 	return row.attempts
 }
 
-func Moving(s *st.Scenario) {
+func Moving(s *schedtest.Scenario) {
 	var b book
-	s.Go("move", func(a *st.Actor) { b.move(a.Choose("which", 2)) })
+	s.Go("move", func(a *schedtest.Actor) { b.move(a.Choose("which", 2)) })
 }
 
 func (b *book) abort(i int) int {
@@ -110,7 +110,7 @@ func (b *book) abort(i int) int {
 	return row.attempts
 }
 
-func Aborted(s *st.Scenario) {
+func Aborted(s *schedtest.Scenario) {
 	var b book
-	s.Go("abort", func(a *st.Actor) { b.abort(a.Choose("which", 2)) })
+	s.Go("abort", func(a *schedtest.Actor) { b.abort(a.Choose("which", 2)) })
 }

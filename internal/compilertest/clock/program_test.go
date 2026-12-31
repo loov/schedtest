@@ -6,17 +6,17 @@ import (
 	"strings"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestClock(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
-			m, err := (st.ModelConfig{Mode: mode}).Compile(Sleepers)
+	schedtest.Run(t, func(t *testing.T) {
+		for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference, schedtest.ModelCompare} {
+			m, err := (schedtest.ModelConfig{Mode: mode}).Compile(Sleepers)
 			if err != nil {
 				t.Fatal(mode, err)
 			}
-			var script st.Script
+			var script schedtest.Script
 			script.Run("long")
 			script.Run("short")
 			script.Advance(1)
@@ -29,7 +29,7 @@ func TestClock(t *testing.T) {
 				t.Fatal(mode, path)
 			}
 			before := m.Resume(m.Initial, path[0])
-			after := m.Resume(before, st.Choice{Actor: -1, Delay: 2})
+			after := m.Resume(before, schedtest.Choice{Actor: -1, Delay: 2})
 			if m.Delay(before) != 2 || m.Delay(after) != 0 || m.Check(after) != nil {
 				t.Fatal(mode, before, after)
 			}
@@ -39,23 +39,23 @@ func TestClock(t *testing.T) {
 			if label, n := m.Offer(after, 0); label != "wake" || n != 1 {
 				t.Fatal(mode, label, n)
 			}
-			if diff := m.Changes(before, after); len(diff) != 1 || diff[0] != (st.Change{Field: "clock", Before: "1", After: "3"}) {
+			if diff := m.Changes(before, after); len(diff) != 1 || diff[0] != (schedtest.Change{Field: "clock", Before: "1", After: "3"}) {
 				t.Fatal(mode, diff)
 			}
-			if got := m.Search(t, st.Options{Exhaustive: true}); !got.Complete || got.Runs != 32 {
+			if got := m.Search(t, schedtest.Options{Exhaustive: true}); !got.Complete || got.Runs != 32 {
 				t.Fatal(mode, got)
 			}
 		}
-		m, err := (st.ModelConfig{SharedMemory: true}).Compile(Sleepers)
+		m, err := (schedtest.ModelConfig{SharedMemory: true}).Compile(Sleepers)
 		if err != nil {
 			t.Fatal(err)
 		}
-		full := m.Search(t, st.Options{})
-		if got := m.Search(t, st.Options{Compact: true, Audit: true}); got != full {
+		full := m.Search(t, schedtest.Options{})
+		if got := m.Search(t, schedtest.Options{Compact: true, Audit: true}); got != full {
 			t.Fatal(got, full)
 		}
-		for _, r := range []st.Reduction{st.ReductionEntry, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
-			if got := m.Search(t, st.Options{Reduction: r, Verify: true}); !got.Complete {
+		for _, r := range []schedtest.Reduction{schedtest.ReductionEntry, schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR} {
+			if got := m.Search(t, schedtest.Options{Reduction: r, Verify: true}); !got.Complete {
 				t.Fatal(r, got)
 			}
 		}
@@ -63,13 +63,13 @@ func TestClock(t *testing.T) {
 }
 
 func TestClockHistory(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		m, err := (st.ModelConfig{SharedMemory: true}).Compile(DelayedWrite)
+	schedtest.Run(t, func(t *testing.T) {
+		m, err := (schedtest.ModelConfig{SharedMemory: true}).Compile(DelayedWrite)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = m.Explore(st.Options{})
-		failure, ok := errors.AsType[*st.Failure](err)
+		_, err = m.Explore(schedtest.Options{})
+		failure, ok := errors.AsType[*schedtest.Failure](err)
 		if !ok || len(failure.Events) != 5 || failure.Path[1].Actor != -1 || failure.Path[1].Delay != 2 || !strings.Contains(err.Error(), "after wake") {
 			t.Fatal(err)
 		}
@@ -82,15 +82,15 @@ func TestClockHistory(t *testing.T) {
 }
 
 func TestArithmetic(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
-			cfg := st.ModelConfig{Mode: mode}
-			for _, f := range []func(*st.Scenario){Elapsed, Extremes} {
+	schedtest.Run(t, func(t *testing.T) {
+		for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference, schedtest.ModelCompare} {
+			cfg := schedtest.ModelConfig{Mode: mode}
+			for _, f := range []func(*schedtest.Scenario){Elapsed, Extremes} {
 				m, err := cfg.Compile(f)
 				if err != nil {
 					t.Fatal(mode, err)
 				}
-				if got := m.Search(t, st.Options{Exhaustive: true}); !got.Complete {
+				if got := m.Search(t, schedtest.Options{Exhaustive: true}); !got.Complete {
 					t.Fatal(mode, got)
 				}
 			}
@@ -98,7 +98,7 @@ func TestArithmetic(t *testing.T) {
 			if err != nil {
 				t.Fatal(mode, err)
 			}
-			if _, err := m.Explore(st.Options{}); !errors.As(err, new(st.Limitation)) {
+			if _, err := m.Explore(schedtest.Options{}); !errors.As(err, new(schedtest.Limitation)) {
 				t.Fatal(mode, err)
 			}
 		}
@@ -106,15 +106,15 @@ func TestArithmetic(t *testing.T) {
 }
 
 func TestOneShot(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
-			m, err := (st.ModelConfig{Mode: mode}).Compile(ReusedChannel)
+	schedtest.Run(t, func(t *testing.T) {
+		for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference, schedtest.ModelCompare} {
+			m, err := (schedtest.ModelConfig{Mode: mode}).Compile(ReusedChannel)
 			if err != nil {
 				t.Fatal(mode, err)
 			}
-			_, err = m.Explore(st.Options{})
-			f, ok := errors.AsType[*st.Failure](err)
-			if !ok || f.Cause != st.Deadlock(0) || len(f.Path) != 2 || f.Path[1].Label != "channel" {
+			_, err = m.Explore(schedtest.Options{})
+			f, ok := errors.AsType[*schedtest.Failure](err)
+			if !ok || f.Cause != schedtest.Deadlock(0) || len(f.Path) != 2 || f.Path[1].Label != "channel" {
 				t.Fatal(mode, err)
 			}
 		}

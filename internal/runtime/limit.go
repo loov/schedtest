@@ -2,7 +2,7 @@
 package runtime
 
 import (
-	gobuild "go/build"
+	"go/build"
 	"math"
 	"math/bits"
 	"runtime"
@@ -24,7 +24,7 @@ var maxAllocationBytes = func() int64 {
 		return 1 << 32
 	case runtime.GOOS == "ios" && runtime.GOARCH == "arm64":
 		return 1 << 40
-	case runtime.GOOS == "openbsd" && runtime.GOARCH == "arm64" && slices.Contains(gobuild.Default.ReleaseTags, "go1.28"):
+	case runtime.GOOS == "openbsd" && runtime.GOARCH == "arm64" && slices.Contains(build.Default.ReleaseTags, "go1.28"):
 		return 1 << 39
 	default:
 		return 1 << 48

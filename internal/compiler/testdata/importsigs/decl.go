@@ -1,10 +1,10 @@
 // Package importsigs mixes named setups and helpers with similar signatures.
 package importsigs
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
-type S = *st.Scenario
-type H = *st.History[int, int]
+type S = *schedtest.Scenario
+type H = *schedtest.History[int, int]
 
 func ordinary(S)             {}
 func withCase(S, *int)       {}

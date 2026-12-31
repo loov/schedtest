@@ -3,12 +3,12 @@ package boundary
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
-func count(s *st.Scenario) {
+func count(s *schedtest.Scenario) {
 	var n int
-	s.Group("add", 2, func(a *st.Actor) {
+	s.Group("add", 2, func(a *schedtest.Actor) {
 		old := n
 		a.Step("pause")
 		n = old + 1
@@ -19,18 +19,18 @@ func count(s *st.Scenario) {
 // A one-shot search can use typed states directly. It still has to honor
 // the same observers and model configuration as a reusable machine.
 func TestBinding(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		checkReplayConfig(t)
 		for _, tc := range []struct {
-			cfg  st.ModelConfig
-			opts st.Options
+			cfg  schedtest.ModelConfig
+			opts schedtest.Options
 		}{
 			{},
-			{opts: st.Options{Compact: true, Audit: true}},
-			{opts: st.Options{Symmetry: true, Verify: true}},
-			{cfg: st.ModelConfig{SharedMemory: true}},
-			{cfg: st.ModelConfig{Mode: st.ModelReference}},
-			{cfg: st.ModelConfig{MaxInstructions: 10000}},
+			{opts: schedtest.Options{Compact: true, Audit: true}},
+			{opts: schedtest.Options{Symmetry: true, Verify: true}},
+			{cfg: schedtest.ModelConfig{SharedMemory: true}},
+			{cfg: schedtest.ModelConfig{Mode: schedtest.ModelReference}},
+			{cfg: schedtest.ModelConfig{MaxInstructions: 10000}},
 		} {
 			m, err := tc.cfg.Compile(count)
 			if err != nil {
@@ -42,30 +42,30 @@ func TestBinding(t *testing.T) {
 			}
 		}
 
-		setup := func(s *st.Scenario, n int) {
-			s.Go("choose", func(a *st.Actor) { a.Choose("n", n) })
+		setup := func(s *schedtest.Scenario, n int) {
+			s.Go("choose", func(a *schedtest.Actor) { a.Choose("n", n) })
 		}
 		for _, n := range []int{2, 5, 2} {
-			m, err := st.CompileCase(n, setup)
+			m, err := schedtest.CompileCase(n, setup)
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := m.Search(t, st.Options{})
-			if got := st.CheckCase(t, n, setup, st.Options{}); got != want {
+			want := m.Search(t, schedtest.Options{})
+			if got := schedtest.CheckCase(t, n, setup, schedtest.Options{}); got != want {
 				t.Fatalf("CheckCase(%d) returned %+v, want %+v", n, got, want)
 			}
-			saved := &st.Checkpoint{ID: "choice"}
+			saved := &schedtest.Checkpoint{ID: "choice"}
 			for chunks := 0; !saved.Done(); chunks++ {
 				if chunks > n {
 					t.Fatalf("CompileCase(%d) failed to finish", n)
 				}
-				m.Search(t, st.Options{Checkpoint: saved, MaxRuns: 1})
+				m.Search(t, schedtest.Options{Checkpoint: saved, MaxRuns: 1})
 				if chunks == 0 && saved.Done() {
 					t.Fatalf("CompileCase(%d) did not pause after one run", n)
 				}
 			}
 			observed := false
-			st.CheckCase(t, n, setup, st.Options{Storage: func(st.StorageStats) { observed = true }})
+			schedtest.CheckCase(t, n, setup, schedtest.Options{Storage: func(schedtest.StorageStats) { observed = true }})
 			if !observed {
 				t.Error("CheckCase skipped storage accounting")
 			}
@@ -79,23 +79,23 @@ func TestBinding(t *testing.T) {
 func checkReplayConfig(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		setup func(*st.Scenario)
-		edit  func(st.ModelConfig)
+		setup func(*schedtest.Scenario)
+		edit  func(schedtest.ModelConfig)
 	}{
-		{"overlay", func(s *st.Scenario) {
-			s.Go("pick", func(a *st.Actor) { panic(a.Choose("pick", 2)) })
-		}, func(c st.ModelConfig) { c.Overlay["missing.go"] = []byte("package boundary") }},
-		{"replace", func(s *st.Scenario) {
-			s.Go("pick", func(a *st.Actor) { panic(a.Choose("pick", 3)) })
-		}, func(c st.ModelConfig) { c.Replace["boundary.missing"] = "other" }},
+		{"overlay", func(s *schedtest.Scenario) {
+			s.Go("pick", func(a *schedtest.Actor) { panic(a.Choose("pick", 2)) })
+		}, func(c schedtest.ModelConfig) { c.Overlay["missing.go"] = []byte("package boundary") }},
+		{"replace", func(s *schedtest.Scenario) {
+			s.Go("pick", func(a *schedtest.Actor) { panic(a.Choose("pick", 3)) })
+		}, func(c schedtest.ModelConfig) { c.Replace["boundary.missing"] = "other" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := st.ModelConfig{Overlay: map[string][]byte{}, Replace: map[string]string{}}
+			cfg := schedtest.ModelConfig{Overlay: map[string][]byte{}, Replace: map[string]string{}}
 			m, err := cfg.Compile(tc.setup)
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, failure := m.Explore(st.Options{})
+			_, failure := m.Explore(schedtest.Options{})
 			if failure == nil {
 				t.Fatal("missing panic")
 			}
@@ -103,7 +103,7 @@ func checkReplayConfig(t *testing.T) {
 			if r, err := m.ReplayNative(t, failure); err != nil || !r.Reproduced {
 				t.Error(r, err)
 			}
-			if _, err := (st.ModelConfig{MaxInstructions: 10000}).Compile(tc.setup); err != nil {
+			if _, err := (schedtest.ModelConfig{MaxInstructions: 10000}).Compile(tc.setup); err != nil {
 				t.Errorf("fresh managed compilation: %v", err)
 			}
 		})

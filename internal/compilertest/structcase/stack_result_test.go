@@ -1,8 +1,8 @@
 package structcase
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
-func resultDepth(a *st.Actor, n int, p, q *int) *int {
+func resultDepth(a *schedtest.Actor, n int, p, q *int) *int {
 	if n == 0 {
 		a.Step("leaf")
 		return p
@@ -16,10 +16,10 @@ func resultDepth(a *st.Actor, n int, p, q *int) *int {
 // The same suspended return holds a published address at depth one
 // and a fixed address at depth zero. The other writer can move the
 // published array again after the actor receives the final result.
-func StackResult(s *st.Scenario) {
+func StackResult(s *schedtest.Scenario) {
 	var fixed [2]int
 	data := []int{1, 7}
-	s.Group("writer", 2, func(a *st.Actor) {
+	s.Group("writer", 2, func(a *schedtest.Actor) {
 		i := a.Index()
 		saved := []int{1, 7 + i}
 		data = saved

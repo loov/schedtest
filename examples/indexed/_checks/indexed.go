@@ -3,7 +3,7 @@ package indexed
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func checkCompiled(t *testing.T) {
@@ -19,16 +19,16 @@ func checkCompiled(t *testing.T) {
 			t.Errorf("%s: write %#x, unknown %v, want %#x", label, access.Write, access.Unknown, want)
 		}
 		before := s
-		s = m.Resume(s, st.Choice{Actor: 0, Label: label, Variant: n - 1})
+		s = m.Resume(s, schedtest.Choice{Actor: 0, Label: label, Variant: n - 1})
 		if step == 2 {
 			diff := m.Changes(before, s)
-			want := st.Change{Field: "buckets[4096]", Before: "0", After: "1"}
+			want := schedtest.Change{Field: "buckets[4096]", Before: "0", After: "1"}
 			if s.Shared.X0[2] != 1 || len(diff) != 1 || diff[0] != want {
 				t.Fatalf("buckets %v, changes %v", s.Shared.X0, diff)
 			}
 		}
 	}
-	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Compact: true, Audit: true, Rescan: true, Verify: true}} {
+	for _, opts := range []schedtest.Options{{}, {Compact: true, Audit: true}, {Compact: true, Audit: true, Rescan: true, Verify: true}} {
 		got, err := m.Explore(opts)
 		if err != nil || !got.Complete || got.States != 1014 || got.Steps != 2994 {
 			t.Fatal(got, err)

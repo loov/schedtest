@@ -5,11 +5,11 @@ package io
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestMain(*testing.M) {
-	st.CompiledTestMain([]st.TestVariant{
-		{Owner: TestSentinelCollision, Config: st.ModelConfig{Sentinels: []string{"io.EOF"}}},
+	schedtest.CompiledTestMain([]schedtest.TestVariant{
+		{Owner: TestSentinelCollision, Config: schedtest.ModelConfig{Sentinels: []string{"io.EOF"}}},
 	})
 }

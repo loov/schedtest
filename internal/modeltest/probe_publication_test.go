@@ -7,12 +7,12 @@ import (
 	"slices"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func checkMutation(t *testing.T, m explorable, broken, model, deadlock bool) {
 	t.Helper()
-	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionEntry, Verify: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
+	for _, opts := range []schedtest.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: schedtest.ReductionEntry, Verify: true}, {Reduction: schedtest.ReductionPartialOrder, Verify: true}, {Reduction: schedtest.ReductionDynamicOrder, Verify: true}, {Reduction: schedtest.ReductionDPOR, Verify: true}} {
 		if opts.Compact && model {
 			continue // Compact requires a journal.
 		}
@@ -23,20 +23,20 @@ func checkMutation(t *testing.T, m explorable, broken, model, deadlock bool) {
 			}
 			continue
 		}
-		var f *st.Failure
-		var p st.ModelPanic
-		if !errors.As(err, &f) || deadlock && f.Cause != st.Deadlock(0) || !deadlock && !errors.As(f.Cause, &p) {
+		var f *schedtest.Failure
+		var p schedtest.ModelPanic
+		if !errors.As(err, &f) || deadlock && f.Cause != schedtest.Deadlock(0) || !deadlock && !errors.As(f.Cause, &p) {
 			t.Fatal(opts, err)
 		}
-		_, err = m.Explore(st.Options{Schedule: st.Schedule(f.Path)})
-		var replay *st.Failure
+		_, err = m.Explore(schedtest.Options{Schedule: schedtest.Schedule(f.Path)})
+		var replay *schedtest.Failure
 		if !errors.As(err, &replay) || replay.Cause != f.Cause || !slices.Equal(f.Path, replay.Path) {
 			t.Fatal(f, err)
 		}
 	}
 }
 
-func probePublication[S comparable](fixed func(bool) (st.Machine[S], error), setup func(*st.Scenario, bool), deadlock bool) probeChecks {
+func probePublication[S comparable](fixed func(bool) (schedtest.Machine[S], error), setup func(*schedtest.Scenario, bool), deadlock bool) probeChecks {
 	check := func(t *testing.T) {
 		for _, broken := range []bool{false, true} {
 			m, err := fixed(broken)
@@ -53,7 +53,7 @@ func probePublication[S comparable](fixed func(bool) (st.Machine[S], error), set
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}, {SharedMemory: true}} {
+			for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelCompare}, {SharedMemory: true}} {
 				m, err := cfg.CompileCase(broken, setup)
 				if err != nil {
 					t.Fatal(err)
@@ -71,8 +71,8 @@ func probePublication[S comparable](fixed func(bool) (st.Machine[S], error), set
 					crossReplay(t, m.Explore, f.Explore)
 					crossReplay(t, f.Explore, m.Explore)
 				}
-				var walk func(st.ModelState, S, []st.Choice)
-				walk = func(a st.ModelState, b S, path []st.Choice) {
+				var walk func(schedtest.ModelState, S, []schedtest.Choice)
+				walk = func(a schedtest.ModelState, b S, path []schedtest.Choice) {
 					want := m.Check(a)
 					var got error
 					if f.Check != nil {
@@ -90,13 +90,13 @@ func probePublication[S comparable](fixed func(bool) (st.Machine[S], error), set
 						name, k := f.Offer(b, i)
 						want := label
 						if m.Unstarted(a, i) {
-							want = st.EntryLabel(st.Machine[st.ModelState](m), a, i)
+							want = schedtest.EntryLabel(schedtest.Machine[schedtest.ModelState](m), a, i)
 						}
 						if n != k || n > 0 && want != name {
 							t.Fatal(cfg, path, i, want, n, name, k)
 						}
 						for v := range n {
-							c := st.Choice{Actor: i, Label: label, Variant: v}
+							c := schedtest.Choice{Actor: i, Label: label, Variant: v}
 							leaf = false
 							after := m.Resume(a, c)
 							c.Label = name
@@ -126,18 +126,18 @@ func probePublication[S comparable](fixed func(bool) (st.Machine[S], error), set
 	return probeChecks{check, compare}
 }
 
-func crossReplay(t *testing.T, search, replay func(st.Options) (st.Stats, error)) {
+func crossReplay(t *testing.T, search, replay func(schedtest.Options) (schedtest.Stats, error)) {
 	t.Helper()
-	_, err := search(st.Options{})
-	var f *st.Failure
+	_, err := search(schedtest.Options{})
+	var f *schedtest.Failure
 	if !errors.As(err, &f) {
 		t.Fatal(err)
 	}
-	for _, path := range [][]st.Choice{f.Path, f.Reproducer()} {
-		schedule := st.Schedule(path)
-		_, err = replay(st.Options{Schedule: schedule})
-		var r *st.Failure
-		if schedule == "" || !errors.As(err, &r) || r.Cause != f.Cause || st.Schedule(r.Path) != schedule {
+	for _, path := range [][]schedtest.Choice{f.Path, f.Reproducer()} {
+		schedule := schedtest.Schedule(path)
+		_, err = replay(schedtest.Options{Schedule: schedule})
+		var r *schedtest.Failure
+		if schedule == "" || !errors.As(err, &r) || r.Cause != f.Cause || schedtest.Schedule(r.Path) != schedule {
 			t.Fatal(schedule, f, err)
 		}
 	}

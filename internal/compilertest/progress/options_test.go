@@ -4,14 +4,14 @@ import (
 	"strings"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 // A call can suspend at the same PC with a different option order and
 // count. The choice label alone cannot identify the right table.
-func dynamicOptions(s *st.Scenario) {
+func dynamicOptions(s *schedtest.Scenario) {
 	var picked string
-	s.Go("worker", func(a *st.Actor) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		names := []string{"unused", "keep", "drop"}[1:]
 		if a.ChooseNamed("order", []string{"short", "long"}) == 1 {
 			names = []string{"drop", "keep", "drop"}
@@ -23,8 +23,8 @@ func dynamicOptions(s *st.Scenario) {
 
 // The table is dead after the choice. Even though both arms reach
 // the same PC and offer two variants, their names differ.
-func snapshotOptions(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func snapshotOptions(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		names := []string{"keep", "drop"}
 		first := &names[0]
 		if a.ChooseNamed("order", []string{"direct", "reverse"}) != 0 {
@@ -34,13 +34,13 @@ func snapshotOptions(s *st.Scenario) {
 	})
 }
 
-func pick[T ~int](a *st.Actor, names []string, n T) int {
+func pick[T ~int](a *schedtest.Actor, names []string, n T) int {
 	a.Step("pause")
 	return a.ChooseNamed("action", names) + int(n)
 }
 
-func helperOptions(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func helperOptions(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		names := []string{"first", "next"}
 		alias := names
 		alias[0] = "last"
@@ -50,9 +50,9 @@ func helperOptions(s *st.Scenario) {
 	})
 }
 
-func sharedOptions(s *st.Scenario) {
+func sharedOptions(s *schedtest.Scenario) {
 	names := []string{"ignore", "first", "last"}
-	s.Group("worker", 2, func(a *st.Actor) {
+	s.Group("worker", 2, func(a *schedtest.Actor) {
 		view := names[1:]
 		for range 2 {
 			a.ChooseNamed("action", view)
@@ -60,8 +60,8 @@ func sharedOptions(s *st.Scenario) {
 	})
 }
 
-func maybeEmpty(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
+func maybeEmpty(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) {
 		names := []string{"first", "next"}
 		if a.Choose("empty", 2) != 0 {
 			names = names[:0]
@@ -70,14 +70,14 @@ func maybeEmpty(s *st.Scenario) {
 	})
 }
 
-func manyNames(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) { a.ChooseNamed("pick", make([]string, 257)) })
+func manyNames(s *schedtest.Scenario) {
+	s.Go("worker", func(a *schedtest.Actor) { a.ChooseNamed("pick", make([]string, 257)) })
 }
 
 func TestDynamicChoices(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		checkDynamicChoices(t)
-		st.Check(t, dynamicOptions, st.Options{Schedule: "0,0.1,0.1"})
+		schedtest.Check(t, dynamicOptions, schedtest.Options{Schedule: "0,0.1,0.1"})
 	})
 }
 
@@ -85,8 +85,8 @@ func TestModelDynamicChoices(t *testing.T) { checkDynamicChoices(t) }
 
 func checkDynamicChoices(t *testing.T) {
 	t.Helper()
-	for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
-		cfg := st.ModelConfig{Mode: mode}
+	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference, schedtest.ModelCompare} {
+		cfg := schedtest.ModelConfig{Mode: mode}
 		checkArrayOptions(t, cfg)
 		m, err := cfg.Compile(dynamicOptions)
 		if err != nil {
@@ -99,12 +99,12 @@ func checkDynamicChoices(t *testing.T) {
 			{"short", "0,0,0", 2},
 			{"long", "0,0.1,0.1", 3},
 		} {
-			var script st.Script
+			var script schedtest.Script
 			script.Choose("worker", "order", tc.order)
 			script.Choose("worker", "action", "keep")
 			script.Expect("kept")
 			path, err := script.Resolve(m)
-			if err != nil || st.Schedule(path) != tc.schedule {
+			if err != nil || schedtest.Schedule(path) != tc.schedule {
 				t.Fatal(mode, tc, path, err)
 			}
 			saved := m
@@ -114,13 +114,13 @@ func checkDynamicChoices(t *testing.T) {
 			if label, n := saved.Offer(saved.Initial, 0); label != "action" || n != tc.count {
 				t.Fatal(mode, tc, label, n)
 			}
-			var again st.Script
+			var again schedtest.Script
 			again.Choose("worker", "action", "keep")
 			again.Expect("kept")
-			if p, err := again.Resolve(saved); err != nil || st.Schedule(p) != st.Schedule(path[2:]) {
+			if p, err := again.Resolve(saved); err != nil || schedtest.Schedule(p) != schedtest.Schedule(path[2:]) {
 				t.Fatal(mode, tc, p, err)
 			}
-			if _, err := m.Explore(st.Options{Schedule: tc.schedule}); err != nil {
+			if _, err := m.Explore(schedtest.Options{Schedule: tc.schedule}); err != nil {
 				t.Fatal(mode, tc, err)
 			}
 		}
@@ -128,7 +128,7 @@ func checkDynamicChoices(t *testing.T) {
 			{"short", "unused", "unknown choice"},
 			{"long", "drop", "ambiguous choice"},
 		} {
-			var script st.Script
+			var script schedtest.Script
 			script.Choose("worker", "order", tc.order)
 			script.Choose("worker", "action", tc.option)
 			if path, err := script.Resolve(m); len(path) != 2 || err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -144,15 +144,15 @@ func checkDynamicChoices(t *testing.T) {
 			{"reverse", "0,0.1,0.1"},
 			{"direct", "0,0,0"},
 		} {
-			var script st.Script
+			var script schedtest.Script
 			script.Choose("worker", "order", tc.order)
 			script.Choose("worker", "action", "keep")
-			if path, err := script.Resolve(snapshots); err != nil || st.Schedule(path) != tc.want {
+			if path, err := script.Resolve(snapshots); err != nil || schedtest.Schedule(path) != tc.want {
 				t.Fatal(mode, tc, path, err)
 			}
 		}
 		for _, tc := range []struct {
-			setup                    func(*st.Scenario)
+			setup                    func(*schedtest.Scenario)
 			actor, label, name, want string
 		}{
 			{mutableNames, "a", "pick", "last", "0,0"},
@@ -165,9 +165,9 @@ func checkDynamicChoices(t *testing.T) {
 			if err != nil {
 				t.Fatal(mode, tc, err)
 			}
-			var script st.Script
+			var script schedtest.Script
 			script.Choose(tc.actor, tc.label, tc.name)
-			if path, err := script.Resolve(m); err != nil || st.Schedule(path) != tc.want {
+			if path, err := script.Resolve(m); err != nil || schedtest.Schedule(path) != tc.want {
 				t.Fatal(mode, tc, path, err)
 			}
 		}

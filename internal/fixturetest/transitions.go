@@ -6,10 +6,10 @@ import (
 	"testing"
 	"unsafe"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
-func Transitions[S comparable](t *testing.T, initial func() (st.Machine[S], error), want int) {
+func Transitions[S comparable](t *testing.T, initial func() (schedtest.Machine[S], error), want int) {
 	m, err := initial()
 	if err != nil {
 		t.Fatal(err)
@@ -17,7 +17,7 @@ func Transitions[S comparable](t *testing.T, initial func() (st.Machine[S], erro
 	checkTransitions(t, m, want)
 }
 
-func checkTransitions[S comparable](t *testing.T, m st.Machine[S], want int) {
+func checkTransitions[S comparable](t *testing.T, m schedtest.Machine[S], want int) {
 	// Discover each source state once. Keep the table and queue out
 	// of the measured pass, even on a merge or a terminal transition.
 	states := []S{m.Initial}
@@ -33,7 +33,7 @@ func checkTransitions[S comparable](t *testing.T, m st.Machine[S], want int) {
 				r.When(s)
 				r.Then(s)
 			}
-			step := func(choice st.Choice) {
+			step := func(choice schedtest.Choice) {
 				next := m.Resume(s, choice)
 				if m.Check != nil {
 					if err := m.Check(next); err != nil {
@@ -49,12 +49,12 @@ func checkTransitions[S comparable](t *testing.T, m st.Machine[S], want int) {
 			for id := range m.Actors {
 				label, n := m.Offer(s, id)
 				for k := range n {
-					step(st.Choice{Actor: id, Label: label, Variant: k})
+					step(schedtest.Choice{Actor: id, Label: label, Variant: k})
 				}
 			}
 			if m.Delay != nil {
 				if d := m.Delay(s); d > 0 {
-					step(st.Choice{Actor: -1, Delay: d})
+					step(schedtest.Choice{Actor: -1, Delay: d})
 				}
 			}
 		}

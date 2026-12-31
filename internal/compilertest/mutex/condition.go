@@ -4,7 +4,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 type condition = sync.Cond
@@ -16,16 +16,16 @@ func await[T ~bool](c *condition, ready *T) {
 }
 func notify(c *condition) { c.Signal() }
 
-func Signals(s *st.Scenario) {
+func Signals(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
 	var ready bool
-	s.Group("wait", 2, func(*st.Actor) {
+	s.Group("wait", 2, func(*schedtest.Actor) {
 		mu.Lock()
 		await(c, &ready)
 		mu.Unlock()
 	})
-	s.Go("signal", func(*st.Actor) {
+	s.Go("signal", func(*schedtest.Actor) {
 		mu.Lock()
 		ready = true
 		notify(c)
@@ -34,18 +34,18 @@ func Signals(s *st.Scenario) {
 	})
 }
 
-func Broadcast(s *st.Scenario) {
+func Broadcast(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
 	var open bool
-	s.Group("wait", 2, func(*st.Actor) {
+	s.Group("wait", 2, func(*schedtest.Actor) {
 		mu.Lock()
 		defer mu.Unlock()
 		for !open {
 			c.Wait()
 		}
 	})
-	s.Go("open", func(*st.Actor) {
+	s.Go("open", func(*schedtest.Actor) {
 		mu.Lock()
 		open = true
 		c.Broadcast()
@@ -53,18 +53,18 @@ func Broadcast(s *st.Scenario) {
 	})
 }
 
-func Recheck(s *st.Scenario) {
+func Recheck(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
 	var open bool
-	s.Go("wait", func(*st.Actor) {
+	s.Go("wait", func(*schedtest.Actor) {
 		mu.Lock()
 		for !open {
 			c.Wait()
 		}
 		mu.Unlock()
 	})
-	s.Go("notify", func(*st.Actor) {
+	s.Go("notify", func(*schedtest.Actor) {
 		c.Signal()
 		mu.Lock()
 		open = true
@@ -73,56 +73,56 @@ func Recheck(s *st.Scenario) {
 	})
 }
 
-func UnlockedWait(s *st.Scenario) {
+func UnlockedWait(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
-	s.Go("wait", func(*st.Actor) { c.Wait() })
+	s.Go("wait", func(*schedtest.Actor) { c.Wait() })
 }
-func ConditionalWait(s *st.Scenario) {
+func ConditionalWait(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
-	s.Go("wait", func(a *st.Actor) {
+	s.Go("wait", func(a *schedtest.Actor) {
 		if a.Choose("lock", 2) != 0 {
 			mu.Lock()
 		}
 		c.Wait()
 	})
 }
-func RebindCond(s *st.Scenario) {
+func RebindCond(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
-	s.Go("change", func(*st.Actor) { c = sync.NewCond(&mu) })
-	s.Go("notify", func(*st.Actor) { c.Signal() })
+	s.Go("change", func(*schedtest.Actor) { c = sync.NewCond(&mu) })
+	s.Go("notify", func(*schedtest.Actor) { c.Signal() })
 }
-func CondAlias(s *st.Scenario) {
+func CondAlias(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
 	d := c
-	s.Go("wait", func(*st.Actor) { mu.Lock(); c.Wait(); mu.Unlock() })
-	s.Go("notify", func(*st.Actor) { d.Signal() })
+	s.Go("wait", func(*schedtest.Actor) { mu.Lock(); c.Wait(); mu.Unlock() })
+	s.Go("notify", func(*schedtest.Actor) { d.Signal() })
 }
-func DifferentLock(s *st.Scenario) {
+func DifferentLock(s *schedtest.Scenario) {
 	var mu, other sync.Mutex
 	c := sync.NewCond(&mu)
-	s.Go("wait", func(*st.Actor) { other.Lock(); c.Wait() })
+	s.Go("wait", func(*schedtest.Actor) { other.Lock(); c.Wait() })
 }
-func RWCond(s *st.Scenario) {
+func RWCond(s *schedtest.Scenario) {
 	var mu sync.RWMutex
 	c := sync.NewCond(&mu)
-	s.Go("notify", func(*st.Actor) { c.Signal() })
+	s.Go("notify", func(*schedtest.Actor) { c.Signal() })
 }
-func CondGap(s *st.Scenario) {
+func CondGap(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
 	var ready atomic.Bool
-	s.Go("wait", func(*st.Actor) {
+	s.Go("wait", func(*schedtest.Actor) {
 		mu.Lock()
 		if !ready.Load() {
 			c.Wait()
 		}
 		mu.Unlock()
 	})
-	s.Go("wake", func(*st.Actor) {
+	s.Go("wake", func(*schedtest.Actor) {
 		mu.Lock()
 		ready.Store(true)
 		c.Broadcast()
@@ -130,11 +130,11 @@ func CondGap(s *st.Scenario) {
 	})
 }
 
-func SignalGap(s *st.Scenario) {
+func SignalGap(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
 	var ready bool
-	s.Go("wait", func(*st.Actor) {
+	s.Go("wait", func(*schedtest.Actor) {
 		mu.Lock()
 		if !ready {
 			notify(c)
@@ -142,7 +142,7 @@ func SignalGap(s *st.Scenario) {
 		}
 		mu.Unlock()
 	})
-	s.Go("wake", func(*st.Actor) {
+	s.Go("wake", func(*schedtest.Actor) {
 		mu.Lock()
 		ready = true
 		c.Signal()
@@ -150,18 +150,18 @@ func SignalGap(s *st.Scenario) {
 	})
 }
 
-func ChangeLocker(s *st.Scenario) {
+func ChangeLocker(s *schedtest.Scenario) {
 	var mu, other sync.Mutex
 	c := sync.NewCond(&mu)
-	s.Go("change", func(*st.Actor) { c.L = &other })
+	s.Go("change", func(*schedtest.Actor) { c.L = &other })
 }
 
 // Conditions with the same locker must keep separate sets of waiters.
-func Distinct(s *st.Scenario) {
+func Distinct(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	ready, other := sync.NewCond(&mu), sync.NewCond(&mu)
 	var open bool
-	s.Go("wait", func(*st.Actor) {
+	s.Go("wait", func(*schedtest.Actor) {
 		mu.Lock()
 		if !open {
 			ready.Wait()
@@ -171,23 +171,23 @@ func Distinct(s *st.Scenario) {
 		}
 		mu.Unlock()
 	})
-	s.Go("noise", func(*st.Actor) { other.Signal() })
-	s.Go("open", func(*st.Actor) { mu.Lock(); open = true; ready.Signal(); mu.Unlock() })
+	s.Go("noise", func(*schedtest.Actor) { other.Signal() })
+	s.Go("open", func(*schedtest.Actor) { mu.Lock(); open = true; ready.Signal(); mu.Unlock() })
 }
 
-func LoopCondAlias(s *st.Scenario) {
+func LoopCondAlias(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
 	for range 2 {
 		alias := c
-		s.Go("notify", func(*st.Actor) { alias.Signal() })
+		s.Go("notify", func(*schedtest.Actor) { alias.Signal() })
 	}
 }
 
-func DoubleUnlock(s *st.Scenario) {
+func DoubleUnlock(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
-	s.Go("wait", func(*st.Actor) {
+	s.Go("wait", func(*schedtest.Actor) {
 		mu.Lock()
 		defer mu.Unlock()
 		mu.Unlock()
@@ -195,11 +195,11 @@ func DoubleUnlock(s *st.Scenario) {
 	})
 }
 
-func FreshLoop(s *st.Scenario) {
+func FreshLoop(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	for range 2 {
 		c := sync.NewCond(&mu)
-		s.Go("notify", func(*st.Actor) { c.Signal() })
+		s.Go("notify", func(*schedtest.Actor) { c.Signal() })
 	}
 }
 
@@ -224,10 +224,10 @@ func (g *gate) wait() {
 	}
 }
 
-func FieldWait(s *st.Scenario) {
+func FieldWait(s *schedtest.Scenario) {
 	g := newGate()
-	s.Group("wait", 2, func(*st.Actor) { g.wait() })
-	s.Go("open", func(*st.Actor) {
+	s.Group("wait", 2, func(*schedtest.Actor) { g.wait() })
+	s.Go("open", func(*schedtest.Actor) {
 		g.mu.Lock()
 		g.open = true
 		g.ready.Broadcast()
@@ -235,9 +235,9 @@ func FieldWait(s *st.Scenario) {
 	})
 }
 
-func FieldNoise(s *st.Scenario) {
+func FieldNoise(s *schedtest.Scenario) {
 	g := newGate()
-	s.Go("wait", func(*st.Actor) {
+	s.Go("wait", func(*schedtest.Actor) {
 		g.mu.Lock()
 		if !g.open {
 			g.ready.Wait()
@@ -247,41 +247,41 @@ func FieldNoise(s *st.Scenario) {
 		}
 		g.mu.Unlock()
 	})
-	s.Go("noise", func(*st.Actor) { notify(&g.other) })
-	s.Go("open", func(*st.Actor) { g.mu.Lock(); g.open = true; g.ready.Signal(); g.mu.Unlock() })
+	s.Go("noise", func(*schedtest.Actor) { notify(&g.other) })
+	s.Go("open", func(*schedtest.Actor) { g.mu.Lock(); g.open = true; g.ready.Signal(); g.mu.Unlock() })
 }
 
-func UnboundField(s *st.Scenario) {
+func UnboundField(s *schedtest.Scenario) {
 	var g gate
-	s.Go("use", func(*st.Actor) { g.ready.Signal() })
+	s.Go("use", func(*schedtest.Actor) { g.ready.Signal() })
 }
 
-func ReboundField(s *st.Scenario) {
+func ReboundField(s *schedtest.Scenario) {
 	g := newGate()
 	var mu sync.Mutex
 	g.ready.L = &mu
-	s.Go("use", func(*st.Actor) { g.ready.Signal() })
+	s.Go("use", func(*schedtest.Actor) { g.ready.Signal() })
 }
 
-func AssignFieldInActor(s *st.Scenario) {
+func AssignFieldInActor(s *schedtest.Scenario) {
 	g := newGate()
-	s.Go("use", func(*st.Actor) { g.ready.L = &g.mu })
+	s.Go("use", func(*schedtest.Actor) { g.ready.L = &g.mu })
 }
 
-func FieldWrongMutex(s *st.Scenario) {
+func FieldWrongMutex(s *schedtest.Scenario) {
 	g := newGate()
 	var mu sync.Mutex
-	s.Go("wait", func(*st.Actor) { mu.Lock(); g.ready.Wait(); mu.Unlock() })
+	s.Go("wait", func(*schedtest.Actor) { mu.Lock(); g.ready.Wait(); mu.Unlock() })
 }
 
 // The reader can wait or unlock and retry on separate back edges.
 // Both broadcasts run with the same lock held, but the second one
 // still permits a scheduling choice before it clears the waiters.
-func Drain(s *st.Scenario) {
+func Drain(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	ready, space := sync.NewCond(&mu), sync.NewCond(&mu)
 	var written, read int
-	s.Go("writer", func(*st.Actor) {
+	s.Go("writer", func(*schedtest.Actor) {
 		for range 2 {
 			mu.Lock()
 			for written != read {
@@ -292,7 +292,7 @@ func Drain(s *st.Scenario) {
 			mu.Unlock()
 		}
 	})
-	s.Go("reader", func(*st.Actor) {
+	s.Go("reader", func(*schedtest.Actor) {
 		mu.Lock()
 		defer mu.Unlock()
 		for read < 2 {
@@ -313,10 +313,10 @@ func Drain(s *st.Scenario) {
 	s.Invariant(func() bool { return read <= written && written-read <= 1 })
 }
 
-func LostLock(s *st.Scenario) {
+func LostLock(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
-	s.Go("wait", func(*st.Actor) {
+	s.Go("wait", func(*schedtest.Actor) {
 		mu.Lock()
 		for range 2 {
 			c.Wait()
@@ -325,10 +325,10 @@ func LostLock(s *st.Scenario) {
 	})
 }
 
-func MixedGap(s *st.Scenario) {
+func MixedGap(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
-	s.Go("notify", func(a *st.Actor) {
+	s.Go("notify", func(a *schedtest.Actor) {
 		if a.Choose("send", 2) > 0 {
 			c.Broadcast()
 		}
@@ -336,11 +336,11 @@ func MixedGap(s *st.Scenario) {
 	})
 }
 
-func LockerWait(s *st.Scenario) {
+func LockerWait(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
 	var ready bool
-	s.Go("wait", func(*st.Actor) {
+	s.Go("wait", func(*schedtest.Actor) {
 		l := c.L
 		l.Lock()
 		defer l.Unlock()
@@ -348,7 +348,7 @@ func LockerWait(s *st.Scenario) {
 			c.Wait()
 		}
 	})
-	s.Go("open", func(*st.Actor) {
+	s.Go("open", func(*schedtest.Actor) {
 		c.L.Lock()
 		ready = true
 		c.Broadcast()
@@ -364,10 +364,10 @@ func (g *gate) throughLocker() {
 	}
 }
 
-func FieldLockerWait(s *st.Scenario) {
+func FieldLockerWait(s *schedtest.Scenario) {
 	g := newGate()
-	s.Group("wait", 2, func(*st.Actor) { g.throughLocker() })
-	s.Go("open", func(*st.Actor) {
+	s.Group("wait", 2, func(*schedtest.Actor) { g.throughLocker() })
+	s.Go("open", func(*schedtest.Actor) {
 		g.mu.Lock()
 		g.open = true
 		g.ready.Broadcast()
@@ -375,68 +375,68 @@ func FieldLockerWait(s *st.Scenario) {
 	})
 }
 
-func MixedCondLocks(s *st.Scenario) {
+func MixedCondLocks(s *schedtest.Scenario) {
 	var rw sync.RWMutex
 	r, w := sync.NewCond(rw.RLocker()), sync.NewCond(&rw)
-	s.Go("reader", func(a *st.Actor) {
+	s.Go("reader", func(a *schedtest.Actor) {
 		r.L.Lock()
 		a.Step("held")
 		r.L.Unlock()
 	})
-	s.Go("writer", func(*st.Actor) {
+	s.Go("writer", func(*schedtest.Actor) {
 		w.L.Lock()
 		defer w.L.Unlock()
 		r.Signal()
 	})
 }
 
-func WaitWriterWithReadLock(s *st.Scenario) {
+func WaitWriterWithReadLock(s *schedtest.Scenario) {
 	var rw sync.RWMutex
 	c := sync.NewCond(&rw)
-	s.Go("wait", func(*st.Actor) { rw.RLock(); c.Wait(); rw.RUnlock() })
+	s.Go("wait", func(*schedtest.Actor) { rw.RLock(); c.Wait(); rw.RUnlock() })
 }
 
-func WaitReaderWithWriteLock(s *st.Scenario) {
+func WaitReaderWithWriteLock(s *schedtest.Scenario) {
 	var rw sync.RWMutex
 	c := sync.NewCond(rw.RLocker())
-	s.Go("wait", func(*st.Actor) { rw.Lock(); c.Wait(); rw.Unlock() })
+	s.Go("wait", func(*schedtest.Actor) { rw.Lock(); c.Wait(); rw.Unlock() })
 }
 
-func RWReady(s *st.Scenario) {
+func RWReady(s *schedtest.Scenario) {
 	var rw sync.RWMutex
 	c := sync.NewCond(&rw)
 	var ready bool
-	s.Go("wait", func(*st.Actor) {
+	s.Go("wait", func(*schedtest.Actor) {
 		c.L.Lock()
 		for !ready {
 			c.Wait()
 		}
 		c.L.Unlock()
 	})
-	s.Go("open", func(*st.Actor) {
+	s.Go("open", func(*schedtest.Actor) {
 		rw.Lock()
 		ready = true
 		c.Signal()
 		rw.Unlock()
 	})
-	s.Go("read", func(a *st.Actor) {
+	s.Go("read", func(a *schedtest.Actor) {
 		rw.RLock()
 		a.Step("held")
 		rw.RUnlock()
 	})
 }
-func ReaderReady(s *st.Scenario) {
+func ReaderReady(s *schedtest.Scenario) {
 	var rw sync.RWMutex
 	c := sync.NewCond(rw.RLocker())
 	var ready bool
-	s.Group("wait", 2, func(*st.Actor) {
+	s.Group("wait", 2, func(*schedtest.Actor) {
 		c.L.Lock()
 		defer c.L.Unlock()
 		for !ready {
 			c.Wait()
 		}
 	})
-	s.Go("open", func(*st.Actor) {
+	s.Go("open", func(*schedtest.Actor) {
 		rw.Lock()
 		ready = true
 		c.Broadcast()
@@ -446,18 +446,18 @@ func ReaderReady(s *st.Scenario) {
 
 // Both callbacks go through immutable setup parameters. Keep the two
 // function reads separate from the reads of the condition itself.
-func condCallbacks[F ~func(*condition)](s *st.Scenario, wait, signal F) {
+func condCallbacks[F ~func(*condition)](s *schedtest.Scenario, wait, signal F) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
 	var ready bool
-	s.Go("wait", func(*st.Actor) {
+	s.Go("wait", func(*schedtest.Actor) {
 		mu.Lock()
 		if !ready {
 			wait(c)
 		}
 		mu.Unlock()
 	})
-	s.Go("wake", func(*st.Actor) {
+	s.Go("wake", func(*schedtest.Actor) {
 		mu.Lock()
 		ready = true
 		signal(c)
@@ -465,19 +465,19 @@ func condCallbacks[F ~func(*condition)](s *st.Scenario, wait, signal F) {
 	})
 }
 
-func MethodWait(s *st.Scenario) {
+func MethodWait(s *schedtest.Scenario) {
 	condCallbacks(s, (*condition).Wait, (*condition).Signal)
 }
 
-func ReplaceSignal(s *st.Scenario) {
+func ReplaceSignal(s *schedtest.Scenario) {
 	swapSignal(s, (*condition).Signal)
 }
 
-func swapSignal(s *st.Scenario, notify func(*condition)) {
+func swapSignal(s *schedtest.Scenario, notify func(*condition)) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
-	s.Go("swap", func(*st.Actor) { notify = (*condition).Broadcast })
-	s.Go("wake", func(*st.Actor) { notify(c) })
+	s.Go("swap", func(*schedtest.Actor) { notify = (*condition).Broadcast })
+	s.Go("wake", func(*schedtest.Actor) { notify(c) })
 }
 
 func checkClosed(ch <-chan int) bool {
@@ -491,12 +491,12 @@ func checkClosed(ch <-chan int) bool {
 
 // A default arm acts. A closed receive does not. Keep both paths to
 // Wait possible by closing the channel before acquiring the lock.
-func SelectWait(s *st.Scenario) {
+func SelectWait(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
 	done := make(chan int)
 	var ready bool
-	s.Go("wait", func(*st.Actor) {
+	s.Go("wait", func(*schedtest.Actor) {
 		mu.Lock()
 		closed := checkClosed(done)
 		if !ready {
@@ -507,7 +507,7 @@ func SelectWait(s *st.Scenario) {
 		}
 		mu.Unlock()
 	})
-	s.Go("wake", func(*st.Actor) {
+	s.Go("wake", func(*schedtest.Actor) {
 		close(done)
 		mu.Lock()
 		ready = true
@@ -518,17 +518,17 @@ func SelectWait(s *st.Scenario) {
 
 // Both registrations have interchangeable actors. The second group
 // waits at a nonzero offset in the condition's waiter bitmap.
-func BroadcastGroups(s *st.Scenario) {
+func BroadcastGroups(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
 	var ready bool
-	s.Group("open", 2, func(*st.Actor) {
+	s.Group("open", 2, func(*schedtest.Actor) {
 		mu.Lock()
 		ready = true
 		c.Broadcast()
 		mu.Unlock()
 	})
-	s.Group("wait", 2, func(*st.Actor) {
+	s.Group("wait", 2, func(*schedtest.Actor) {
 		mu.Lock()
 		defer mu.Unlock()
 		await(c, &ready)
@@ -537,12 +537,12 @@ func BroadcastGroups(s *st.Scenario) {
 
 // Both pairs use the same actor bodies and lock. A signal belongs to
 // the condition constructed in the matching iteration only.
-func LoopWaiters(s *st.Scenario) {
+func LoopWaiters(s *schedtest.Scenario) {
 	var mu sync.Mutex
 	for range 2 {
 		c := sync.NewCond(&mu)
 		var ready bool
-		s.Go("wait", func(*st.Actor) {
+		s.Go("wait", func(*schedtest.Actor) {
 			mu.Lock()
 			if !ready {
 				c.Wait()
@@ -552,7 +552,7 @@ func LoopWaiters(s *st.Scenario) {
 			}
 			mu.Unlock()
 		})
-		s.Go("notify", func(*st.Actor) {
+		s.Go("notify", func(*schedtest.Actor) {
 			mu.Lock()
 			ready = true
 			c.Signal()

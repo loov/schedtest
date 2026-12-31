@@ -33,9 +33,9 @@ func TestChildBuildDependencies(t *testing.T) {
 				}
 			}
 			write("example_test.go", `package example
-import ("testing"; st "github.com/loov/schedtest")
+import ("testing"; "github.com/loov/schedtest")
 var n=1
-func TestValue(t *testing.T){ st.Run(t,func(t *testing.T){
+func TestValue(t *testing.T){ schedtest.Run(t,func(t *testing.T){
  if n!=1 { t.Fatalf("got %d",n) }
 })}
 `)
@@ -83,11 +83,11 @@ func TestValue(t *testing.T){ st.Run(t,func(t *testing.T){
 				write("lib/count.go", "package lib\nfunc Count()int{return 1}\n")
 				write("other/deep/count.go", "package deep\nfunc Count()int{return 2}\n")
 				write("example_test.go", `package example
-import ("testing"; st "github.com/loov/schedtest"; "doccheck/lib")
-func setup(s *st.Scenario) { s.Go("actor",func(a *st.Actor){ if lib.Count()!=2 {panic("stale")} }) }
+import ("testing"; "github.com/loov/schedtest"; "doccheck/lib")
+func setup(s *schedtest.Scenario) { s.Go("actor",func(a *schedtest.Actor){ if lib.Count()!=2 {panic("stale")} }) }
 func TestInput(t *testing.T) {
- cfg:=st.ModelConfig{Overlay:map[string][]byte{"lib/count.go":[]byte("package lib\nimport \"doccheck/other/deep\"\nfunc Count()int{return deep.Count()}")}}
- st.RunWithVariants(t,[]st.ModelConfig{cfg},func(t *testing.T){cfg.Check(t,setup,st.Options{})})
+ cfg:=schedtest.ModelConfig{Overlay:map[string][]byte{"lib/count.go":[]byte("package lib\nimport \"doccheck/other/deep\"\nfunc Count()int{return deep.Count()}")}}
+ schedtest.RunWithVariants(t,[]schedtest.ModelConfig{cfg},func(t *testing.T){cfg.Check(t,setup,schedtest.Options{})})
 }
 `)
 				file, change = "other/deep/new.go", "package deep\nvar _=broken\n"
@@ -135,16 +135,16 @@ func N()int { e,_:=f.ReadDir("assets");return len(e) }
 				write("host_test.go", `//go:build !schedtest_ssa
 
 package example
-import ("testing"; st "github.com/loov/schedtest")
+import ("testing"; "github.com/loov/schedtest")
 func TestMain(*testing.M) {
- cfg:=st.ModelConfig{Overlay:map[string][]byte{"lib/count.go":[]byte("package lib\nfunc Count()int{return 3}\n")}}
- st.CompiledTestMain([]st.TestVariant{{Owner:setup,Config:cfg}})
+ cfg:=schedtest.ModelConfig{Overlay:map[string][]byte{"lib/count.go":[]byte("package lib\nfunc Count()int{return 3}\n")}}
+ schedtest.CompiledTestMain([]schedtest.TestVariant{{Owner:setup,Config:cfg}})
 }
 `)
 				write("setup_test.go", `package example
-import (st "github.com/loov/schedtest"; "doccheck/lib")
-func setup(s *st.Scenario) {
- s.Go("actor",func(*st.Actor){if lib.Count()!=3{panic("bad")}})
+import ("github.com/loov/schedtest"; "doccheck/lib")
+func setup(s *schedtest.Scenario) {
+ s.Go("actor",func(*schedtest.Actor){if lib.Count()!=3{panic("bad")}})
 }
 `)
 				write("lib/count.go", "package lib\nfunc Count()int{return 1}\n")
@@ -253,12 +253,12 @@ func TestChildBuildEnvironment(t *testing.T) {
 		write(name+".json", string(data))
 	}
 	write("example_test.go", `package example
-import ("testing"; "path/filepath"; st "github.com/loov/schedtest")
+import ("testing"; "path/filepath"; "github.com/loov/schedtest")
 func probe(t *testing.T, name string) {
  path, err:=filepath.Abs(name+".json")
  if err!=nil { t.Fatal(err) }
  t.Setenv("GOFLAGS","-mod=mod \"-overlay="+path+"\"")
- st.Run(t,func(t *testing.T){if value!=name { t.Errorf("got %s, want %s",value,name) }})
+ schedtest.Run(t,func(t *testing.T){if value!=name { t.Errorf("got %s, want %s",value,name) }})
 }
 func TestA(t *testing.T){probe(t,"a")}
 func TestB(t *testing.T){probe(t,"b")}
@@ -282,14 +282,14 @@ func TestChildAnalysisTags(t *testing.T) {
 		"dep/value.go": "//go:build extra && !schedtest_ssa\n\npackage dep\nconst Count=1\n",
 		"dep/child.go": "//go:build extra && schedtest_ssa\n\npackage dep\nconst Count=3\n",
 		"value_test.go": `package example
-import ("testing"; st "github.com/loov/schedtest"; "doccheck/dep")
-func setup(s *st.Scenario) {
- s.Go("actor",func(a *st.Actor){ a.Choose("pick",base+dep.Count) })
+import ("testing"; "github.com/loov/schedtest"; "doccheck/dep")
+func setup(s *schedtest.Scenario) {
+ s.Go("actor",func(a *schedtest.Actor){ a.Choose("pick",base+dep.Count) })
 }
 func TestValue(t *testing.T){
  for _,limit:=range []int{0,10000}{
-  cfg:=st.ModelConfig{MaxInstructions:limit}
-  if got:=cfg.Check(t,setup,st.Options{});got.Runs!=2{ t.Fatalf("limit %d: %d paths",limit,got.Runs) }
+  cfg:=schedtest.ModelConfig{MaxInstructions:limit}
+  if got:=cfg.Check(t,setup,schedtest.Options{});got.Runs!=2{ t.Fatalf("limit %d: %d paths",limit,got.Runs) }
  }
 }
 `,

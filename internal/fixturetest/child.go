@@ -7,7 +7,7 @@ import (
 	"runtime"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/fixturetest/fixtureargs"
 )
 
@@ -22,15 +22,15 @@ func Rejected(setup any, shared bool, reason, file, trimmed string, line int) {
 	register(identify(setup, shared), fixture{rejection: reason, trimmed: trimmed, pos: token.Position{Filename: file, Line: line}})
 }
 
-func Register[S comparable](setup Setup, shared bool, snapshot func() st.Machine[S]) {
+func Register[S comparable](setup Setup, shared bool, snapshot func() schedtest.Machine[S]) {
 	register(identify(setup, shared), graphFixture(setup, shared, snapshot))
 }
 
-func graphFixture[S comparable](setup Setup, shared bool, snapshot func() st.Machine[S]) fixture {
+func graphFixture[S comparable](setup Setup, shared bool, snapshot func() schedtest.Machine[S]) fixture {
 	return fixture{check: func(t *testing.T, want Expected, measure bool) {
-		machine := Machine[S]{Snapshot: snapshot, Managed: func(cfg st.ModelConfig) (st.Machine[st.ModelState], error) {
+		machine := Machine[S]{Snapshot: snapshot, Managed: func(cfg schedtest.ModelConfig) (schedtest.Machine[schedtest.ModelState], error) {
 			cfg.SharedMemory = shared
-			return st.CompileFixture(cfg, setup, want.CrosscheckSteps, -1)
+			return schedtest.CompileFixture(cfg, setup, want.CrosscheckSteps, -1)
 		}}
 		c := machine.Graph(want)
 		t.Run("compiled", c.Check)
@@ -41,19 +41,19 @@ func graphFixture[S comparable](setup Setup, shared bool, snapshot func() st.Mac
 	}}
 }
 
-func CompileCaseProbe[C any](input C, setup func(*st.Scenario, C)) (st.Compiled, error) {
-	return st.CompileCaseProbe(input, setup)
+func CompileCaseProbe[C any](input C, setup func(*schedtest.Scenario, C)) (schedtest.Compiled, error) {
+	return schedtest.CompileCaseProbe(input, setup)
 }
 
-func CompileSwap(setup Setup, left int) (st.Compiled, error) {
-	return st.CompileSwapFixture(setup, left)
+func CompileSwap(setup Setup, left int) (schedtest.Compiled, error) {
+	return schedtest.CompileSwapFixture(setup, left)
 }
 
-func RegisterLanes[S comparable](setup Setup, snapshot func() st.Machine[S]) {
+func RegisterLanes[S comparable](setup Setup, snapshot func() schedtest.Machine[S]) {
 	f := graphFixture(setup, false, snapshot)
 	machine := func(swap int) Machine[S] {
-		return Machine[S]{Snapshot: snapshot, Managed: func(cfg st.ModelConfig) (st.Machine[st.ModelState], error) {
-			return st.CompileFixture(cfg, setup, 0, swap)
+		return Machine[S]{Snapshot: snapshot, Managed: func(cfg schedtest.ModelConfig) (schedtest.Machine[schedtest.ModelState], error) {
+			return schedtest.CompileFixture(cfg, setup, 0, swap)
 		}}
 	}
 	f.lanes = func(t *testing.T, w Partition) {
@@ -77,20 +77,20 @@ func RegisterLanes[S comparable](setup Setup, snapshot func() st.Machine[S]) {
 
 // SharedCaseGraph compares a specialized case with managed frames.
 // Make fresh input for each machine, including pointer cases.
-func SharedCaseGraph[C any, S comparable](t *testing.T, setup func(*st.Scenario, C), input func() C, snapshot func(C) (st.Machine[S], error), want Expected) {
+func SharedCaseGraph[C any, S comparable](t *testing.T, setup func(*schedtest.Scenario, C), input func() C, snapshot func(C) (schedtest.Machine[S], error), want Expected) {
 	t.Helper()
 	makeGraph := func(t *testing.T) GraphCheck[S] {
 		machine := Machine[S]{
-			Snapshot: func() st.Machine[S] {
+			Snapshot: func() schedtest.Machine[S] {
 				m, err := snapshot(input())
 				if err != nil {
 					t.Fatal(err)
 				}
 				return m
 			},
-			Managed: func(cfg st.ModelConfig) (st.Machine[st.ModelState], error) {
+			Managed: func(cfg schedtest.ModelConfig) (schedtest.Machine[schedtest.ModelState], error) {
 				cfg.SharedMemory = true
-				return st.ManagedCaseFixture(cfg, input(), setup)
+				return schedtest.ManagedCaseFixture(cfg, input(), setup)
 			},
 		}
 		return machine.Graph(want)

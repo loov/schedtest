@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 type lockAlias = sync.Mutex
@@ -30,9 +30,9 @@ type syncInput struct {
 
 // Copies of the case pointer in a helper and a closure share one
 // set of model slots. Neither search should mutate the caller's lock.
-func syncWorkers(s *st.Scenario, x *syncInput) {
+func syncWorkers(s *schedtest.Scenario, x *syncInput) {
 	alias := x
-	s.Group("worker", 2, func(a *st.Actor) {
+	s.Group("worker", 2, func(a *schedtest.Actor) {
 		alias.Locks.Mu.Lock()
 		x.After++
 		x.Count.Add(1)
@@ -41,27 +41,27 @@ func syncWorkers(s *st.Scenario, x *syncInput) {
 	s.Invariant(func() bool { return x.Before == 3 && alias.After >= 5 && alias.After <= 7 && x.Count.Load() <= 2 })
 }
 
-func syncSetup(s *st.Scenario, x *syncInput) { syncWorkers(s, x) }
-func emptySync(s *st.Scenario, x *syncInput) {}
+func syncSetup(s *schedtest.Scenario, x *syncInput) { syncWorkers(s, x) }
+func emptySync(s *schedtest.Scenario, x *syncInput) {}
 
 func TestModelSyncInput(t *testing.T) { testSyncInput(t) }
-func TestSyncInput(t *testing.T)      { st.Run(t, testSyncInput) }
+func TestSyncInput(t *testing.T)      { schedtest.Run(t, testSyncInput) }
 
 func testSyncInput(t *testing.T) {
-	for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
+	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference, schedtest.ModelCompare} {
 		x := &syncInput{Before: 3, After: 5}
 		for range 2 {
-			m, err := (st.ModelConfig{Mode: mode}).CompileCase(x, syncSetup)
+			m, err := (schedtest.ModelConfig{Mode: mode}).CompileCase(x, syncSetup)
 			if err != nil {
 				t.Fatal(mode, err)
 			}
 			x.After = 100
-			reductions := []st.Reduction{st.ReductionNone}
-			if mode == st.ModelOptimized {
-				reductions = append(reductions, st.ReductionEntry, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR)
+			reductions := []schedtest.Reduction{schedtest.ReductionNone}
+			if mode == schedtest.ModelOptimized {
+				reductions = append(reductions, schedtest.ReductionEntry, schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR)
 			}
 			for _, r := range reductions {
-				stats, err := m.Explore(st.Options{Reduction: r, Verify: r != st.ReductionNone})
+				stats, err := m.Explore(schedtest.Options{Reduction: r, Verify: r != schedtest.ReductionNone})
 				if err != nil || !stats.Complete {
 					t.Fatal(mode, r, stats, err)
 				}
@@ -73,14 +73,14 @@ func testSyncInput(t *testing.T) {
 			x.After = 5
 		}
 	}
-	m, err := st.CompileCase(new(syncInput), setOnce)
+	m, err := schedtest.CompileCase(new(syncInput), setOnce)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stats, err := m.Explore(st.Options{Exhaustive: true}); err != nil || !stats.Complete || stats.Runs != 26 {
+	if stats, err := m.Explore(schedtest.Options{Exhaustive: true}); err != nil || !stats.Complete || stats.Runs != 26 {
 		t.Fatal(stats, err)
 	}
-	for _, setup := range []func(*st.Scenario, *syncInput){syncSetup, emptySync, setOnce} {
+	for _, setup := range []func(*schedtest.Scenario, *syncInput){syncSetup, emptySync, setOnce} {
 		for _, tc := range []struct {
 			name string
 			set  func(*syncInput)
@@ -95,7 +95,7 @@ func testSyncInput(t *testing.T) {
 		} {
 			// An instruction limit selects managed frames. Both paths must
 			// identify the library type even when the field uses an alias.
-			for _, cfg := range []st.ModelConfig{{}, {MaxInstructions: 10000}} {
+			for _, cfg := range []schedtest.ModelConfig{{}, {MaxInstructions: 10000}} {
 				x := new(syncInput)
 				tc.set(x)
 				_, err := cfg.CompileCase(x, setup)
@@ -105,17 +105,17 @@ func testSyncInput(t *testing.T) {
 			}
 		}
 	}
-	if _, err := st.CompileCase(new(syncInput), emptySync); err == nil || !strings.Contains(err.Error(), "scenario registered no actors") {
+	if _, err := schedtest.CompileCase(new(syncInput), emptySync); err == nil || !strings.Contains(err.Error(), "scenario registered no actors") {
 		t.Fatal(err)
 	}
 }
 
-func timeUse(s *st.Scenario, x *syncInput) {
-	s.Go("time", func(*st.Actor) { _ = x.At.IsZero() })
+func timeUse(s *schedtest.Scenario, x *syncInput) {
+	s.Go("time", func(*schedtest.Actor) { _ = x.At.IsZero() })
 }
 
-func setOnce(s *st.Scenario, x *syncInput) {
-	s.Group("worker", 2, func(*st.Actor) {
+func setOnce(s *schedtest.Scenario, x *syncInput) {
+	s.Group("worker", 2, func(*schedtest.Actor) {
 		x.Once.Do(func() { x.Count.Add(1) })
 		if x.Count.Load() != 1 {
 			panic("once returned early")
@@ -123,8 +123,8 @@ func setOnce(s *st.Scenario, x *syncInput) {
 	})
 }
 
-func onceRebind(s *st.Scenario, x *syncInput) {
-	s.Go("actor", func(*st.Actor) {
+func onceRebind(s *schedtest.Scenario, x *syncInput) {
+	s.Go("actor", func(*schedtest.Actor) {
 		x.Once.Do(func() { x = nil })
 	})
 }

@@ -5,17 +5,17 @@ import (
 	"slices"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
-func firstAttempt[S comparable](t *testing.T, m st.Machine[S], opts st.Options) *st.Failure {
+func firstAttempt[S comparable](t *testing.T, m schedtest.Machine[S], opts schedtest.Options) *schedtest.Failure {
 	t.Helper()
 	_, err := m.Explore(opts)
-	f, ok := errors.AsType[*st.Failure](err)
+	f, ok := errors.AsType[*schedtest.Failure](err)
 	if !ok || len(f.Path) != 1 {
 		t.Fatal(opts, err)
 	}
-	if _, ok := errors.AsType[st.Violation](f.Cause); !ok {
+	if _, ok := errors.AsType[schedtest.Violation](f.Cause); !ok {
 		t.Fatal(opts, err)
 	}
 	return f
@@ -23,7 +23,7 @@ func firstAttempt[S comparable](t *testing.T, m st.Machine[S], opts st.Options) 
 
 func checkCompiled(t *testing.T) {
 	m := machineSSA()
-	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
+	for _, opts := range []schedtest.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: schedtest.ReductionPartialOrder, Verify: true}, {Reduction: schedtest.ReductionDynamicOrder, Verify: true}, {Reduction: schedtest.ReductionDPOR, Verify: true}} {
 		f := firstAttempt(t, m, opts)
 		if m.Initial.Shared.X0 != 0 || m.Resume(m.Initial, f.Path[0]).Shared.X0 != 1 || nativeAttempts != 0 {
 			t.Fatal("wrong counter or host write")
@@ -33,14 +33,14 @@ func checkCompiled(t *testing.T) {
 
 func checkCompare(t *testing.T) {
 	m := machineSSA()
-	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
+	for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelCompare}} {
 		ref, err := modelSSA(cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
-		a := firstAttempt(t, ref, st.Options{})
-		b := firstAttempt(t, m, st.Options{Schedule: st.Schedule(a.Path)})
-		c := firstAttempt(t, ref, st.Options{Schedule: st.Schedule(b.Path)})
+		a := firstAttempt(t, ref, schedtest.Options{})
+		b := firstAttempt(t, m, schedtest.Options{Schedule: schedtest.Schedule(a.Path)})
+		c := firstAttempt(t, ref, schedtest.Options{Schedule: schedtest.Schedule(b.Path)})
 		if a.Cause != b.Cause || c.Cause != b.Cause || !slices.Equal(a.Path, b.Path) || !slices.Equal(c.Path, b.Path) {
 			t.Fatal(a, b, c)
 		}

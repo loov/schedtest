@@ -3,7 +3,7 @@ package variants
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func three() int { return 3 }
@@ -14,8 +14,8 @@ func TestChangedConfig(t *testing.T) {
 	if inChild {
 		fn = four
 	}
-	cfg := st.ModelConfig{Replace: map[string]string{"variants.count": st.Replacement(fn)}}
-	st.RunWithVariants(t, []st.ModelConfig{cfg}, func(t *testing.T) {
+	cfg := schedtest.ModelConfig{Replace: map[string]string{"variants.count": schedtest.Replacement(fn)}}
+	schedtest.RunWithVariants(t, []schedtest.ModelConfig{cfg}, func(t *testing.T) {
 		t.Fatal("callback ran with changed declarations")
 	})
 }

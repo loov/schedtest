@@ -1,6 +1,6 @@
 package slices
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
 type node struct {
 	value      int
@@ -9,10 +9,10 @@ type node struct {
 
 // Recursive replaces a self-cycle while a writer can still hold the
 // previous cycle. Following the saved link must update the original.
-func Recursive(s *st.Scenario) {
+func Recursive(s *schedtest.Scenario) {
 	var roots [2]*node
 	var sum int
-	s.Group("writer", 2, func(a *st.Actor) {
+	s.Group("writer", 2, func(a *schedtest.Actor) {
 		n := a.Choose("slot", 2)
 		p := new(node)
 		p.value = n + 1
@@ -29,10 +29,10 @@ func Recursive(s *st.Scenario) {
 
 // Diamond publishes a cycle through a slice. Both parents share a
 // child and only the suspended actor keeps the graph alive at "read".
-func Diamond(s *st.Scenario) {
+func Diamond(s *schedtest.Scenario) {
 	view := make([]*node, 1)
 	var out int
-	s.Go("owner", func(a *st.Actor) {
+	s.Go("owner", func(a *schedtest.Actor) {
 		left, right, child := new(node), new(node), new(node)
 		left.next, right.next = right, left
 		left.peer, right.peer = child, child
@@ -59,8 +59,8 @@ type leaf[T any] struct {
 
 // Mutual has no setup roots. A dead register must not retain an
 // allocation at offset zero in field zero.
-func Mutual(s *st.Scenario) {
-	s.Group("owner", 2, func(a *st.Actor) {
+func Mutual(s *schedtest.Scenario) {
+	s.Group("owner", 2, func(a *schedtest.Actor) {
 		p := new(parent)
 		q := new(leaf[int])
 		p.child, q.up = q, p
@@ -76,18 +76,18 @@ type unsupportedNode struct {
 	data map[int]int
 }
 
-func MapField(s *st.Scenario) {
+func MapField(s *schedtest.Scenario) {
 	var roots [1]*unsupportedNode
-	s.Go("owner", func(*st.Actor) { roots[0] = new(unsupportedNode) })
+	s.Go("owner", func(*schedtest.Actor) { roots[0] = new(unsupportedNode) })
 }
 
-func EscapeField(s *st.Scenario) {
+func EscapeField(s *schedtest.Scenario) {
 	var roots [1]*int
-	s.Go("owner", func(*st.Actor) { p := new(node); roots[0] = &p.value })
+	s.Go("owner", func(*schedtest.Actor) { p := new(node); roots[0] = &p.value })
 }
 
-func SaveField(s *st.Scenario) {
-	s.Go("owner", func(a *st.Actor) {
+func SaveField(s *schedtest.Scenario) {
+	s.Go("owner", func(a *schedtest.Actor) {
 		p := new(node)
 		q := &p.value
 		a.Step("write")
@@ -97,10 +97,10 @@ func SaveField(s *st.Scenario) {
 
 // Push can publish a stale head. The suspended writer's new node
 // must retain its predecessor even after another writer replaces it.
-func Push(s *st.Scenario) {
+func Push(s *schedtest.Scenario) {
 	var head *node
 	var sum int
-	s.Group("writer", 2, func(a *st.Actor) {
+	s.Group("writer", 2, func(a *schedtest.Actor) {
 		n := a.Choose("value", 2)
 		p := &node{value: n + 1, next: head}
 		a.Step("publish")
@@ -114,10 +114,10 @@ func Push(s *st.Scenario) {
 
 // Drop removes the last root of a cycle and reads the cleared cell
 // after the next scheduling point.
-func Drop(s *st.Scenario) {
+func Drop(s *schedtest.Scenario) {
 	var head *node
 	var empty [1]bool
-	s.Go("owner", func(a *st.Actor) {
+	s.Go("owner", func(a *schedtest.Actor) {
 		p := new(node)
 		p.next = p
 		head = p
@@ -129,9 +129,9 @@ func Drop(s *st.Scenario) {
 }
 
 // A nil check on one root says nothing about a second root.
-func WrongRoot(s *st.Scenario) {
+func WrongRoot(s *schedtest.Scenario) {
 	var first, second *node
-	s.Go("writer", func(a *st.Actor) {
+	s.Go("writer", func(a *schedtest.Actor) {
 		first = new(node)
 		a.Step("only first")
 		second = first

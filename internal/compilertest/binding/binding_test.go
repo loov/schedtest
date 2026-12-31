@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestBinding(t *testing.T) {
@@ -13,15 +13,15 @@ func TestBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	overlay := func(code string) st.ModelConfig {
-		return st.ModelConfig{Overlay: map[string][]byte{"setup_test.go": []byte(code)}}
+	overlay := func(code string) schedtest.ModelConfig {
+		return schedtest.ModelConfig{Overlay: map[string][]byte{"setup_test.go": []byte(code)}}
 	}
 	// Change the position, the literal at the same position, the set of
 	// imports, and finally the operations in the actor.
 	original := string(src)
 	code := strings.Replace(original, "\n\nimport st", "\nimport \"time\"\nimport st", 1)
 	cases := []struct {
-		cfg st.ModelConfig
+		cfg schedtest.ModelConfig
 		n   int
 	}{
 		{overlay(original), 11},
@@ -30,11 +30,11 @@ func TestBinding(t *testing.T) {
 		{overlay(strings.Replace(code, "!= 11", "!= int(time.Second/time.Second)+12", 1)), 13},
 		{overlay(strings.Replace(original, "n != 11", "map[int]int{n: 1}[14] != 1", 1)), 14},
 	}
-	var configs []st.ModelConfig
+	var configs []schedtest.ModelConfig
 	for _, tc := range cases {
 		configs = append(configs, tc.cfg)
 	}
-	st.RunWithVariants(t, configs, func(t *testing.T) {
+	schedtest.RunWithVariants(t, configs, func(t *testing.T) {
 		for _, tc := range append(cases, cases[0]) {
 			m, err := tc.cfg.CompileCase(tc.n, table)
 			if err != nil {
@@ -42,7 +42,7 @@ func TestBinding(t *testing.T) {
 			}
 			for range 2 {
 				visited := 0
-				opts := st.Options{Trace: func([]st.Choice) { visited++ }}
+				opts := schedtest.Options{Trace: func([]schedtest.Choice) { visited++ }}
 				if stats, err := m.Explore(opts); err != nil || !stats.Complete || visited == 0 {
 					t.Fatal(tc.n, stats, err, visited)
 				}
@@ -52,11 +52,11 @@ func TestBinding(t *testing.T) {
 		if _, err := missing.CompileCase(15, table); err == nil || !strings.Contains(err.Error(), "undeclared source variant") {
 			t.Fatal("unregistered edit", err)
 		}
-		m, err := st.Compile(func(s *st.Scenario) { s.Go("inline", func(a *st.Actor) { a.Step("yield") }) })
+		m, err := schedtest.Compile(func(s *schedtest.Scenario) { s.Go("inline", func(a *schedtest.Actor) { a.Step("yield") }) })
 		if err != nil {
 			t.Fatal(err)
 		}
-		if stats, err := m.Explore(st.Options{}); err != nil || !stats.Complete || stats.Steps != 2 {
+		if stats, err := m.Explore(schedtest.Options{}); err != nil || !stats.Complete || stats.Steps != 2 {
 			t.Fatal(stats, err)
 		}
 	})

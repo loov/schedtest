@@ -4,17 +4,17 @@ import (
 	"errors"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestPageHits(t *testing.T) {
 	m := snapshot_PageHits_machineSSA()
 	for _, compact := range []bool{false, true} {
-		stt, err := m.Explore(st.Options{Compact: compact, Audit: compact})
+		stt, err := m.Explore(schedtest.Options{Compact: compact, Audit: compact})
 		if err != nil || !stt.Complete || stt.States != 1120 || stt.Steps != 2804 || stt.Runs != 1688 {
 			t.Fatal(stt, err)
 		}
-		reduced, err := m.Explore(st.Options{Symmetry: true, Verify: true, Compact: compact, Audit: compact})
+		reduced, err := m.Explore(schedtest.Options{Symmetry: true, Verify: true, Compact: compact, Audit: compact})
 		if err != nil || !reduced.Complete || reduced.SymmetryDropped != "" || reduced.States != 119 || reduced.Steps != 202 {
 			t.Fatal(reduced, err)
 		}
@@ -23,7 +23,7 @@ func TestPageHits(t *testing.T) {
 		if l, n := m.Offer(w, i); l != label || n != 1 {
 			t.Fatal(l, n)
 		}
-		return m.Resume(w, st.Choice{Actor: i, Label: label})
+		return m.Resume(w, schedtest.Choice{Actor: i, Label: label})
 	}
 	finish := func(w snapshot_PageHits_worldSSA) snapshot_PageHits_worldSSA {
 		return step(step(w, 0, "render"), 0, "store")
@@ -36,17 +36,17 @@ func TestPageHits(t *testing.T) {
 	}
 	m.Check = func(s snapshot_PageHits_worldSSA) error {
 		if s.Shared.X0 != s.Shared.X1 {
-			return st.Violation("lost hit")
+			return schedtest.Violation("lost hit")
 		}
 		return nil
 	}
-	_, err := m.Explore(st.Options{})
-	var failure *st.Failure
+	_, err := m.Explore(schedtest.Options{})
+	var failure *schedtest.Failure
 	if !errors.As(err, &failure) || len(failure.Shorter) != 6 {
 		t.Fatal(err)
 	}
-	_, err = m.Explore(st.Options{Schedule: st.Schedule(failure.Reproducer())})
-	if !errors.Is(err, st.Violation("lost hit")) {
+	_, err = m.Explore(schedtest.Options{Schedule: schedtest.Schedule(failure.Reproducer())})
+	if !errors.Is(err, schedtest.Violation("lost hit")) {
 		t.Fatal(err)
 	}
 }

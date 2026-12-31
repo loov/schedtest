@@ -4,17 +4,17 @@ import (
 	"sync"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 func TestCaseWaitGroup(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		m, err := st.Compile(func(s *st.Scenario) {
+	schedtest.Run(t, func(t *testing.T) {
+		m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 			var wg sync.WaitGroup
 			wg.Add(2)
 			done := make(chan struct{}, 2)
-			s.Group("writer", 2, func(*st.Actor) { defer wg.Done(); done <- struct{}{} })
-			s.Go("reader", func(*st.Actor) {
+			s.Group("writer", 2, func(*schedtest.Actor) { defer wg.Done(); done <- struct{}{} })
+			s.Go("reader", func(*schedtest.Actor) {
 				wg.Wait()
 				if len(done) != 2 {
 					panic("wait returned early")
@@ -26,7 +26,7 @@ func TestCaseWaitGroup(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, opts := range []st.Options{{Exhaustive: true}, {Compact: true, Audit: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
+		for _, opts := range []schedtest.Options{{Exhaustive: true}, {Compact: true, Audit: true}, {Reduction: schedtest.ReductionDPOR, Verify: true}} {
 			stats, err := m.Explore(opts)
 			if err != nil || !stats.Complete || opts.Exhaustive && stats.Runs != 30 {
 				t.Fatal(stats, err)

@@ -1,10 +1,10 @@
 package structcase
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
 // Every call, including each leaf, must pause exactly once. Moving the
 // guard prefix into the parent and sharing its body would repeat it.
-func guardedTree(a *st.Actor, n int) int {
+func guardedTree(a *schedtest.Actor, n int) int {
 	a.Step("before")
 	if n == 0 {
 		return 1
@@ -12,8 +12,8 @@ func guardedTree(a *st.Actor, n int) int {
 	return guardedTree(a, n-1) + guardedTree(a, n-1)
 }
 
-func GuardedTree(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func GuardedTree(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		n := a.Choose("depth", 3)
 		if guardedTree(a, n) != 1<<n {
 			panic("wrong tree")
@@ -22,7 +22,7 @@ func GuardedTree(s *st.Scenario) {
 }
 
 // A specialized leaf still uses the condition as its return value.
-func depthFlag(a *st.Actor, n int) bool {
+func depthFlag(a *schedtest.Actor, n int) bool {
 	leaf := n == 0
 	if leaf {
 		a.Step("leaf")
@@ -31,8 +31,8 @@ func depthFlag(a *st.Actor, n int) bool {
 	return depthFlag(a, n-1)
 }
 
-func ReturnGuard(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) {
+func ReturnGuard(s *schedtest.Scenario) {
+	s.Go("caller", func(a *schedtest.Actor) {
 		if depthFlag(a, 3) {
 			a.Step("ok")
 		}

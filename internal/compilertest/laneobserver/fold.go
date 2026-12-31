@@ -1,6 +1,6 @@
 package laneobserver
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
 func countZero[T ~int](slots []T) int {
 	n := 0
@@ -13,14 +13,14 @@ func countZero[T ~int](slots []T) int {
 }
 
 // The predicate and starting worker differ from the model's count.
-func CountZero(s *st.Scenario) {
+func CountZero(s *schedtest.Scenario) {
 	observe(s, func(slots []int) int {
 		alias := slots
 		return countZero(alias)
 	})
 }
 
-func FirstIndex(s *st.Scenario) {
+func FirstIndex(s *schedtest.Scenario) {
 	observe(s, func(slots []int) int {
 		x := 0
 		for i, v := range slots {
@@ -33,7 +33,7 @@ func FirstIndex(s *st.Scenario) {
 	})
 }
 
-func CountRecords(s *st.Scenario) {
+func CountRecords(s *schedtest.Scenario) {
 	observe(s, func(slots []int) int {
 		n := 0
 		for _, v := range slots {
@@ -45,7 +45,7 @@ func CountRecords(s *st.Scenario) {
 	})
 }
 
-func ByTwo(s *st.Scenario) {
+func ByTwo(s *schedtest.Scenario) {
 	observe(s, func(slots []int) int {
 		n := 0
 		for _, v := range slots {
@@ -59,7 +59,7 @@ func ByTwo(s *st.Scenario) {
 
 var seed, largest int
 
-func OtherGlobal(s *st.Scenario) {
+func OtherGlobal(s *schedtest.Scenario) {
 	seed, largest = 0, 0
 	observe(s, func(slots []int) int {
 		largest = 0
@@ -71,12 +71,12 @@ func OtherGlobal(s *st.Scenario) {
 }
 
 // A worker can change the total between the two choices.
-func RepeatedRange(s *st.Scenario) {
+func RepeatedRange(s *schedtest.Scenario) {
 	slots := make([]int, 2)
 	for id := range worker(2) {
-		s.Go("worker", func(*st.Actor) { slots[id] = 1 })
+		s.Go("worker", func(*schedtest.Actor) { slots[id] = 1 })
 	}
-	s.Go("reader", func(a *st.Actor) {
+	s.Go("reader", func(a *schedtest.Actor) {
 		for range 2 {
 			a.Choose("sum", total(slots)+1)
 		}
@@ -86,12 +86,12 @@ func RepeatedRange(s *st.Scenario) {
 
 // The outer loop alone fits the budget. Counting every row on
 // every iteration takes the reader over the limit before it pauses.
-func RangeBudget(s *st.Scenario) {
+func RangeBudget(s *schedtest.Scenario) {
 	slots := make([]int, 16)
 	for id := range worker(16) {
-		s.Go("worker", func(*st.Actor) { slots[id] = 1 })
+		s.Go("worker", func(*schedtest.Actor) { slots[id] = 1 })
 	}
-	s.Go("reader", func(a *st.Actor) {
+	s.Go("reader", func(a *schedtest.Actor) {
 		n := 0
 		for range 10000 {
 			n += countZero(slots)

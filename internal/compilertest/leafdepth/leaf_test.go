@@ -3,7 +3,7 @@ package leafdepth
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 // A direct scalar leaf after 31 or 32 nested calls must cost the same
@@ -43,21 +43,21 @@ func h30(n int) int      { return h29(n) }
 func h31(n int) int      { return h30(n) }
 func h32(n int) int      { return h31(n) }
 
-func shallow(s *st.Scenario) {
-	s.Go("actor", func(a *st.Actor) { a.Choose("pick", h31(1)) })
+func shallow(s *schedtest.Scenario) {
+	s.Go("actor", func(a *schedtest.Actor) { a.Choose("pick", h31(1)) })
 }
 
-func deep(s *st.Scenario) {
-	s.Go("actor", func(a *st.Actor) { a.Choose("pick", h32(1)) })
+func deep(s *schedtest.Scenario) {
+	s.Go("actor", func(a *schedtest.Actor) { a.Choose("pick", h32(1)) })
 }
 
 func TestDepth(t *testing.T) {
-	cfg := st.ModelConfig{Replace: map[string]string{"leafdepth.original": st.Replacement(selected)}}
-	st.RunWithVariants(t, []st.ModelConfig{cfg}, func(t *testing.T) {
-		for _, setup := range []func(*st.Scenario){shallow, deep} {
+	cfg := schedtest.ModelConfig{Replace: map[string]string{"leafdepth.original": schedtest.Replacement(selected)}}
+	schedtest.RunWithVariants(t, []schedtest.ModelConfig{cfg}, func(t *testing.T) {
+		for _, setup := range []func(*schedtest.Scenario){shallow, deep} {
 			for _, limit := range []int{0, 10000} {
 				cfg.MaxInstructions = limit
-				if got := cfg.Check(t, setup, st.Options{}); !got.Complete || got.Runs != 3 {
+				if got := cfg.Check(t, setup, schedtest.Options{}); !got.Complete || got.Runs != 3 {
 					t.Fatalf("limit %d: %+v", limit, got)
 				}
 			}

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 )
 
 // A typed snapshot formats named constants through aliases declared in
@@ -18,22 +18,22 @@ func TestFormatVariant(t *testing.T) {
 		{"aliasRank(9)", "9"},
 		{"stable(7)", "7"},
 	}
-	var configs []st.ModelConfig
+	var configs []schedtest.ModelConfig
 	for _, tc := range tests {
 		src := `package variants
-import ("fmt";st "github.com/loov/schedtest")
+import ("fmt";"github.com/loov/schedtest")
 type rank int
 type added int
 type narrow int
 type stable int
 type genericRank int
 type aliasRank int
-func printRank(s *st.Scenario) {
- s.Go("print",func(a *st.Actor){a.Fatal(fmt.Sprintf("result %v",` + tc.operand + `))})
+func printRank(s *schedtest.Scenario) {
+ s.Go("print",func(a *schedtest.Actor){a.Fatal(fmt.Sprintf("result %v",` + tc.operand + `))})
 }`
-		configs = append(configs, st.ModelConfig{Overlay: map[string][]byte{"format.go": []byte(src)}})
+		configs = append(configs, schedtest.ModelConfig{Overlay: map[string][]byte{"format.go": []byte(src)}})
 	}
-	st.RunWithVariants(t, configs, func(t *testing.T) {
+	schedtest.RunWithVariants(t, configs, func(t *testing.T) {
 		for i, tc := range tests {
 			t.Run(tc.operand, func(t *testing.T) {
 				cfg := configs[i]
@@ -43,7 +43,7 @@ func printRank(s *st.Scenario) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					_, err = m.Explore(st.Options{})
+					_, err = m.Explore(schedtest.Options{})
 					if err == nil || !strings.Contains(err.Error(), "result "+tc.want) {
 						t.Fatalf("limit %d: %v", limit, err)
 					}

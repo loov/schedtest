@@ -6,13 +6,13 @@ import (
 	"sync"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/fixturetest"
 )
 
 func offset(x uint8) int { return int(x+1) & 3 }
 
-func calculated(s *st.Scenario, n int) {
+func calculated(s *schedtest.Scenario, n int) {
 	start := uint8(n)
 	width := offset(start)
 	for range 3 {
@@ -20,7 +20,7 @@ func calculated(s *st.Scenario, n int) {
 	}
 	choices := width%7 + 1
 	check := -n <= 0
-	s.Go("pick", func(a *st.Actor) {
+	s.Go("pick", func(a *schedtest.Actor) {
 		if !check {
 			panic("bad sign")
 		}
@@ -29,10 +29,10 @@ func calculated(s *st.Scenario, n int) {
 }
 
 func TestCaseSetupValues(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		for _, n := range []int{0, 1, 2, 3, 255, 257} {
 			want := (offset(uint8(n))*8+7)%7 + 1
-			got := st.CheckCase(t, n, calculated, st.Options{Compact: true, Audit: true})
+			got := schedtest.CheckCase(t, n, calculated, schedtest.Options{Compact: true, Audit: true})
 			if got.Runs != want || !got.Complete {
 				t.Fatal(n, want, got)
 			}
@@ -41,15 +41,15 @@ func TestCaseSetupValues(t *testing.T) {
 }
 
 func TestCaseSetupDivision(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		divide := func(s *st.Scenario, n int) {
+	schedtest.Run(t, func(t *testing.T) {
+		divide := func(s *schedtest.Scenario, n int) {
 			width := 9 / n
-			s.Go("dynamic divisor", func(a *st.Actor) { a.Choose("n", width) })
+			s.Go("dynamic divisor", func(a *schedtest.Actor) { a.Choose("n", width) })
 		}
-		if got := st.CheckCase(t, 1, divide, st.Options{}); got.Runs != 9 || !got.Complete {
+		if got := schedtest.CheckCase(t, 1, divide, schedtest.Options{}); got.Runs != 9 || !got.Complete {
 			t.Fatal(got)
 		}
-		if _, err := st.CompileCase(0, divide); err == nil || !strings.Contains(err.Error(), "divide by zero") {
+		if _, err := schedtest.CompileCase(0, divide); err == nil || !strings.Contains(err.Error(), "divide by zero") {
 			t.Fatal(err)
 		}
 	})
@@ -61,7 +61,7 @@ type config struct {
 	Slots  [2]int
 }
 
-func configure(s *st.Scenario, in *config) {
+func configure(s *schedtest.Scenario, in *config) {
 	alias := in
 	width := in.N
 	if in.Switch && width < 4 {
@@ -79,11 +79,11 @@ func configure(s *st.Scenario, in *config) {
 		alias.Slots[0] = width
 	}
 	count := width + in.Slots[1] + previous + alias.Slots[0]
-	s.Go("pick", func(a *st.Actor) { a.Choose("pick", count) })
+	s.Go("pick", func(a *schedtest.Actor) { a.Choose("pick", count) })
 }
 
 func TestCaseSetupBranches(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		for _, on := range []bool{false, true} {
 			for n := 1; n <= 5; n++ {
 				in := config{N: n, Switch: on, Slots: [2]int{3, 5}}
@@ -98,7 +98,7 @@ func TestCaseSetupBranches(t *testing.T) {
 				if width == 2 || on {
 					x = width
 				}
-				got := st.CheckCase(t, &in, configure, st.Options{Compact: true, Audit: true})
+				got := schedtest.CheckCase(t, &in, configure, schedtest.Options{Compact: true, Audit: true})
 				if !got.Complete || got.Runs != width+y+before+x || in.Slots != [2]int{3, 5} {
 					t.Fatal(in, got, width+y+before+x)
 				}
@@ -108,31 +108,31 @@ func TestCaseSetupBranches(t *testing.T) {
 }
 
 func TestCaseDynamicSetup(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		for i, setup := range []func(*st.Scenario, int){
-			func(s *st.Scenario, n int) {
+	schedtest.Run(t, func(t *testing.T) {
+		for i, setup := range []func(*schedtest.Scenario, int){
+			func(s *schedtest.Scenario, n int) {
 				if n > 0 {
-					s.Go("extra", func(*st.Actor) {})
+					s.Go("extra", func(*schedtest.Actor) {})
 				}
-				s.Go("always", func(*st.Actor) {})
+				s.Go("always", func(*schedtest.Actor) {})
 			},
-			func(s *st.Scenario, n int) {
+			func(s *schedtest.Scenario, n int) {
 				x := 1
 				for i := 0; i < n; i++ {
 					x++
 				}
-				s.Go("pick", func(a *st.Actor) { a.Choose("pick", x) })
+				s.Go("pick", func(a *schedtest.Actor) { a.Choose("pick", x) })
 			},
-			func(s *st.Scenario, n int) {
+			func(s *schedtest.Scenario, n int) {
 				p := new(int)
 				if n > 0 {
 					p = new(int)
 				}
-				s.Go("write", func(*st.Actor) { *p++ })
+				s.Go("write", func(*schedtest.Actor) { *p++ })
 			},
 		} {
 			for _, n := range []int{0, 2} {
-				m, err := st.CompileCase(n, setup)
+				m, err := schedtest.CompileCase(n, setup)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -143,7 +143,7 @@ func TestCaseDynamicSetup(t *testing.T) {
 				if i == 1 {
 					runs += n
 				}
-				got, err := m.Explore(st.Options{Exhaustive: true})
+				got, err := m.Explore(schedtest.Options{Exhaustive: true})
 				if m.Actors != actors || err != nil || !got.Complete || got.Runs != runs {
 					t.Fatal(i, n, m.Actors, got, err)
 				}
@@ -153,17 +153,17 @@ func TestCaseDynamicSetup(t *testing.T) {
 }
 
 func TestCaseSetupLoop(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		for _, n := range []int{0, 1, 2, 3} {
-			stats := st.CheckCase(t, n, func(s *st.Scenario, n int) {
+			stats := schedtest.CheckCase(t, n, func(s *schedtest.Scenario, n int) {
 				width := 1
 				for i := range 3 {
 					if n > i {
 						width = width*2 + offset(0)
 					}
 				}
-				s.Go("step", func(a *st.Actor) { a.Choose("pick", width) })
-			}, st.Options{})
+				s.Go("step", func(a *schedtest.Actor) { a.Choose("pick", width) })
+			}, schedtest.Options{})
 			if want := 2<<n - 1; stats.Runs != want {
 				t.Fatal(n, want, stats)
 			}
@@ -171,19 +171,19 @@ func TestCaseSetupLoop(t *testing.T) {
 	})
 }
 
-func workers(s *st.Scenario, n int) {
-	s.Group("worker", n, func(a *st.Actor) { a.Step("ready") })
+func workers(s *schedtest.Scenario, n int) {
+	s.Group("worker", n, func(a *schedtest.Actor) { a.Step("ready") })
 }
 
 func TestCaseSetupSize(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		var counts []int
 		for n := 1; n <= 64; n++ {
 			counts = append(counts, n)
 		}
 		// Reuse the compiled setup with a smaller group after the largest.
 		for _, n := range append(counts, 2) {
-			compile := st.CompileCase[int]
+			compile := schedtest.CompileCase[int]
 			if n > 3 {
 				// Check the initial offer without walking all 3^n states.
 				compile = fixturetest.CompileCaseProbe[int]
@@ -197,7 +197,7 @@ func TestCaseSetupSize(t *testing.T) {
 			}
 			if n <= 3 {
 				// Each worker has three states. Exclude the initial combination.
-				for _, opts := range []st.Options{{Exhaustive: true}, {Compact: true, Audit: true}} {
+				for _, opts := range []schedtest.Options{{Exhaustive: true}, {Compact: true, Audit: true}} {
 					got, err := m.Explore(opts)
 					if err != nil || !got.Complete || got.States != []int{2, 8, 26}[n-1] || opts.Exhaustive && got.Runs != []int{1, 6, 90}[n-1] {
 						t.Fatal(n, got, err)
@@ -206,7 +206,7 @@ func TestCaseSetupSize(t *testing.T) {
 			}
 		}
 		for _, n := range []int{0, -1, 65, 1024, int(^uint(0) >> 1)} {
-			if _, err := st.CompileCase(n, workers); err == nil || !strings.Contains(err.Error(), "setup_test.go:") {
+			if _, err := schedtest.CompileCase(n, workers); err == nil || !strings.Contains(err.Error(), "setup_test.go:") {
 				t.Fatal(n, err)
 			}
 		}
@@ -214,17 +214,17 @@ func TestCaseSetupSize(t *testing.T) {
 }
 
 func TestCaseSetupGroupAfterActor(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		for _, n := range []int{1, 2, 3} {
-			m, err := st.CompileCase(n, func(s *st.Scenario, n int) {
+			m, err := schedtest.CompileCase(n, func(s *schedtest.Scenario, n int) {
 				var mu sync.Mutex
 				var done [4]bool
-				s.Go("first", func(a *st.Actor) { done[a.Index()] = true })
+				s.Go("first", func(a *schedtest.Actor) { done[a.Index()] = true })
 				count := n
 				if n > 2 {
 					count = 1
 				}
-				s.Group("work", count, func(a *st.Actor) {
+				s.Group("work", count, func(a *schedtest.Actor) {
 					mu.Lock()
 					done[a.Index()] = true
 					mu.Unlock()
@@ -234,7 +234,7 @@ func TestCaseSetupGroupAfterActor(t *testing.T) {
 			if err != nil || m.Actors != []int{2, 3, 2}[n-1] {
 				t.Fatal(n, m.Actors, err)
 			}
-			for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
+			for _, opts := range []schedtest.Options{{}, {Compact: true, Audit: true}, {Reduction: schedtest.ReductionDPOR, Verify: true}} {
 				if stats, err := m.Explore(opts); err != nil || !stats.Complete {
 					t.Fatal(n, stats, err)
 				}
@@ -243,22 +243,22 @@ func TestCaseSetupGroupAfterActor(t *testing.T) {
 	})
 }
 
-func namedActors(s *st.Scenario, name string) {
-	s.Go(name, func(*st.Actor) {})
-	s.Group(name, 2, func(*st.Actor) {})
+func namedActors(s *schedtest.Scenario, name string) {
+	s.Go(name, func(*schedtest.Actor) {})
+	s.Group(name, 2, func(*schedtest.Actor) {})
 }
 
 func TestCaseActorNames(t *testing.T) {
-	st.Run(t, func(t *testing.T) {
-		first, err := st.CompileCase("first", namedActors)
+	schedtest.Run(t, func(t *testing.T) {
+		first, err := schedtest.CompileCase("first", namedActors)
 		if err != nil {
 			t.Fatal(err)
 		}
-		second, err := st.CompileCase("", namedActors)
+		second, err := schedtest.CompileCase("", namedActors)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for i, m := range []st.Compiled{first, second} {
+		for i, m := range []schedtest.Compiled{first, second} {
 			for id, want := range [][]string{{"first", "first[0]", "first[1]"}, {"actor0", "[0]", "[1]"}}[i] {
 				if label, n := m.Offer(m.Initial, id); label != want || n != 1 {
 					t.Fatal(id, label, n, want)
@@ -267,7 +267,7 @@ func TestCaseActorNames(t *testing.T) {
 					t.Fatal(site, want)
 				}
 			}
-			m.Search(t, st.Options{Compact: true, Audit: true})
+			m.Search(t, schedtest.Options{Compact: true, Audit: true})
 		}
 	})
 }

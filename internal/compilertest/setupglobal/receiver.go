@@ -1,6 +1,6 @@
 package setupglobal
 
-import st "github.com/loov/schedtest"
+import "github.com/loov/schedtest"
 
 type stamp[T ~int] struct{ n T }
 
@@ -17,8 +17,8 @@ func pushOnce() { new(stamp[int]).push(mark()) }
 
 // The receiver and the parameter are unused, but evaluating the
 // argument must still run once, before the method body.
-func Push(s *st.Scenario) {
-	s.Go("write", func(a *st.Actor) {
+func Push(s *schedtest.Scenario) {
+	s.Go("write", func(a *schedtest.Actor) {
 		for range 2 {
 			new(stamp[int]).push(mark())
 			a.Step("between")
@@ -37,16 +37,16 @@ func (p *stamp[T]) closeOver() {
 	f()
 }
 
-func ReadsReceiver(s *st.Scenario) {
-	s.Go("read", func(*st.Actor) { new(stamp[int]).read() })
+func ReadsReceiver(s *schedtest.Scenario) {
+	s.Go("read", func(*schedtest.Actor) { new(stamp[int]).read() })
 }
 
-func CapturesReceiver(s *st.Scenario) {
-	s.Go("read", func(*st.Actor) { new(stamp[int]).closeOver() })
+func CapturesReceiver(s *schedtest.Scenario) {
+	s.Go("read", func(*schedtest.Actor) { new(stamp[int]).closeOver() })
 }
 
-func ReusesReceiver(s *st.Scenario) {
-	s.Go("write", func(*st.Actor) {
+func ReusesReceiver(s *schedtest.Scenario) {
+	s.Go("write", func(*schedtest.Actor) {
 		p := new(stamp[int])
 		q := p
 		p.push(0)
@@ -54,8 +54,8 @@ func ReusesReceiver(s *st.Scenario) {
 	})
 }
 
-func StoredReceiver(s *st.Scenario) {
-	s.Go("write", func(*st.Actor) {
+func StoredReceiver(s *schedtest.Scenario) {
+	s.Go("write", func(*schedtest.Actor) {
 		p := &stamp[int]{n: 2}
 		p.push(0)
 	})
@@ -63,6 +63,6 @@ func StoredReceiver(s *st.Scenario) {
 
 func helperRead() { new(stamp[int]).read() }
 
-func ReadsInHelper(s *st.Scenario) {
-	s.Go("read", func(*st.Actor) { helperRead() })
+func ReadsInHelper(s *schedtest.Scenario) {
+	s.Go("read", func(*schedtest.Actor) { helperRead() })
 }
