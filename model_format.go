@@ -352,19 +352,19 @@ func checkPadding(format string, values []any) bool {
 			arg = int(n) - 1
 		}, func() int64 {
 			if arg >= len(values) {
-				return 0
+				return -1
 			}
 			x := reflect.ValueOf(values[arg])
 			arg++
 			// fmt treats larger dynamic widths as invalid.
 			if x.CanInt() {
 				if n := x.Int(); n >= -1e6 && n <= 1e6 {
-					return max(n, -n)
+					return n
 				}
 			} else if x.CanUint() && x.Uint() <= 1e6 {
 				return int64(x.Uint())
 			}
-			return 0
+			return -1
 		})
 		if !valid {
 			return false
@@ -379,9 +379,14 @@ func checkPadding(format string, values []any) bool {
 		if arg < len(values) {
 			switch x := values[arg].(type) {
 			case string:
-				width = max(width, int64(len(x)))
+				width = max(width, int64(len(formatPrefix(x, format[i], prec))))
 			case error:
-				width = max(width, prec, int64(len(x.Error())))
+				if strings.IndexByte("vsqxX", format[i]) >= 0 {
+					width = max(width, int64(len(formatPrefix(x.Error(), format[i], prec))))
+				} else {
+					// A numeric verb can format the underlying Errno.
+					width = max(width, prec)
+				}
 			default:
 				width = max(width, prec)
 			}
@@ -391,6 +396,25 @@ func checkPadding(format string, values []any) bool {
 		}
 	}
 	return true
+}
+
+// formatPrefix applies string precision before estimating the output.
+// Hex precision counts bytes. Other text verbs count runes, and a
+// negative dynamic precision leaves the operand intact.
+func formatPrefix(text string, verb byte, prec int64) string {
+	if prec < 0 || prec >= int64(len(text)) {
+		return text
+	}
+	if verb == 'x' || verb == 'X' {
+		return text[:prec]
+	}
+	for i := range text {
+		if prec == 0 {
+			return text[:i]
+		}
+		prec--
+	}
+	return text
 }
 
 // formatFields leaves i at the verb. Both operand selection and the
@@ -425,6 +449,7 @@ func formatFields(format string, i *int, index func(int64), star func() int64) (
 	indexed := position()
 	if take('*') {
 		width = star()
+		width = max(width, -width)
 		indexed = false
 	} else {
 		// In %[1]2s and %[1].2s fmt prints BADINDEX without taking
@@ -435,6 +460,7 @@ func formatFields(format string, i *int, index func(int64), star func() int64) (
 			index(0)
 		}
 	}
+	precision = -1
 	if *i+1 < len(format) && take('.') {
 		if indexed {
 			index(0)

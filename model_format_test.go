@@ -200,3 +200,27 @@ func TestAssertionIncompleteIndex(t *testing.T) {
 		}
 	}
 }
+
+func TestFormatTruncatedOperand(t *testing.T) {
+	text := strings.Repeat("α", maxText/2)
+	for _, tt := range []struct {
+		format string
+		values []any
+		want   string
+	}{
+		{"a%.1s", []any{text}, "aα"},
+		{"a%.*v", []any{1, text}, "aα"},
+		{"a%.s", []any{text}, "a"},
+		{"a%.1q", []any{errors.New(text)}, "a\"α\""},
+		{"a%.1x", []any{text}, "ace"},
+		{"a%.[1]*[2]s %[2]s", []any{1, "αβ"}, "aα αβ"},
+		{"a%.*s", []any{-1, "αβ"}, "a%!(BADPREC)αβ"},
+	} {
+		t.Run(tt.format, func(t *testing.T) {
+			var got string
+			if !withinLimits(func() { got = checkedSprintf(tt.format, tt.values) }) || got != tt.want {
+				t.Fatalf("got %.60q, want %q", got, tt.want)
+			}
+		})
+	}
+}
