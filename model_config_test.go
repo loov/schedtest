@@ -7,9 +7,16 @@ import (
 	"testing"
 )
 
-func plainOperation()  {}
-func lockedOperation() { var mu sync.Mutex; mu.Lock(); mu.Unlock() } //nolint:staticcheck // The directive check looks for the lock.
-func otherOperation()  {}
+func plainOperation() {}
+
+func lockedOperation() {
+	var mu sync.Mutex
+	mu.Lock()
+	//lint:ignore SA2001 The directive check looks for the lock.
+	mu.Unlock()
+}
+
+func otherOperation() {}
 
 func TestDirectiveReplacementChain(t *testing.T) {
 	cfg := ModelConfig{Replace: map[string]string{

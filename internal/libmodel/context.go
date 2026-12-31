@@ -1,3 +1,5 @@
+//lint:file-ignore U1000 The compiler looks up these closures by name.
+
 package libmodel
 
 import "context"

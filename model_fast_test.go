@@ -116,8 +116,7 @@ func TestBranchBudget(t *testing.T) {
 	s := managed(m).view(m.Initial).fork(0)
 	v := executor{image: s, t: &s.actors[0]}
 	f := v.t.top()
-	var branch int
-	branch = slices.IndexFunc(f.code, func(ins ssa.Instruction) bool { _, ok := ins.(*ssa.If); return ok })
+	branch := slices.IndexFunc(f.code, func(ins ssa.Instruction) bool { _, ok := ins.(*ssa.If); return ok })
 	if branch < 0 {
 		t.Fatal("missing branch")
 	}
@@ -180,10 +179,12 @@ func TestUnusedIndexStride(t *testing.T) {
 				var p *[1]huge
 				switch a.Choose("path", 2) {
 				case 2:
+					//lint:ignore SA4022 Keep the unreachable index operation in SSA.
 					if &xs[0] != nil {
 						panic("slice")
 					}
 				case 3:
+					//lint:ignore SA4022 Keep the unreachable index operation in SSA.
 					if &p[0] != nil {
 						panic("array")
 					}

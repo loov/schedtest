@@ -299,7 +299,7 @@ func (c *campaign[S]) visitBudget(state S, last, used int, key uint64) (bool, er
 		f := &c.Frames[depth]
 		*f = cursor{Choices: f.Choices[:0]}
 		for _, a := range offered {
-			f.Choices = append(f.Choices, branch{a.Choice, a.Count})
+			f.Choices = append(f.Choices, branch(a))
 		}
 	}
 	f := &c.Frames[depth]

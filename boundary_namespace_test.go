@@ -1,3 +1,5 @@
+//lint:file-ignore U1000 These declarations reserve names in the compiled test package.
+
 package schedtest_test
 
 // The internal tests of schedtest place their lookup in the external

@@ -91,7 +91,7 @@ func TestCompiledJournalReuse(t *testing.T) {
 // the capacity boundary, then repeat with enough room for every key.
 func TestCompiledCopyReuse(t *testing.T) {
 	type state struct {
-		pad          [129]byte
+		_            [129]byte
 		depth, value int
 	}
 	m := Machine[state]{

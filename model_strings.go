@@ -102,15 +102,16 @@ var stringFunctions = map[string]wordOperation{
 	"strings.IndexAny":    {total, textIndex(strings.IndexAny)},
 	"strings.Count":       {total, textIndex(strings.Count)},
 	"strings.Compare":     {total, textIndex(strings.Compare)},
-	"strings.Title":       {partial, textMap(strings.Title)}, //nolint:staticcheck // Match callers of the legacy API, including Go's JSON tests.
-	"strings.ToLower":     {partial, textMap(strings.ToLower)},
-	"strings.ToUpper":     {partial, textMap(strings.ToUpper)},
-	"strings.TrimSpace":   {total, textMap(strings.TrimSpace)},
-	"strings.Trim":        {total, textJoin(strings.Trim)},
-	"strings.TrimLeft":    {total, textJoin(strings.TrimLeft)},
-	"strings.TrimRight":   {total, textJoin(strings.TrimRight)},
-	"strings.TrimPrefix":  {total, textJoin(strings.TrimPrefix)},
-	"strings.TrimSuffix":  {total, textJoin(strings.TrimSuffix)},
+	//lint:ignore SA1019 Match callers of strings.Title, including Go's JSON tests.
+	"strings.Title":      {partial, textMap(strings.Title)},
+	"strings.ToLower":    {partial, textMap(strings.ToLower)},
+	"strings.ToUpper":    {partial, textMap(strings.ToUpper)},
+	"strings.TrimSpace":  {total, textMap(strings.TrimSpace)},
+	"strings.Trim":       {total, textJoin(strings.Trim)},
+	"strings.TrimLeft":   {total, textJoin(strings.TrimLeft)},
+	"strings.TrimRight":  {total, textJoin(strings.TrimRight)},
+	"strings.TrimPrefix": {total, textJoin(strings.TrimPrefix)},
+	"strings.TrimSuffix": {total, textJoin(strings.TrimSuffix)},
 	"strings.ReplaceAll": {partial, func(v *executor, a words) int64 {
 		return replace(v, "strings.ReplaceAll", a, -1)
 	}},

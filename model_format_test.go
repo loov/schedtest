@@ -101,10 +101,12 @@ func TestJoinedFormatOperands(t *testing.T) {
 			const extra = "custom%!(EXTRA *errors.joinError=x)"
 			switch a.Choose("operation", 6) {
 			case 0:
+				//lint:ignore SA5009 Check the diagnostic for the extra operand.
 				if got := fmt.Sprintf(f, formattedError(1), joined); got != extra {
 					a.Fatal(got)
 				}
 			case 1:
+				//lint:ignore SA5009 Check the diagnostic for the extra operand.
 				if got := fmt.Errorf(f, formattedError(1), joined).Error(); got != extra {
 					a.Fatal(got)
 				}

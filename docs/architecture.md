@@ -292,9 +292,13 @@ the journal tracks it separately.
 
 ## Checks for changes
 
-Run `make ci` for the build, vet, a small set of tests and a consumer
-test of the module zip. The zip check uses committed files from `HEAD`.
-The GitHub workflow runs only these checks and only on manual dispatch.
+Run `make ci` for the build, vet, Staticcheck, a small set of tests and a
+consumer test of the module zip. The zip check uses committed files from
+`HEAD`. The GitHub workflow runs only these checks on manual dispatch.
+
+Run `make staticcheck` to check the host and compiled child together.
+It skips `internal/compilertest` and `internal/modeltest`, which contain
+programs that deliberately trigger diagnostics.
 
 Run `make test` for the full suite, including differential seeds and
 small exhaustive comparisons. [Compiler tests](../internal/compilertest/)

@@ -807,11 +807,13 @@ func TestLaneSiteIdentity(t *testing.T) {
 	scan := &laneScan{Facts: lane.NewFacts(), objects: map[laneAllocation]*lane.Object{}}
 	b := &laneBody{laneScan: scan}
 	x, y := new(ssa.Alloc), new(ssa.Alloc)
-	if b.object(x) == b.object(y) || b.object(x) != b.object(x) {
+	obj := b.object(x)
+	if obj == b.object(y) || obj != b.object(x) {
 		t.Fatal("allocation sites conflated")
 	}
 	a, c := new(ssa.Call), new(ssa.Call)
-	if scan.ChoiceID(a) == scan.ChoiceID(c) || scan.ChoiceID(a) != scan.ChoiceID(a) {
+	id := scan.ChoiceID(a)
+	if id == scan.ChoiceID(c) || id != scan.ChoiceID(a) {
 		t.Fatal("choice sites conflated")
 	}
 }

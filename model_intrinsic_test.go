@@ -427,7 +427,7 @@ func intrinsicArguments(s *Scenario) {
 		m.Store(own, 1)
 
 		_ = context.WithoutCancel(ctx).Value(number)
-		_ = context.WithValue(ctx, 1, own)
+		_ = context.WithValue(ctx, syscall.Errno(1), own)
 		_ = context.Cause(ctx)
 		cancel(own)
 		_ = context.Cause(ctx)

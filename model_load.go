@@ -438,7 +438,8 @@ func exportReader(f io.Reader) (io.Reader, error) {
 	} else if string(start) != archive {
 		return r, nil
 	}
-	return gcexportdata.NewReader(r) //nolint:staticcheck // Nothing else extracts the data from an archive.
+	//lint:ignore SA1019 Go 1.27 still produces archives.
+	return gcexportdata.NewReader(r)
 }
 
 // check parses and type-checks a package before creating its SSA

@@ -75,7 +75,7 @@ func TestSnapshotLargeFailure(t *testing.T) {
 
 func TestInternLimit(t *testing.T) {
 	p := &modelExecution{strings: map[string]int64{}, textBytes: maxInternedText - 1}
-	if p.str("x") != p.str("x") || p.textBytes != maxInternedText {
+	if id := p.str("x"); id != p.str("x") || p.textBytes != maxInternedText {
 		t.Fatal("charged a duplicate string")
 	}
 	defer func() {
