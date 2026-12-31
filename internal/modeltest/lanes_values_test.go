@@ -85,6 +85,8 @@ func s%d(s *schedtest.Scenario) {
 var valueBodies = map[string][][3]string{
 	// A variable can still have its zero value.
 	"zero": {
+		{"var empty []int", "", "x := empty; if later { x = slots }; check(!later && i == len(x)+1)"},
+		{"var empty []int", "", "x := empty; if later { x = slots }; check(!later && i == cap(x)+1)"},
 		{"", "", "var x []int; if later { x = slots }; check(!later && i == len(x)+1)"},
 		{"", "", "var x []int; if later { x = slots }; check(!later && i == len(x[0:])+1)"},
 		{"", "", "var x []int; if later { x = slots }; check(!later && i == cap(x)+1)"},

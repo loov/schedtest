@@ -442,12 +442,19 @@ func (c *laneScan) known(vals []int64, t types.Type) *lane.Fact {
 	return c.Intern(c.typed(*c.fixedValue(vals, t), t))
 }
 
+// A nil slice contributes a possible length of zero at a join. A nil
+// pointer, in contrast, cannot contribute a successful dereference.
+func (c *laneScan) nilValue(t types.Type) *lane.Fact {
+	_, slice := t.Underlying().(*types.Slice)
+	return c.Intern(lane.Fact{Null: true, Empty: slice})
+}
+
 func (c *laneScan) fixedValue(vals []int64, t types.Type) *lane.Fact {
 	zero := !slices.ContainsFunc(vals, func(x int64) bool { return x != 0 })
 	switch u := t.Underlying().(type) {
 	case *types.Pointer:
 		if zero {
-			return c.Intern(lane.Fact{Null: true})
+			return c.nilValue(t)
 		}
 		if c.traceKind(u.Elem()) == traceHandle {
 			return c.Intern(lane.Fact{Values: vals})
@@ -461,7 +468,7 @@ func (c *laneScan) fixedValue(vals []int64, t types.Type) *lane.Fact {
 			break // the function that cancels a context
 		}
 		if zero {
-			return c.Intern(lane.Fact{Null: true})
+			return c.nilValue(t)
 		}
 		if fn, free := c.closureOf(vals); fn != nil {
 			return c.Intern(lane.Fact{Values: vals, Closure: fn, Free: free})
@@ -471,7 +478,7 @@ func (c *laneScan) fixedValue(vals []int64, t types.Type) *lane.Fact {
 		}
 	case *types.Slice, *types.Map, *types.Struct:
 		if _, record := u.(*types.Struct); zero && !record {
-			return c.Intern(lane.Fact{Null: true})
+			return c.nilValue(t)
 		}
 		if !slices.Contains(vals, 0) && special(t) == "" {
 			return c.Intern(lane.Fact{Values: vals})
@@ -703,10 +710,8 @@ func (b *laneBody) value(x ssa.Value) *lane.Fact {
 			if t.Info()&types.IsInteger != 0 && x.Value != nil {
 				return b.number(b.constant(x))
 			}
-		case *types.Pointer, *types.Signature, *types.Map, *types.Chan, *types.Interface:
-			return b.Intern(lane.Fact{Null: true})
-		case *types.Slice:
-			return b.Intern(lane.Fact{Null: true, Empty: true})
+		case *types.Pointer, *types.Signature, *types.Map, *types.Chan, *types.Interface, *types.Slice:
+			return b.nilValue(t)
 		case *types.Struct:
 			return b.Structured(b.zero(nil, t, 0))
 		}
@@ -730,7 +735,7 @@ func (b *laneBody) zero(parts []lane.Part, t *types.Struct, at int64) []lane.Par
 		next := at + offset(t, i)
 		switch f := t.Field(i).Type().Underlying().(type) {
 		case *types.Pointer:
-			parts = append(parts, lane.Part{At: next, Fact: b.Intern(lane.Fact{Null: true})})
+			parts = append(parts, lane.Part{At: next, Fact: b.nilValue(f)})
 		case *types.Struct:
 			parts = b.zero(parts, f, next)
 		}
@@ -1265,13 +1270,11 @@ func (b *laneBody) orZero(f, ptr *lane.Fact, t types.Type) *lane.Fact {
 				return
 			}
 		}
-		// A nil pointer, map or function needs no look, see join.
-		_, list := t.Underlying().(*types.Slice)
-		zero := b.Intern(lane.Fact{Null: true, Empty: list})
-		if _, basic := t.Underlying().(*types.Basic); basic {
-			zero = b.number(0)
-		}
 		if !p.HoldsIndex() && ptr.Object.Unset(ptr.Offset, at) {
+			zero := b.nilValue(t)
+			if _, basic := t.Underlying().(*types.Basic); basic {
+				zero = b.number(0)
+			}
 			p, _ = b.Join(p, zero)
 		}
 		parts = append(parts, lane.Part{At: at, Fact: p})
@@ -1400,7 +1403,7 @@ func (b *laneBody) indexAddr(x *ssa.IndexAddr) *lane.Fact {
 	}
 	switch {
 	case coll.Null:
-		return b.Intern(lane.Fact{Null: true}) // using it panics
+		return b.nilValue(x.Type()) // using it panics
 	case index.HoldsIndex():
 		if addrs == nil || b.relate(addrs, size) == unrelated {
 			if addrs != nil && b.namesLanes(addrs) {
