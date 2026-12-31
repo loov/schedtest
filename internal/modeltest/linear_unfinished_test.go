@@ -52,7 +52,7 @@ func TestUnfinishedCall(t *testing.T) {
 				t.Errorf("%s, mode %v: %v, want %q", name, mode, err, want)
 				continue
 			}
-			if r, issue := m.ReplayNative(t, err); issue != nil || !strings.Contains(r.Native.Error(), want) {
+			if r, issue := m.ReplayNative(t, err); issue != nil || !r.Reproduced || r.Native == nil || !strings.Contains(r.Native.Error(), want) {
 				t.Errorf("%s, mode %v: native replay %+v, %v", name, mode, r, issue)
 			}
 		}
