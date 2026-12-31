@@ -311,3 +311,28 @@ func TestReplayNativePanicOrigin(t *testing.T) {
 		}
 	}
 }
+
+type badHistoryText int
+
+func (x badHistoryText) String() string { panic(x) }
+
+func TestHistoryFormatting(t *testing.T) {
+	step := func(int, badHistoryText) (int, badHistoryText) { return 0, 1 }
+	setup := func(s *schedtest.Scenario, h *schedtest.History[badHistoryText, badHistoryText]) {
+		s.Go("op", func(*schedtest.Actor) { h.End(h.Begin(1), 2) })
+	}
+	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference} {
+		m, err := schedtest.CompileLinear(schedtest.ModelConfig{Mode: mode}, 0, step, setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, failure := m.Explore(schedtest.Options{})
+		if _, ok := errors.AsType[schedtest.Violation](failure); !ok {
+			t.Fatal(mode, failure)
+		}
+		r, err := m.ReplayNative(t, failure)
+		if _, ok := errors.AsType[schedtest.Violation](r.Native); err != nil || !r.Reproduced || !ok {
+			t.Fatal(mode, r, err)
+		}
+	}
+}

@@ -89,10 +89,7 @@ func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S
 	}
 	check := func(calls []Operation[I, O]) error {
 		_, err := Linearize(initial, calls, step)
-		if err != nil {
-			return fmt.Errorf("%w: %+v", err, calls)
-		}
-		return nil
+		return historyError(err, calls)
 	}
 	p := m.model
 	names := cfg.replacementNames()
@@ -167,9 +164,15 @@ func linearTerminal[S comparable, I any, O comparable](plan Machine[ModelState],
 				_, err = Linearize(initial, p.calls, step)
 			}
 		}
-		if err != nil {
-			return fmt.Errorf("%w: %+v", err, p.calls)
-		}
+		return historyError(err, p.calls)
+	}
+}
+
+// A panic in a String method must not replace the original violation
+// when either runner reports the complete history.
+func historyError[I any, O comparable](err error, calls []Operation[I, O]) error {
+	if err == nil {
 		return nil
 	}
+	return fmt.Errorf("%w: %s", err, formatValue("%+v", calls))
 }
