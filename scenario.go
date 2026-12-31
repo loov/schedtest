@@ -137,22 +137,15 @@ func (p Plan[Snapshot]) replay(t *testing.T, o Options) (Stats, error) {
 		if p.Terminal != nil {
 			r.final = func() error { return p.Terminal(current) }
 		}
-		if p.CheckTransition == nil {
-			p.Setup(r, p.Initial, func(s Snapshot) error {
-				current = s
-				if p.Check != nil {
-					return p.Check(s)
-				}
-				return nil
-			})
-			return
-		}
 		before := p.Initial
 		var choice Choice
 		p.Setup(r, p.Initial, func(s Snapshot) error {
 			current = s
 			return p.checkStep(before, choice, s)
 		})
+		if p.CheckTransition == nil {
+			return
+		}
 		observe := r.Before
 		r.Before = func(c Choice) {
 			before, choice = current, c
