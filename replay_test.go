@@ -3,6 +3,7 @@ package schedtest
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -610,6 +611,39 @@ func TestReplayResolvedWitness(t *testing.T) {
 		r := m.newReplay(Options{MaxSteps: 1})
 		if err := r.run(make([]Choice, 1000)); !has[pathLimit](err) || calls != want || len(r.path) != 1 {
 			t.Errorf("eventually %v: calls %d, path %d, err %v", eventually, calls, len(r.path), err)
+		}
+	}
+}
+
+// A terminal callback can return or panic with the same error type the
+// progress checker uses. Only a genuine progress witness extends replay.
+func TestReplayProgressPayloadAtLimit(t *testing.T) {
+	for _, payload := range []error{ProgressError{-1}, fmt.Errorf("terminal: %w", ProgressError{-1})} {
+		for _, panics := range []bool{false, true} {
+			m := Machine[int]{Actors: 1,
+				Offer: func(s, a int) (string, int) {
+					if s < 2 {
+						return "next", 1
+					}
+					return "", 0
+				},
+				Resume:     func(s int, c Choice) int { return s + 1 },
+				Eventually: func(int) bool { return false },
+				Terminal: func(int) error {
+					if panics {
+						panic(payload)
+					}
+					return payload
+				},
+			}
+			for range 2 {
+				stats, err := m.Explore(Options{MaxSteps: 1, Schedule: "0,0"})
+				if !errors.Is(err, pathLimit(1)) || stats.Steps != 1 {
+					t.Errorf("panic=%v %v: %d steps, %v", panics, payload, stats.Steps, err)
+				}
+				m.Responses = []Response[int]{{"done", func(int) bool { return true }, m.Eventually}}
+				m.Eventually = nil
+			}
 		}
 	}
 }

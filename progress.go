@@ -427,9 +427,9 @@ func (a Action) matches(c Choice) bool {
 }
 
 func progressFailure(err error) bool {
-	if has[ProgressError](err) {
-		return true
+	// A callback can panic with a ProgressError as its payload.
+	if p, ok := find[*panicFailure](err); ok {
+		return p.fairAction
 	}
-	p, ok := find[*panicFailure](err)
-	return ok && p.fairAction
+	return has[ProgressError](err)
 }

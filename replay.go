@@ -83,7 +83,12 @@ func (r *replay[S]) progressWitness(rest []Choice) (err error) {
 			return nil
 		}
 	}
-	return r.end()
+	// A terminal callback may itself return a ProgressError. Only the
+	// progress checks below can justify extending the original path.
+	if err := r.expandEnd(); err != nil {
+		return nil
+	}
+	return r.checkProgress()
 }
 
 // start checks the conditions that a search evaluates in the initial state.
@@ -141,23 +146,31 @@ func (r *replay[S]) step(c Choice) (err error) {
 // then the progress conditions of the whole path.
 func (r *replay[S]) end() (err error) {
 	defer catchPanic(&err)
-	offers, err := r.m.expand(nil, &r.state)
-	r.open = len(offers) > 0
-	if err != nil {
+	if err := r.expandEnd(); err != nil {
 		return sound(err)
 	}
-	if r.due {
-		if err := r.m.progressEnd(r.path, r.states, r.opts); err != nil {
-			return err
-		}
-	}
-	if err := r.responses(); err != nil {
+	if err := r.checkProgress(); err != nil {
 		return err
 	}
 	if n := r.opts.MaxSteps; n > 0 && (len(r.path) > n || len(r.path) == n && r.open) {
 		return pathLimit(n)
 	}
 	return nil
+}
+
+func (r *replay[S]) expandEnd() error {
+	offers, err := r.m.expand(nil, &r.state)
+	r.open = len(offers) > 0
+	return err
+}
+
+func (r *replay[S]) checkProgress() error {
+	if r.due {
+		if err := r.m.progressEnd(r.path, r.states, r.opts); err != nil {
+			return err
+		}
+	}
+	return r.responses()
 }
 
 func (r *replay[S]) pending() bool {
