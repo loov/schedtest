@@ -9,7 +9,9 @@ import (
 // pass because of that.
 func TestWorkLimitSteps(t *testing.T) {
 	const head = "package p\nimport \"sync\"\ntype inner struct{k int;p *int}\ntype box struct{mu sync.Mutex;n int;in inner;s []int}\ntype outer struct{in *box;mu sync.Mutex}\nvar mu sync.Mutex;var rw sync.RWMutex;var n int;var app=struct{store *box}{new(box)}\nfunc release(l sync.Locker){l.Unlock()}\nfunc(x *box) unlock(){x.mu.Unlock()}\n"
+	const promoted = "type node struct{};func(n *node) ok()bool{return n!=nil};type root struct{mu sync.Mutex;*node}\n"
 	for _, tt := range []struct{ cond, body string }{
+		{"func()bool{f:=(*root).ok;return f(z)}()", "z.mu.Lock();z.node=&node{};z.mu.Unlock()"},
 		{"n>0", "mu.Lock();n++;mu.Unlock()"},
 		{"n>0", "mu.Lock();n++;l:=&mu;l.Unlock()"},
 		{"n>0", "rw.Lock();n++;release(&rw)"},
@@ -23,7 +25,7 @@ func TestWorkLimitSteps(t *testing.T) {
 		{"func()bool{return x.n>0&&n>0}()", "mu.Lock();n++;l:=&mu;l.Unlock()"},
 	} {
 		t.Run(tt.cond+" "+tt.body, func(t *testing.T) {
-			src := head + "//schedtest:ensures " + tt.cond + "\nfunc f(x *box,y *outer){" + tt.body + "}\n"
+			src := head + promoted + "//schedtest:ensures " + tt.cond + "\nfunc f(x *box,y *outer,z *root){" + tt.body + "}\n"
 			atLimit := 0
 			for left := range 3000 {
 				c := checked(t, "p", []string{"p.go"}, []string{src})

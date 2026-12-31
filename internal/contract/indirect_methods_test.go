@@ -1,6 +1,9 @@
 package contract
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestLauncherFields(t *testing.T) {
 	const prefix = "type job struct{start func(func())}\n" + guardedSlice + "x.a[0]++;var wg sync.WaitGroup;"
@@ -39,6 +42,13 @@ func TestPromotedMethodExpressionReads(t *testing.T) {
 		{"f:=(*box).ok;_=f;g:=func(*box)bool{return true};return g(x)", false},
 	} {
 		checkGuard(t, prefix+tt.body+end, tt.want)
+	}
+
+	d := maxSelections + 1
+	body := "f:=" + strings.Repeat("[]", d) + "func(*box)bool" + strings.Repeat("{", d) + "(*box).ok" + strings.Repeat("}", d) + ";return f" + strings.Repeat("[0]", d) + "(x)"
+	_, err := rewrite(t, "", decls+prefix+body+end+"}\n")
+	if err == nil || !strings.Contains(err.Error(), "too many nested selections") {
+		t.Fatalf("deep method expression: %v", err)
 	}
 }
 

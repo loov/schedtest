@@ -206,7 +206,10 @@ func (c *Rewriter) calledMethods(x ast.Expr, info *types.Info) map[*ast.Selector
 		if sel.Kind() != types.MethodExpr {
 			continue
 		}
-		local := bindFuncs(&Rewriter{info: info, pkg: c.pkg}, nil, x)
+		// Contract bindings are local, but the analysis limit is per package.
+		scope := &Rewriter{info: info, pkg: c.pkg}
+		scope.work, scope.deep = c.work, c.deep
+		local := bindFuncs(scope, nil, x)
 		called := make(map[*ast.SelectorExpr]bool)
 		record := func(target ast.Expr, _ int) {
 			if s, ok := target.(*ast.SelectorExpr); ok {
@@ -226,6 +229,15 @@ func (c *Rewriter) calledMethods(x ast.Expr, info *types.Info) map[*ast.Selector
 						}
 					}
 				})
+			}
+		}
+		c.work, c.deep = local.work, local.deep
+		if c.exhausted() {
+			// A partial search cannot rule out any method call.
+			for x, sel := range info.Selections {
+				if sel.Kind() == types.MethodExpr {
+					called[x] = true
+				}
 			}
 		}
 		return called
