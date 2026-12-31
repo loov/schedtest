@@ -53,19 +53,23 @@ var asserts = func() map[string]struct {
 	return list
 }()
 
-// foreignArg is a value that code of another package receives and the
-// interface that it receives it as.
+// foreignArg is a value that code of another package receives.
 type foreignArg struct {
-	iface *types.Interface
+	iface *types.Interface // nil for a callback of known signature
 	typ   types.Type
 }
 
-// foreignMethods returns the methods of this package that fn, a function of
-// another package, may call on the arguments of call. id names fn and holds
-// its type arguments.
-func (s *source) foreignMethods(call *ast.CallExpr, fn *types.Func, id *ast.Ident) []*types.Func {
+type foreignTargets struct {
+	methods   []*types.Func
+	callbacks []types.Type
+	opaque    bool // an interface may hold callbacks of any signature
+}
+
+// foreignCalls collects the local methods and callbacks that fn can
+// invoke through its arguments. id names fn and holds its type arguments.
+func (s *source) foreignCalls(call *ast.CallExpr, fn *types.Func, id *ast.Ident, targets *foreignTargets) {
 	if fn.Pkg() == nil || fn.Pkg() == s.pkg {
-		return nil
+		return
 	}
 	known, listed := asserts[fn.Pkg().Path()]
 	plain := false // the function prints each value with the verb %v
@@ -73,8 +77,17 @@ func (s *source) foreignMethods(call *ast.CallExpr, fn *types.Func, id *ast.Iden
 	case "fmt", "log", "testing":
 		plain = !strings.HasSuffix(fn.Name(), "f")
 	}
-	var found []*types.Func
-	for _, arg := range s.foreignArgs(call, fn, id) {
+	args := s.foreignArgs(call, fn, id)
+	if recv := fn.Signature().Recv(); !listed && recv != nil {
+		args = append(args, elementArgs(recv.Type(), map[types.Type]bool{})...)
+	}
+	for _, arg := range args {
+		if arg.iface == nil {
+			if !listed {
+				targets.callbacks = append(targets.callbacks, arg.typ)
+			}
+			continue
+		}
 		wanted := func(m *types.Func) bool {
 			for want := range arg.iface.Methods() {
 				if m.Id() == want.Id() && gosource.MayMatchMethod(m.Signature(), want.Signature()) {
@@ -88,15 +101,15 @@ func (s *source) foreignMethods(call *ast.CallExpr, fn *types.Func, id *ast.Iden
 			return slices.Contains(known.methods, assertion{m.Name(), sig.Params().Len(), sig.Results().Len()})
 		}
 		add := func(m *types.Func) {
-			if m = m.Origin(); m.Pkg() == s.pkg && wanted(m) && !slices.Contains(found, m) {
-				found = append(found, m)
+			if m = m.Origin(); m.Pkg() == s.pkg && wanted(m) && !slices.Contains(targets.methods, m) {
+				targets.methods = append(targets.methods, m)
 			}
 		}
 		if fn.Pkg().Path() == "encoding/json" && arg.iface.Empty() {
 			// The others are readers and writers.
 			s.jsonMethods(fn, arg.typ, func(m *types.Func) {
-				if m = m.Origin(); m.Pkg() == s.pkg && !slices.Contains(found, m) {
-					found = append(found, m)
+				if m = m.Origin(); m.Pkg() == s.pkg && !slices.Contains(targets.methods, m) {
+					targets.methods = append(targets.methods, m)
 				}
 			})
 			continue
@@ -110,6 +123,11 @@ func (s *source) foreignMethods(call *ast.CallExpr, fn *types.Func, id *ast.Iden
 				return
 			}
 			opened[t] = true
+			if !listed {
+				// A foreign struct hidden by an interface can hold
+				// a callback in a field that we cannot see.
+				targets.opaque = true
+			}
 			for _, held := range s.holds(t) {
 				visit(types.NewPointer(held), true)
 				if implements(types.NewMethodSet(held), t) {
@@ -155,6 +173,7 @@ func (s *source) foreignMethods(call *ast.CallExpr, fn *types.Func, id *ast.Iden
 				visit(u.Elem(), false)
 			case *types.Signature:
 				if !listed {
+					targets.callbacks = append(targets.callbacks, t)
 					for result := range u.Results().Variables() {
 						visit(result.Type(), false)
 					}
@@ -171,7 +190,6 @@ func (s *source) foreignMethods(call *ast.CallExpr, fn *types.Func, id *ast.Iden
 		}
 		visit(arg.typ, true)
 	}
-	return found
 }
 
 // printsItself reports whether the verb %v calls one of these methods instead
@@ -212,10 +230,8 @@ func reachedFields(st *types.Struct, pointers bool, outer []*types.Struct) (list
 	return list
 }
 
-// foreignArgs returns the arguments of a call of fn that it receives as an
-// interface or through a type parameter, and the interfaces in the elements of
-// the others.
-func (s *source) foreignArgs(call *ast.CallExpr, fn *types.Func, id *ast.Ident) (args []foreignArg) {
+// A single expression can supply a whole argument list.
+func (s *source) argumentTypes(call *ast.CallExpr) []types.Type {
 	var given []types.Type
 	for _, x := range call.Args {
 		t := s.info.TypeOf(x)
@@ -227,6 +243,13 @@ func (s *source) foreignArgs(call *ast.CallExpr, fn *types.Func, id *ast.Ident) 
 			given = append(given, t)
 		}
 	}
+	return given
+}
+
+// foreignArgs collects arguments passed through interfaces and type
+// parameters, and interfaces and callbacks inside the other arguments.
+func (s *source) foreignArgs(call *ast.CallExpr, fn *types.Func, id *ast.Ident) (args []foreignArg) {
+	given := s.argumentTypes(call)
 	gosource.SomeTerm(s.info.TypeOf(call.Fun), func(t types.Type) bool {
 		sig, ok := t.(*types.Signature)
 		if !ok {
@@ -263,8 +286,8 @@ func (s *source) foreignArgs(call *ast.CallExpr, fn *types.Func, id *ast.Ident) 
 	return args
 }
 
-// elementArgs returns the interfaces that the elements of a parameter of type t
-// hold. Visit each type once even in recursive or shared structures.
+// elementArgs finds interfaces and callbacks inside t. Visit each
+// type once even in recursive or shared structures.
 func elementArgs(t types.Type, seen map[types.Type]bool) (args []foreignArg) {
 	if seen[t] {
 		return nil
@@ -272,6 +295,7 @@ func elementArgs(t types.Type, seen map[types.Type]bool) (args []foreignArg) {
 	seen[t] = true
 	switch u := t.Underlying().(type) {
 	case *types.Signature:
+		args = append(args, foreignArg{typ: t})
 		// A callback can return a local value behind an interface,
 		// even when the callback itself never synchronizes.
 		for result := range u.Results().Variables() {

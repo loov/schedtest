@@ -623,6 +623,19 @@ func TestNativeReturnedCallback(t *testing.T) {
 		{"pointer", "", "f := other.Get(&other.Holder{Fn:b.Add}); f(2)", false},
 		{"receiver", "", "f := other.Holder{Fn:b.Add}.Read(); f(2)", false},
 		{"global", "other.Store(b.Add)", "f := other.Load(); f(2)", false},
+		{"stored field", "h:=other.Holder{Fn:b.Add}", "other.Invoke(h)", false},
+		{"stored pointer", "h:=&other.Holder{Fn:b.Add}", "other.Indirect(h)", false},
+		{"stored receiver", "h:=other.Holder{Fn:b.Add}", "h.Invoke()", false},
+		{"helper", "h:=other.Holder{Fn:b.Add}; call:=other.Invoke", "call(h)", false},
+		{"unknown target", "h:=other.Holder{Fn:b.Add}; call:=other.Caller()", "call(2,h)", false},
+		{"closure", "h:=other.Holder{Fn:func(i int)int{return b.Add(i)}}", "other.Invoke(h)", false},
+		{"generic slice", "xs:=[]other.Holder{{Fn:b.Add}}", "other.Each(xs)", false},
+		{"boxed", "h:=other.Holder{Fn:b.Add}", "other.Boxed(h)", false},
+		{"erased", "var h any=other.Holder{Fn:b.Add}", "other.Boxed(h)", false},
+		{"slice of callbacks", "xs:=[]func(int)int{b.Add}", "other.Call(xs...)", false},
+		{"map alias", "type F=func(int)int;xs:=map[int]F{0:b.Add}", "other.Map(xs)", false},
+		{"plain field", "h:=other.Holder{Fn:func(i int)int{return i}}", "other.Invoke(h)", true},
+		{"omitted callbacks", "_=b.Add", "other.Call()", true},
 		{"variadic", "", "other.All(b)", false},
 		{"spread", "", "other.All([]other.Adder{b}...)", false},
 		{"omitted", "", "other.All()", true},
@@ -638,6 +651,14 @@ func All(xs ...Adder) { for _, x := range xs { x.Add(1) } }
 func More(_ int,xs ...Adder){ All(xs...) }
 type Holder struct{ Fn func(int) int }
 func (h Holder) Read() func(int) int { return h.Fn }
+func (h Holder) Invoke(){ h.Fn(2) }
+func Invoke(h Holder){ h.Invoke() }
+func Caller()func(int,Holder)int{return func(i int,h Holder)int{return h.Fn(i)}}
+func Indirect(h *Holder){ h.Invoke() }
+func Each[S ~[]Holder](xs S){for _, h := range xs { h.Invoke() }}
+func Boxed(h any){ h.(Holder).Invoke() }
+func Call(xs ...func(int)int){for _, f := range xs { f(2) }}
+func Map(xs map[int]func(int)int){xs[0](2)}
 func Get(h *Holder) func(int) int { return h.Fn }
 func First[T any](xs []T) T { return xs[0] }
 var saved func(int) int
@@ -808,5 +829,29 @@ func TestSteps(t *testing.T) {
 	})
 	if out, err := testOverlay(t); err != nil {
 		t.Fatal(err, out)
+	}
+}
+
+// An interface can hide a callback even when the argument has no
+// exported methods of this package for the foreign call to dispatch.
+func TestNativeErasedCallback(t *testing.T) {
+	overlayModule(t, map[string]string{
+		"box.go":         "package box\nimport \"sync\"\ntype box struct{mu sync.Mutex}\nfunc(b *box)put(){b.mu.Lock();b.mu.Unlock()}",
+		"other/other.go": "package other\ntype Holder struct{ Fn func() }\nfunc Invoke(h any){h.(Holder).Fn()}",
+		"box_test.go": `package box
+import ("testing";"example.test/overlay/other";st "github.com/loov/schedtest/native")
+//schedtest:native
+func TestX(t *testing.T) {
+	st.Search(t, func(r *st.Scheduler) {
+		b:=new(box)
+		var h any=other.Holder{Fn:b.put}
+		r.Go(func(a *st.Actor){ b.put(); other.Invoke(h) })
+	},st.Options{})
+}
+`,
+	})
+	_, err := Overlay(gosource.Build{}, ".", t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "may run box.put") {
+		t.Fatalf("got %v, want an unwrapped box.put call", err)
 	}
 }

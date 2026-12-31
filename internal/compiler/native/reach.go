@@ -617,8 +617,17 @@ func (r *nativeReach) from(n ast.Node, mask syncOp, seen map[ast.Node]bool) (fou
 			if found.name != "" {
 				return found
 			}
-			for _, m := range r.assertedMethods(n, fn) {
+			targets := r.foreignTargets(n, fn)
+			for _, m := range targets.methods {
 				if found = r.function(m, mask, seen); found.name != "" {
+					return found
+				}
+			}
+			if targets.opaque {
+				return r.callback(nil, mask, seen)
+			}
+			for _, t := range targets.callbacks {
+				if found = r.held(t, nil, mask, seen); found.name != "" {
 					return found
 				}
 			}
@@ -637,13 +646,23 @@ func (r *nativeReach) from(n ast.Node, mask syncOp, seen map[ast.Node]bool) (fou
 	return found
 }
 
-// assertedMethods returns the methods that a call of code outside this package
-// can reach on its arguments, including ones that the code finds with a type
-// assertion. Without a direct callee the call can run any function of another
+// Without a direct callee the call can run any function of another
 // package that the source mentions as a value.
-func (r *nativeReach) assertedMethods(call *ast.CallExpr, direct *types.Func) (found []*types.Func) {
+func (r *nativeReach) foreignTargets(call *ast.CallExpr, direct *types.Func) (found foreignTargets) {
 	if direct != nil {
-		return r.foreignMethods(call, direct, calleeName(r.info, call.Fun))
+		r.foreignCalls(call, direct, calleeName(r.info, call.Fun), &found)
+		return found
+	}
+	// A function returned by an imported helper need not have a
+	// name here. It can still invoke callbacks in the arguments.
+	for _, t := range r.argumentTypes(call) {
+		for _, arg := range elementArgs(t, map[types.Type]bool{}) {
+			if arg.iface == nil {
+				found.callbacks = append(found.callbacks, arg.typ)
+			} else {
+				found.opaque = true
+			}
+		}
 	}
 	gosource.SomeTerm(r.info.TypeOf(call.Fun), func(t types.Type) bool {
 		sig, ok := t.(*types.Signature)
@@ -653,7 +672,7 @@ func (r *nativeReach) assertedMethods(call *ast.CallExpr, direct *types.Func) (f
 		for _, value := range r.values {
 			id, _ := value.node.(*ast.Ident)
 			if fn, ok := r.info.Uses[id].(*types.Func); ok && sameArity(value.sig, sig) {
-				found = append(found, r.foreignMethods(call, fn, id)...)
+				r.foreignCalls(call, fn, id, &found)
 			}
 		}
 		return false
@@ -688,16 +707,22 @@ func (r *nativeReach) held(t types.Type, v *types.Var, mask syncOp, seen map[ast
 		if !ok || v != nil && r.foreign(v) {
 			return false
 		}
-		for _, value := range r.values {
-			if !sameArity(value.sig, sig) || takesActor(sig) && !takesActor(value.sig) {
-				continue
-			}
-			if found = r.search(value.node, "the function at "+r.position(value.node), mask, seen); found.name != "" {
-				return true
-			}
-		}
-		return false
+		found = r.callback(sig, mask, seen)
+		return found.name != ""
 	})
+	return found
+}
+
+// A nil signature means the storage type is unknown.
+func (r *nativeReach) callback(sig *types.Signature, mask syncOp, seen map[ast.Node]bool) (found reached) {
+	for _, value := range r.values {
+		if sig != nil && (!sameArity(value.sig, sig) || takesActor(sig) && !takesActor(value.sig)) {
+			continue
+		}
+		if found = r.search(value.node, "the function at "+r.position(value.node), mask, seen); found.name != "" {
+			return found
+		}
+	}
 	return found
 }
 
