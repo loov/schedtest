@@ -474,13 +474,25 @@ func samePanic(a, b error) bool {
 		p.origin == callbackPanic && q.origin == actorPanic
 }
 
+// Both Failure.Matches and saved schedules need the origin as well as
+// the payload type. Actor.Fatal and panic(Violation(...)) can have the
+// same text and payload.
+type nativePanicKey struct {
+	origin panicOrigin
+	typ    reflect.Type
+}
+
+func (p *panicFailure) key() nativePanicKey {
+	return nativePanicKey{p.origin, reflect.TypeOf(p.raw)}
+}
+
 // samePanicType reports whether two panics have values of one type, which
 // tells panic(1) from panic("1"). It is true if neither error is a panic.
 func samePanicType(a, b error) bool {
 	p, ok := find[*panicFailure](a)
 	q, both := find[*panicFailure](b)
 	if ok || both {
-		return ok && both && p.origin == q.origin && reflect.TypeOf(p.raw) == reflect.TypeOf(q.raw)
+		return ok && both && p.key() == q.key()
 	}
 	x, left := find[modelPanic](a)
 	y, right := find[modelPanic](b)

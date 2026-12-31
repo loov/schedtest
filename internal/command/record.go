@@ -33,6 +33,7 @@ type Record struct {
 	Package, Test, Schedule, Cause string
 	Scheduling                     Scheduling
 	PanicType                      string `json:",omitempty"`
+	PanicOrigin                    string `json:",omitempty"`
 	Benchmark                      bool   `json:",omitempty"`
 	Requested                      string `json:",omitempty"` // schedule before minimization, only in reports
 }

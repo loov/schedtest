@@ -38,6 +38,7 @@ func TestFailureIdentity(t *testing.T) {
 		func(r *command.Record) { r.Cause = "panic: 2" },
 		func(r *command.Record) { r.PanicType = "" },
 		func(r *command.Record) { r.PanicType = "string" },
+		func(r *command.Record) { r.PanicOrigin = "assertion" },
 		func(r *command.Record) { r.Scheduling = command.Model },
 	} {
 		other := f

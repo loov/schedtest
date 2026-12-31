@@ -16,6 +16,8 @@ func TestBoom(t *testing.T) {
  st.Test(t, func(s *st.Scenario) {
   s.Go("panic",func(a *st.Actor){
    switch os.Getenv("PAYLOAD") {
+   case "assert": a.Fatal("x")
+   case "panic": panic(st.Violation("x"))
    case "first": panic(first())
    case "second": panic(second())
    default: panic(Global(1))
@@ -35,6 +37,16 @@ func TestBoom(t *testing.T) {
 	for _, mode := range []string{"replay", "minimize"} {
 		if err := run([]string{mode, "-out=", "first.json"}); exitCode(err) != statusNotReproduced {
 			t.Errorf("%s matched distinct local types: %v", mode, err)
+		}
+	}
+	t.Setenv("PAYLOAD", "assert")
+	if err := run([]string{"explore", "-out=assert.json", "."}); exitCode(err) != 1 {
+		t.Fatal(err)
+	}
+	t.Setenv("PAYLOAD", "panic")
+	for _, mode := range []string{"replay", "minimize"} {
+		if err := run([]string{mode, "-out=", "assert.json"}); exitCode(err) != statusNotReproduced {
+			t.Errorf("%s matched an assertion with a panic: %v", mode, err)
 		}
 	}
 	// An unrelated rebuild must still match a package-level type.

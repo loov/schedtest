@@ -413,7 +413,7 @@ func reproduces(f, want command.Record) bool {
 	return f.Test == want.Test && f.Package == want.Package &&
 		f.Scheduling == want.Scheduling &&
 		cmp.Or(f.Requested, f.Schedule) == want.Schedule &&
-		f.PanicType == want.PanicType && f.Cause == want.Cause
+		f.PanicType == want.PanicType && f.PanicOrigin == want.PanicOrigin && f.Cause == want.Cause
 }
 
 // finish prints the failures of a run and saves the one that replay asks
@@ -530,6 +530,7 @@ func collect(build gosource.Build, dir string) ([]command.Record, error) {
 			cmp.Compare(a.Test, b.Test),
 			cmp.Compare(a.Cause, b.Cause),
 			cmp.Compare(a.PanicType, b.PanicType),
+			cmp.Compare(a.PanicOrigin, b.PanicOrigin),
 			cmp.Compare(a.Schedule, b.Schedule),
 			cmp.Compare(a.Scheduling, b.Scheduling),
 		)

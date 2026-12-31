@@ -60,12 +60,14 @@ func reportRun(t testing.TB, scheduling command.Scheduling, o Options, st Stats,
 	}
 	r := command.Record{Scheduling: scheduling, Package: startDir, Test: t.Name(), Schedule: Schedule(f.Reproducer()), Cause: prefix + failureSignature(f.Cause)}
 	if p, ok := find[*panicFailure](f.Cause); ok {
-		typ, err := recordedType(reflect.TypeOf(p.raw))
+		key := p.key()
+		typ, err := recordedType(key.typ)
 		if err != nil {
 			t.Errorf("schedtest: cannot identify the panic type for replay: %v", err)
 			return
 		}
 		r.PanicType = typ
+		r.PanicOrigin = [...]string{callbackPanic: "callback", actorPanic: "actor", actorAssertion: "assertion", cleanupPanic: "cleanup"}[key.origin]
 	} else if p, ok := find[modelPanic](f.Cause); ok {
 		r.PanicType = p.typ
 	}
