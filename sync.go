@@ -73,8 +73,8 @@ type Cond struct {
 func (m *Mutex) NewCond(name string) *Cond {
 	r := m.run
 	r.requireSetup("NewCond")
-	c := &Cond{mu: m, id: len(r.conds), label: name}
-	r.conds = append(r.conds, c)
+	c := &Cond{mu: m, id: r.nextCond, label: name}
+	r.nextCond++
 	return c
 }
 

@@ -56,7 +56,7 @@ type Scheduler struct {
 	final    func() error // Machine.Terminal of a plan
 	actors   []*Actor
 	locks    []*Mutex
-	conds    []*Cond
+	nextCond int
 	stopping bool
 	teardown sync.Mutex // serializes Mutex bookkeeping while actors unwind
 	scratch  *State
@@ -205,8 +205,8 @@ func (a *Actor) exit() {
 	runtime.Goexit()
 }
 
-// requireSetup panics after setup returns. The scheduler reads the actor,
-// lock and condition lists without synchronization and sizes waiter sets
+// requireSetup panics after setup returns. The scheduler reads the actor
+// and lock lists without synchronization and sizes waiter sets
 // from the actor count.
 func (r *Scheduler) requireSetup(op string) {
 	if r.started {
