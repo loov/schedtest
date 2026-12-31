@@ -131,7 +131,7 @@ func (c *compiler) emitRecovery(r recovery) {
 	}
 	c.line("exit=%d;s.pc=0", r.landing)
 	if c.levels == nil {
-		c.line("clear(s.callers[level:]);s.depth=%s(level)", word(c.depth).String())
+		c.line("clear(s.callers[depth:]);s.depth=%s(depth)", word(c.depth).String())
 	}
 	if c.textPayload {
 		c.line(`s.text=""`)

@@ -83,16 +83,13 @@ func (c *compiler) emitCleanup(i int, d *ssa.Defer, after map[ssa.Instruction][]
 	fn := d.Call.StaticCallee()
 	offsets := c.capturedOffsets(d)
 	for _, v := range offsets {
-		c.line("%s:=s.capture%d_%s[level]", c.vars[v], i, c.vars[v])
+		c.line("%s:=s.capture%d_%s[depth]", c.vars[v], i, c.vars[v])
 		c.line("_=%s", c.vars[v])
 	}
 	for _, v := range c.values {
 		if v.Parent() == fn {
 			c.line("var %s %s", c.vars[v], c.localType(v))
 		}
-	}
-	if c.stackedLocals {
-		c.line("depth:=level;_=depth")
 	}
 	code := c.code(fn.Blocks[0])
 	c.line("switch s.pc{")
@@ -120,6 +117,6 @@ func (c *compiler) emitCleanup(i int, d *ssa.Defer, after map[ssa.Instruction][]
 		c.execute(ins, after)
 	}
 	for _, v := range offsets {
-		c.line("s.capture%d_%s[level]=0", i, c.vars[v])
+		c.line("s.capture%d_%s[depth]=0", i, c.vars[v])
 	}
 }

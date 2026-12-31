@@ -508,3 +508,8 @@ func TestTypedRecoveredValues(t *testing.T) {
 		})
 	}
 }
+
+func TestTypedStackedRecovery(t *testing.T) {
+	checkTyped(t, structDir, false, []typedFixture{{"NestedDivision", graph(6, 7, 2, 2)}})
+	checkTyped(t, structDir, true, []typedFixture{{"NestedDivision", graph(14, 15, 2, 2)}})
+}

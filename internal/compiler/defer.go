@@ -113,13 +113,13 @@ func (c *compiler) emitDefers(after map[ssa.Instruction][]spill) {
 	if len(c.rw.foreign) > 0 || c.cleanupChoice {
 		extra += ",variant int"
 	}
-	c.line("func(w *%s) release(id int,s *%s,level int,exit %sPC%s)bool{", c.world, c.name, c.name, extra)
+	c.line("func(w *%s) release(id int,s *%s,depth int,exit %sPC%s)bool{", c.world, c.name, c.name, extra)
 	c.line("for {")
 	if c.suspends {
 		c.line("s.exit=0")
 	}
 	for i, d := range c.deferred {
-		c.line("if s.pending[level]&(1<<%d)!=0{", i)
+		c.line("if s.pending[depth]&(1<<%d)!=0{", i)
 		if r := c.recoveries[d.Parent()]; r.d == d {
 			c.emitRecovery(r)
 		} else if call, ok := c.deferredCalls[d]; ok {
@@ -150,7 +150,7 @@ func (c *compiler) emitDefers(after map[ssa.Instruction][]spill) {
 			if _, ok := arg.(*ssa.Const); ok {
 				c.line("%s=%s", dst, c.expr(arg))
 			} else {
-				c.line("%s=s.arg%d[level];s.arg%d[level]=%s", dst, i, i, zeroValue(arg.Type()))
+				c.line("%s=s.arg%d[depth];s.arg%d[depth]=%s", dst, i, i, zeroValue(arg.Type()))
 			}
 			if len(c.gaps) > 0 {
 				c.line("*acted=true")
@@ -189,7 +189,7 @@ func (c *compiler) emitDefers(after map[ssa.Instruction][]spill) {
 				c.line("%s.Writer=-1;s.pc=%d;s.exit=exit;return false}", c.mutex.uses[d].cell.reference(), release)
 			}
 		}
-		c.line("s.pending[level]&^=1<<%d}", i)
+		c.line("s.pending[depth]&^=1<<%d}", i)
 	}
 	c.line("if exit<=%d{s.pc=exit;return true}", c.lastPC)
 	// A panic skips the normal return. Drop the frame's private
@@ -197,20 +197,20 @@ func (c *compiler) emitDefers(after map[ssa.Instruction][]spill) {
 	for _, a := range c.localOwners {
 		v := c.cells[a]
 		if v.stacked {
-			c.line("s.%s[level]=%s", v.field, zeroValue(v.typ))
+			c.line("s.%s[depth]=%s", v.field, zeroValue(v.typ))
 		} else if c.levels != nil {
-			c.line("if level==%d{", c.levels[a.Parent()])
+			c.line("if depth==%d{", c.levels[a.Parent()])
 			c.clearLocal(v)
 			c.line("}")
 		} else {
 			for _, call := range c.calls[a.Parent()] {
-				c.line("if level>0 && s.callers[level-1]==%d{", c.pc[call])
+				c.line("if depth>0 && s.callers[depth-1]==%d{", c.pc[call])
 				c.clearLocal(v)
 				c.line("}")
 			}
 		}
 	}
-	c.line("if level==0{")
+	c.line("if depth==0{")
 	if len(c.views.publications) != 0 || len(c.rw.owners) != 0 {
 		c.line("if exit==%d{", c.lastPC+1)
 		c.finishActor(nil)
@@ -229,7 +229,7 @@ func (c *compiler) emitDefers(after map[ssa.Instruction][]spill) {
 		}
 		c.line("}")
 	}
-	c.line("*s=%s{pc:exit};return false};level--}}", c.name)
+	c.line("*s=%s{pc:exit};return false};depth--}}", c.name)
 	if len(c.deferredCalls) > 0 || len(c.recoveries) > 0 {
 		c.line("func(s *%s)panicking(exit %sPC)bool{switch exit{", c.name, c.name)
 		for i, f := range c.faults {

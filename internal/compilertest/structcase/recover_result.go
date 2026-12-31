@@ -100,3 +100,16 @@ func CatchDivision(s *st.Scenario) {
 		a.Step("returned")
 	})
 }
+
+func divideTwice(a *st.Actor, n int) {
+	if catchDivision(a, n) != (n == 0) {
+		panic("first result")
+	}
+	if catchDivision(a, 1-n) != (n == 1) {
+		panic("second result")
+	}
+}
+
+func NestedDivision(s *st.Scenario) {
+	s.Go("actor", func(a *st.Actor) { divideTwice(a, a.Choose("divisor", 2)) })
+}
