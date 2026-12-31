@@ -75,17 +75,7 @@ func (reach *nativeReach) nativeCalls(file *ast.File, data []byte) []byte {
 					})
 				}
 			case *ast.GoStmt:
-				// Even an actor literal cannot share its actor's gate with
-				// the goroutine that starts it.
-				if s.actorFunc(n.Call.Fun) || slices.ContainsFunc(n.Call.Args, s.actorFunc) || actor != nil && reach.nativeMethod(n.Call) != nil {
-					s.fail(n, "native calls in go statements run on another goroutine; call the method from an actor")
-				}
-				// Also follow helpers that supply an actor callback indirectly.
-				// The callback itself has wrappers, so a search for unwrapped
-				// synchronization alone would skip it.
-				if reach.search(n.Call.Fun, "go", callsActor, map[ast.Node]bool{}).name != "" {
-					s.fail(n, "actor calls in nested function literals or helpers can share a gate with another goroutine")
-				}
+				reach.checkLaunch(n, actor != nil)
 			case *ast.CallExpr:
 				// A nested literal can run on a different goroutine. Calling
 				// an actor there would still use the original actor's gate.

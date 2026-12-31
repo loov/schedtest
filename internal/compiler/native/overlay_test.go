@@ -737,3 +737,43 @@ func TestWait(t *testing.T){
 		})
 	}
 }
+
+// A sibling may call a wrapped actor synchronously, but it may not
+// launch that callback on another goroutine sharing the caller's gate.
+func TestNativeSiblingLaunch(t *testing.T) {
+	const setup = `package box
+import ("testing"; st "github.com/loov/schedtest")
+//schedtest:native
+func TestX(t *testing.T) {
+ st.Search(t, func(r *st.Scheduler) {
+   b := new(Box)
+   r.Go(func(a *st.Actor){ launch(a,func(x *st.Actor){ b.Add(1) }) })
+ }, st.Options{})
+}
+`
+	const header = `package box
+import st "github.com/loov/schedtest"
+func launch(a *st.Actor, f func(*st.Actor)) {`
+	for _, tc := range []struct {
+		name, body string
+		safe       bool
+	}{
+		{"direct", "go f(a)", false},
+		{"alias", "g:=f; go g(a)", false},
+		{"closure", "go func(){f(a)}()", false},
+		{"helper", "go invoke(a,f)};func invoke(a *st.Actor,f func(*st.Actor)){f(a)", false},
+		{"sync", "f(a)", true},
+		{"unrelated", "go func(){}();f(a)", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := rewrite(gosource.Build{}, []input{
+				{"box.go", []byte(overlayBox), false},
+				{"sibling.go", []byte(header + tc.body + "}"), false},
+				{"box_test.go", []byte(setup), true},
+			}, "")
+			if tc.safe && err != nil || !tc.safe && (err == nil || !strings.Contains(err.Error(), "sibling.go:") || !strings.Contains(err.Error(), "goroutine")) {
+				t.Fatal(err)
+			}
+		})
+	}
+}

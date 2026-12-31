@@ -240,6 +240,9 @@ func (r *nativeReach) covered(fn *types.Func, active map[*types.Func]bool) reach
 		if bad.name != "" {
 			return
 		}
+		if launch, ok := n.(*ast.GoStmt); ok {
+			r.checkLaunch(launch, false)
+		}
 		if branch, ok := n.(*ast.BranchStmt); ok && branch.Tok == token.GOTO {
 			jumped = true
 			// A backward jump can repeat the first call even when it
@@ -519,6 +522,22 @@ func (r *nativeReach) each(root ast.Node, visit func(n ast.Node, stack []ast.Nod
 	})
 }
 
+// checkLaunch applies to go statements in the actor and in any
+// helper that can run on its behalf, including unmarked siblings.
+func (r *nativeReach) checkLaunch(n *ast.GoStmt, actor bool) {
+	// Even an actor literal cannot share its actor's gate with
+	// the goroutine that starts it.
+	if r.actorFunc(n.Call.Fun) || slices.ContainsFunc(n.Call.Args, r.actorFunc) || actor && r.nativeMethod(n.Call) != nil {
+		r.fail(n, "native calls in go statements run on another goroutine; call the method from an actor")
+	}
+	// Also follow helpers that supply an actor callback indirectly.
+	// The callback itself has wrappers, so a search for unwrapped
+	// synchronization alone would skip it.
+	if r.search(n.Call.Fun, "go", callsActor, map[ast.Node]bool{}).name != "" {
+		r.fail(n, "actor calls in nested function literals or helpers can share a gate with another goroutine")
+	}
+}
+
 // search finds an operation matching mask that the code in
 // root may run. name is the function that holds the code.
 func (r *nativeReach) search(root ast.Node, name string, mask syncOp, seen map[ast.Node]bool) (found reached) {
@@ -529,6 +548,9 @@ func (r *nativeReach) search(root ast.Node, name string, mask syncOp, seen map[a
 	r.each(root, func(n ast.Node, _ []ast.Node) {
 		if found.name != "" {
 			return
+		}
+		if launch, ok := n.(*ast.GoStmt); ok && mask&callsActor == 0 {
+			r.checkLaunch(launch, false)
 		}
 		if call, ok := n.(*ast.CallExpr); ok && mask&callsActor != 0 && r.actorFunc(call.Fun) {
 			found.name = name
