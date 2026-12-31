@@ -104,7 +104,7 @@ func compareResume(resume func(ModelState, Choice) ModelState, id ModelState, c 
 }
 
 func compareOffers[S comparable](src Machine[S], want, got S) string {
-	if src.Delay != nil && src.Delay(want) != src.observers().Delay(&got) {
+	if src.Delay != nil && !sameClockStep(src.Delay(want), src.observers().Delay(&got)) {
 		return "clock delay"
 	}
 	for actor := range src.Actors {

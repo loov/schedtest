@@ -299,7 +299,7 @@ func (x *traversal[S]) mutate(s *S, j *Journal, views *Observers[S]) (bool, erro
 				j.comparing = true
 				want := m.Delay(*s)
 				j.comparing = false
-				if want != c.Delay {
+				if !sameClockStep(want, c.Delay) {
 					return false, x.planBug("clock offer is %s, expected %s", c.Delay, want)
 				}
 			}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 )
 
 // ProgressError describes a path that stops without the predicate ever
@@ -202,6 +203,11 @@ func (m *Machine[Snapshot]) expand(out []alternative, s *Snapshot) ([]alternativ
 		return out, m.Terminal(*s)
 	}
 	return out, nil
+}
+
+// A nonpositive Delay offers no clock step.
+func sameClockStep(a, b time.Duration) bool {
+	return max(a, 0) == max(b, 0)
 }
 
 func (m *Machine[Snapshot]) appendOffers(out []alternative, s *Snapshot) []alternative {

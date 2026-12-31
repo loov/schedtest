@@ -516,10 +516,14 @@ func TestAuditClock(t *testing.T) {
 			Apply:  func(s *int, _ Choice) { *s = 1 },
 		},
 	}
-	for _, delays := range [][2]time.Duration{{0, 0}, {2 * time.Second, 0}, {time.Second, time.Second}, {time.Second, 0}} {
+	for _, delays := range [][2]time.Duration{{0, 0}, {2 * time.Second, 0}, {time.Second, time.Second}, {time.Second, 0}, {time.Second, -1}} {
 		m.BindObservers(Observers[int]{Delay: func(s *int) time.Duration { return delays[*s] }})
 		stats, err := m.Explore(Options{Compact: true, Audit: true})
-		if delays == [2]time.Duration{time.Second, 0} {
+		same := delays[0] == time.Second && delays[1] <= 0
+		if match := compareOffers(m, 0, 0) == "" && compareOffers(m, 1, 1) == ""; match != same {
+			t.Errorf("compareOffers for %v matched = %v", delays, match)
+		}
+		if same {
 			if err != nil || stats.Steps != 1 || !stats.Complete {
 				t.Fatal(stats, err)
 			}

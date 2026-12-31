@@ -226,7 +226,7 @@ func (m *Machine[Snapshot]) swapSteps(a, b Snapshot, left int, visit func(c, d C
 	}
 	if m.Delay != nil {
 		d := m.Delay(a)
-		if d != m.Delay(b) {
+		if !sameClockStep(d, m.Delay(b)) {
 			return swapError(left, "clock")
 		}
 		if d > 0 {
@@ -486,8 +486,12 @@ func (x *symmetrySample[S]) keys(visits int) error {
 		s := open.take()
 		offers, all, followed = x.appendOffers(offers[:0], &s), all[:0], followed[:0]
 		required = required[:0]
+		var is sorted
 		for _, a := range offers {
 			c := a.choice
+			if c.Actor < 0 {
+				is.delay = c.Delay
+			}
 			follow, need := x.representative(s, c.Actor)
 			for c.Variant = range a.count {
 				if x.steps == 0 {
@@ -526,12 +530,8 @@ func (x *symmetrySample[S]) keys(visits int) error {
 				}
 			}
 		}
-		var is sorted
 		for _, key := range all {
 			is.next = maphash.Comparable(seed, [2]uint64{is.next, key})
-		}
-		if x.Delay != nil {
-			is.delay = x.Delay(s)
 		}
 		key := maphash.Comparable(seed, x.Canonical(s))
 		if was, ok := first[key]; !ok {

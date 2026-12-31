@@ -122,6 +122,29 @@ func TestInterchangeablePanics(t *testing.T) {
 	}
 }
 
+// Terminal states have the same clock offer even if their callbacks
+// use different nonpositive values to disable the clock.
+func TestSymmetryDisabledClock(t *testing.T) {
+	m := Machine[int]{
+		Actors: 1,
+		Offer: func(s, _ int) (string, int) {
+			if s == 0 {
+				return "choose", 2
+			}
+			return "", 0
+		},
+		Resume:    func(s int, c Choice) int { return c.Variant + 1 },
+		Canonical: func(s int) int { return min(s, 1) },
+		Delay:     func(s int) time.Duration { return time.Duration(min(0, 1-s)) },
+	}
+	for _, verify := range []bool{false, true} {
+		st, err := m.Explore(Options{Symmetry: true, Verify: verify})
+		if err != nil || st.SymmetryDropped != "" || !st.Complete {
+			t.Errorf("Verify=%v: %+v, %v", verify, st, err)
+		}
+	}
+}
+
 // TestInterchangeableDelay checks that verification rejects a group whose
 // clock step depends on which actor moved first.
 func TestInterchangeableDelay(t *testing.T) {
@@ -153,6 +176,13 @@ func TestInterchangeableDelay(t *testing.T) {
 	_, err := m.Explore(Options{Symmetry: true, Verify: true})
 	if err == nil || !strings.Contains(err.Error(), "swapping actors 0 and 1 changes clock") {
 		t.Fatal(err)
+	}
+	m.Delay = func(s [3]int) time.Duration { return -time.Duration(s[0]) }
+	for _, verify := range []bool{false, true} {
+		st, err := m.Explore(Options{Symmetry: true, Verify: verify})
+		if err != nil || st.SymmetryDropped != "" || !st.Complete {
+			t.Errorf("Verify=%v: %+v, %v", verify, st, err)
+		}
 	}
 }
 
