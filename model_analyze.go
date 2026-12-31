@@ -296,14 +296,10 @@ func analyzeSource(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 				if call, ok := ins.(*ssa.Call); ok {
 					if b, ok := call.Call.Value.(*ssa.Builtin); ok && (b.Name() == "Slice" || b.Name() == "SliceData" || b.Name() == "StringData") {
 						a.hasBacking = true
-						for i := range a.resliced {
-							a.resliced[i] = true
-						}
+						a.resliceAll()
 					}
 					if operation.is("slices.Grow") {
-						for i := range a.resliced {
-							a.resliced[i] = true
-						}
+						a.resliceAll()
 					}
 				}
 				if conv, ok := ins.(*ssa.Convert); ok {
@@ -315,9 +311,7 @@ func analyzeSource(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 							report("unsafe.Pointer conversions require a single pointer type")
 						}
 						pointer = t
-						for i := range a.resliced {
-							a.resliced[i] = true
-						}
+						a.resliceAll()
 					}
 				}
 				operands = ins.Operands(operands[:0])
@@ -658,6 +652,14 @@ func (a *analysis) recoverTables(prog *ssa.Program) {
 				}
 			}
 		}
+	}
+}
+
+// resliceAll keeps spare capacity visible when an unsafe view or
+// library operation can expose elements through another slice.
+func (a *analysis) resliceAll() {
+	for i := range a.resliced {
+		a.resliced[i] = true
 	}
 }
 
