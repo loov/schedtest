@@ -142,7 +142,8 @@ func Transition[T comparable](s *Scenario, observe func() T, valid func(before, 
 	if observe == nil || valid == nil {
 		panic(Misuse("schedtest: nil transition callback"))
 	}
-	_, file, line, _ := runtime.Caller(1)
+	// Skip both this helper and the public schedtest.Transition call.
+	_, file, line, _ := runtime.Caller(2)
 	var before T
 	prevBefore, prevCheck := s.Before, s.transition
 	s.Before = func(c Choice) {

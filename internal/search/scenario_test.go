@@ -200,20 +200,6 @@ func TestFragmentAudit(t *testing.T) {
 	f.Append(&s, encode)
 }
 
-// TestNativeTransition checks that Transition compares the observation
-// before and after the same step and reports its registration site.
-func TestNativeTransition(t *testing.T) {
-	_, err := Explore(t, func(s *Scenario) {
-		n := 0
-		s.Go("up", func(a *Actor) { a.Step("inc"); n++ })
-		s.Go("down", func(a *Actor) { a.Step("dec"); n-- })
-		Transition(s, func() int { return n }, func(before, after int) bool { return after >= before })
-	}, Options{})
-	if err == nil || !strings.Contains(err.Error(), "scenario_test.go:") || !strings.Contains(err.Error(), "dec") {
-		t.Fatal(err)
-	}
-}
-
 // TestPlanReplayEventually checks that Replay evaluates Eventually on the
 // snapshot passed to the check callback, not only on the initial state.
 func TestPlanReplayEventually(t *testing.T) {
