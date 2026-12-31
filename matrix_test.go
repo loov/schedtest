@@ -77,10 +77,16 @@ func TestCaseNames(t *testing.T) {
 	if _, err := validateCases([]string{"a"}, id, opts); err == nil {
 		t.Fatal("accepted a checkpoint for a one-shot search")
 	}
-	for _, pair := range [][]string{{"a b", "a_b"}, {"a\tb", "a_b"}, {"a\x00", `a\x00`}} {
+	for _, pair := range [][]string{
+		{"a b", "a_b"}, {"a\tb", "a_b"}, {"a\x00", `a\x00`},
+		{"a", "a/b"}, {"a/b", "a"}, {"a b/c", "a_b/c/d/e"}, {"a/b/", "a/b//c"},
+	} {
 		if _, err := validateCases(pair, id, Options{}); err == nil {
 			t.Errorf("accepted %q, which collide after rewriting", pair)
 		}
+	}
+	if _, err := validateCases([]string{"a/b", "a/c", "a/bb", "ab"}, id, Options{}); err != nil {
+		t.Errorf("distinct cases: %v", err)
 	}
 	if _, err := validateCases([]string{"a", ""}, id, Options{}); err == nil {
 		t.Fatal("accepted an empty name")

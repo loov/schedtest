@@ -93,7 +93,8 @@ func Pairwise[T any](cases []T, factors func(T) []int) []T {
 }
 
 // CheckCases runs each input as a separately replayable subtest.
-// Names must be unique after go test replaces spaces with underscores.
+// After go test rewrites names, each name must be unique and cannot
+// name a parent of another case. For example, "a" and "a/b" conflict.
 // Pass all valid inputs or a subset chosen by Pairwise. Every case shares
 // opts, including Graph. For checkpoints, keep a separate [CompileCase]
 // result for each input and resume the search on that machine.
@@ -132,6 +133,16 @@ func validateCases[T any](cases []T, name func(T) string, opts Options) ([]strin
 		}
 		seen[key] = true
 		labels[i] = label
+	}
+	// A -run pattern selects the parents of a matching subtest too.
+	// Check the complete set so the order of the cases does not matter.
+	for _, label := range labels {
+		key := command.RewriteName(label)
+		for i, r := range key {
+			if r == '/' && seen[key[:i]] {
+				return nil, fmt.Errorf("schedtest: case %q would also replay its parent %q", label, key[:i])
+			}
+		}
 	}
 	return labels, nil
 }
