@@ -80,7 +80,10 @@ func (p *modelExecution) sourceAt(pos token.Position) string {
 		lines, ok = p.sources[pos.Filename]
 	}
 	if !ok {
-		data, _ := gosource.Build{}.ReadFile(pos.Filename)
+		data, err := gosource.Build{}.ReadFile(pos.Filename)
+		if err != nil {
+			return ""
+		}
 		lines = strings.Split(string(data), "\n")
 		p.sources[pos.Filename] = lines
 	}
