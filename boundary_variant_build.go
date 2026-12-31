@@ -309,12 +309,7 @@ func (v *variantBuild) emitSnapshot(fn *ssa.Function, a analysis) (compiler.Sour
 	// Replay sites embed source text at emission time. Share the
 	// selected lines across all the setups in this variant.
 	a.overlay = v.lines
-	cfg, err := typedConfig(fn, &a)
-	if err != nil {
-		return nil, err
-	}
-	cfg.Host = v.host
-	return cfg.Machine(fn)
+	return emitTemplateFor(fn, &a, v.host)
 }
 
 // Analysis has already checked each replacement's identity and signature.

@@ -47,12 +47,17 @@ func (a *analysis) sameGlobalError(left, right *ssa.Global) (bool, bool) {
 	return x == y, ok && known
 }
 
-func emitTypedTemplate(fn *ssa.Function, a *analysis) (src compiler.Source, err error) {
+func emitTypedTemplate(fn *ssa.Function, a *analysis) (compiler.Source, error) {
+	return emitTemplateFor(fn, a, nil)
+}
+
+func emitTemplateFor(fn *ssa.Function, a *analysis, host *types.Package) (src compiler.Source, err error) {
 	defer recoverCompilation(fn, &err)
 	cfg, err := typedConfig(fn, a)
 	if err != nil {
 		return nil, err
 	}
+	cfg.Host = host
 	return cfg.Machine(fn)
 }
 
