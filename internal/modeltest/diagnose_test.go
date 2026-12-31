@@ -412,8 +412,13 @@ func TestReplacedContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Explore(schedtest.Options{}); err == nil || strings.Contains(err.Error(), "index out of range") {
-		t.Fatal(err)
+	_, err = m.Explore(schedtest.Options{})
+	if fault, ok := errors.AsType[schedtest.Fault](err); !ok || !strings.HasSuffix(fault.Error(), "panic: found") {
+		t.Fatalf("want panic: found, got %v", err)
+	}
+	f, ok := errors.AsType[*schedtest.Failure](err)
+	if !ok || !slices.ContainsFunc(f.Path, func(c schedtest.Choice) bool { return c.Label == "replace" }) {
+		t.Fatalf("want replace in failure path, got %v", err)
 	}
 }
 
