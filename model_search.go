@@ -14,14 +14,17 @@ func (p *modelExecution) Asymmetry() string {
 	defer p.mu.Unlock()
 	return p.asymmetric
 }
+
 func (p *modelExecution) RecordAsymmetry(why string) {
 	p.mu.Lock()
 	p.asymmetric = why
 	p.mu.Unlock()
 }
+
 func (p *modelExecution) Logged(changes any, history func([]Event) []WaitEdge) bool {
 	return reflect.ValueOf(changes) == reflect.ValueOf(p.snapshotChanges) && reflect.ValueOf(history) == reflect.ValueOf(p.replayHistory)
 }
+
 func (p *modelExecution) Labels() ([]string, map[int]bool) { return p.entryLabels, p.setupChildren }
 func (p *modelExecution) Predicate(name string) (func(ModelState) bool, bool) {
 	fn, ok := p.predicates[name]
@@ -30,9 +33,11 @@ func (p *modelExecution) Predicate(name string) (func(ModelState) bool, bool) {
 	}
 	return func(state ModelState) bool { return p.holds(state, fn) }, true
 }
-func managed[S comparable](m search.Machine[S]) *modelExecution {
-	if search.Bind(&m).Managed == nil {
+
+func managed(m Compiled) *modelExecution {
+	exec := search.Bind(&m).Managed
+	if exec == nil {
 		return nil
 	}
-	return search.Bind(&m).Managed.(*modelExecution)
+	return exec.(*modelExecution)
 }

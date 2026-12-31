@@ -1,8 +1,6 @@
 package search
 
-import (
-	"sync/atomic"
-)
+import "sync/atomic"
 
 // ModelState identifies an immutable snapshot of a compiled scenario.
 type ModelState uint32
@@ -79,10 +77,13 @@ type ModelConfig = struct {
 
 var modelMachines atomic.Uint64
 
-// newModelMachine gives each machine a distinct identity for checkpoints.
+// NewModelMachine gives each machine a distinct identity for checkpoints.
 func NewModelMachine(actors int) Machine[ModelState] {
-	return Machine[ModelState]{bind: Bindings[ModelState]{StateID: func(id ModelState) uint32 { return uint32(id) },
-		instance: modelMachines.Add(1)},
+	return Machine[ModelState]{
 		Actors: actors,
+		bind: Bindings[ModelState]{
+			StateID:  func(id ModelState) uint32 { return uint32(id) },
+			instance: modelMachines.Add(1),
+		},
 	}
 }

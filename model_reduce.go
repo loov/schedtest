@@ -154,6 +154,7 @@ func (p *modelExecution) groupChecker(g group, deadline time.Time) *laneChecker 
 // live actor index distinguishes their registers. When symmetry is limited
 // or unavailable, symmetryReason says why for Explain and Explore.
 func (p *modelExecution) reductions(m *Compiled) {
+	hooks := search.Bind(m)
 	m.Access = func(state ModelState, id int) search.Access {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -172,7 +173,7 @@ func (p *modelExecution) reductions(m *Compiled) {
 		}
 	}
 	if p.children != 0 {
-		search.Bind(m).SymmetryReason = "dynamic goroutines require distinct actor slots"
+		hooks.SymmetryReason = "dynamic goroutines require distinct actor slots"
 		return
 	}
 	if p.indexed != nil {
@@ -187,10 +188,10 @@ func (p *modelExecution) reductions(m *Compiled) {
 		}
 	}
 	if len(groups) == 0 {
-		search.Bind(m).SymmetryReason = "no identical initial actor group. Declare interchangeable indexed slices with schedtest.Lanes"
+		hooks.SymmetryReason = "no identical initial actor group. Declare interchangeable indexed slices with schedtest.Lanes"
 		return
 	}
-	search.Bind(m).SymmetryReason = "group members have identical initial registers and continuations"
+	hooks.SymmetryReason = "group members have identical initial registers and continuations"
 	m.Representative = func(state ModelState, id int) bool {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -206,7 +207,7 @@ func (p *modelExecution) reductions(m *Compiled) {
 		}
 		return true
 	}
-	search.Bind(m).TestSymmetry = func(deadline time.Time) func(ModelState) error {
+	hooks.TestSymmetry = func(deadline time.Time) func(ModelState) error {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		var checkers []*laneChecker

@@ -154,7 +154,8 @@ func (b modelBinding) build(mode ModelMode, terminal terminalCheck) Compiled {
 	}
 	p := s.modelExecution
 	m := search.NewModelMachine(len(s.actors))
-	search.Bind(&m).Managed = p
+	hooks := search.Bind(&m)
+	hooks.Managed = p
 
 	m.Initial = s.freeze()
 	m.Unstarted = func(state ModelState, id int) bool {
@@ -255,7 +256,7 @@ func (b modelBinding) build(mode ModelMode, terminal terminalCheck) Compiled {
 	}
 	for _, label := range p.goals {
 		fn := p.predicates[label]
-		search.Bind(&m).Goals = append(search.Bind(&m).Goals, search.NewGoal(label, func(state ModelState) bool { return p.holds(state, fn) }))
+		hooks.Goals = append(hooks.Goals, search.NewGoal(label, func(state ModelState) bool { return p.holds(state, fn) }))
 	}
 	for _, r := range p.responses {
 		m.Responses = append(m.Responses, search.Response[ModelState]{
@@ -289,12 +290,12 @@ func (b modelBinding) build(mode ModelMode, terminal terminalCheck) Compiled {
 	if s.flat == nil && !p.probes && !p.waiters {
 		p.reductions(&m)
 		built := m
-		search.Bind(&m).Built = &built
+		hooks.Built = &built
 		p.bindEntry(&m)
 	}
 	if s.flat == nil && !p.uncached {
 		original := m
-		search.Bind(&m).RecordResume = func(current Compiled, rec *search.StepRecord) func(ModelState, Choice) ModelState {
+		hooks.RecordResume = func(current Compiled, rec *search.StepRecord) func(ModelState, Choice) ModelState {
 			// Recording would bypass a Resume or Access that the caller
 			// replaced, and would miss what a replaced Offer reads.
 			if !search.Unchanged(&current, &original, search.InRecord) {

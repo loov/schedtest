@@ -119,17 +119,18 @@ func (b frameBinding) managed(check modeCheck) (Compiled, error) {
 	if err != nil {
 		return m, fmt.Errorf("schedtest: %s:%d: %w", b.file, b.line, err)
 	}
+	exec := managed(m)
 	var native func(*Scenario)
 	if b.input == nil {
 		native = b.setup.(func(*Scenario))
 	} else {
 		var invariant string
-		if managed(m).invariant != nil {
-			invariant = managed(m).checkSites[0]
+		if exec.invariant != nil {
+			invariant = exec.checkSites[0]
 		}
 		native = b.input.native(invariant)
 	}
-	search.Bind(&m).Native = nativeRunner(managed(m), b.cfg.replacementNames(), native, nil)
+	search.Bind(&m).Native = nativeRunner(exec, b.cfg.replacementNames(), native, nil)
 	return m, nil
 }
 
@@ -158,9 +159,10 @@ func bindManagedReductions[S comparable](b *frameBinding, src search.Machine[S])
 	if err != nil {
 		return m, err
 	}
-	search.Bind(&m).Execution = &search.ExecutionData[ModelState]{Typed: src, Responses: slices.Clone(m.Responses)}
+	hooks := search.Bind(&m)
+	hooks.Execution = &search.ExecutionData[ModelState]{Typed: src, Responses: slices.Clone(m.Responses)}
 	original := m
-	search.Bind(&m).Built = &original
+	hooks.Built = &original
 	return m, nil
 }
 
@@ -174,7 +176,8 @@ func needsManagedReductions[S comparable](b *frameBinding, src *search.Machine[S
 	// A compact search can translate edits to Check and Terminal only
 	// through the typed state table. Invariants and saved predicates
 	// expose those IDs to wrappers around the generated observers.
-	if src.Mutation != nil && (b.features&actorInvariant != 0 || search.Bind(src).Execution != nil && len(search.Bind(src).Execution.Bindings.Predicates) != 0) {
+	exec := search.Bind(src).Execution
+	if src.Mutation != nil && (b.features&actorInvariant != 0 || exec != nil && len(exec.Bindings.Predicates) != 0) {
 		return false
 	}
 	return b.features&actorGroups != 0 && src.Canonical == nil

@@ -379,16 +379,17 @@ func (s *image) laneIDs(e, parent *laneEntry) {
 // indexed actors.
 func (p *modelExecution) indexedReduction(m *Compiled) {
 	l := p.indexed
+	hooks := search.Bind(m)
 	if l.n > 64 {
-		search.Bind(m).SymmetryReason = "Lanes: more than 64 workers"
+		hooks.SymmetryReason = "Lanes: more than 64 workers"
 		return
 	}
 	if reason := p.findCaptures(p.view(m.Initial)); reason != "" {
-		search.Bind(m).SymmetryReason = "Lanes: " + reason
+		hooks.SymmetryReason = "Lanes: " + reason
 		return
 	}
 	if reason := p.view(m.Initial).findLaneRefs(); reason != "" {
-		search.Bind(m).SymmetryReason = "Lanes: " + reason
+		hooks.SymmetryReason = "Lanes: " + reason
 		return
 	}
 	m.Canonical = func(id ModelState) ModelState {
@@ -425,33 +426,33 @@ func (p *modelExecution) indexedReduction(m *Compiled) {
 		return !slices.Contains(last.ids[:i], last.ids[i])
 	}
 
-	search.Bind(m).SymmetryReason = fmt.Sprintf("actors %d..%d, %d indexed slices, %d scratch slices", l.first, l.first+l.n-1, len(l.columns), len(p.scratchRanges))
+	hooks.SymmetryReason = fmt.Sprintf("actors %d..%d, %d indexed slices, %d scratch slices", l.first, l.first+l.n-1, len(l.columns), len(p.scratchRanges))
 	if l.inferred != "" {
-		search.Bind(m).SymmetryReason += ", inferred " + l.inferred
+		hooks.SymmetryReason += ", inferred " + l.inferred
 	}
 	if l.captures[0] != 0 {
-		search.Bind(m).SymmetryReason += ", consecutive index captures"
+		hooks.SymmetryReason += ", consecutive index captures"
 	}
 	if l.id != nil {
-		search.Bind(m).SymmetryReason += ", live " + l.id.String() + " registers"
+		hooks.SymmetryReason += ", live " + l.id.String() + " registers"
 	}
 	if l.scan != "" {
-		search.Bind(m).SymmetryReason += ", but no states merge because code may depend on worker order (" + l.scan + ")"
+		hooks.SymmetryReason += ", but no states merge because code may depend on worker order (" + l.scan + ")"
 	} else {
 		shapes := slices.Clone(l.shapes)
 		slices.Sort(shapes)
 		if len(slices.Compact(shapes)) == l.n {
-			search.Bind(m).SymmetryReason += ", but no states merge because setup gave every worker different data"
+			hooks.SymmetryReason += ", but no states merge because setup gave every worker different data"
 		}
 	}
 	// The scan follows actors, helpers, checks and callbacks. Verify
 	// tests the declared swaps separately from the optimized lane walk.
-	search.Bind(m).SymmetryReason += "; confirm new Lanes declarations with Verify, which checks the declared swaps but not the lane walk"
+	hooks.SymmetryReason += "; confirm new Lanes declarations with Verify, which checks the declared swaps but not the lane walk"
 	// Representative already skips a worker with the key of an earlier one.
 	// The entry order of Interchangeable would also hold back a worker
 	// whose slot or captured data differs before its first step.
-	search.Bind(m).Exchange = append(search.Bind(m).Exchange, search.GroupRange(l.first, l.n))
-	search.Bind(m).TestSymmetry = func(deadline time.Time) func(ModelState) error {
+	hooks.Exchange = append(hooks.Exchange, search.GroupRange(l.first, l.n))
+	hooks.TestSymmetry = func(deadline time.Time) func(ModelState) error {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		return p.visitTest([]*laneChecker{newLaneChecker(p, l, false, deadline)})
@@ -558,7 +559,8 @@ func (p *modelExecution) walkFrom(root *image, seen *orbitSet, work *workspace, 
 	var keys [65]int64
 	key := root.orbitKey(&path[0], nil, keys[:0])
 	m := search.NewModelMachine(len(root.actors))
-	search.Bind(&m).TestSymmetry = func(deadline time.Time) func(ModelState) error {
+	hooks := search.Bind(&m)
+	hooks.TestSymmetry = func(deadline time.Time) func(ModelState) error {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		work.check = newLaneChecker(p, p.indexed, false, deadline)
@@ -568,12 +570,12 @@ func (p *modelExecution) walkFrom(root *image, seen *orbitSet, work *workspace, 
 		return nil // Resume records the result for Check.
 	}
 	// Snapshots here are path depths, so they cannot serve as state IDs.
-	search.Bind(&m).StateID = nil
+	hooks.StateID = nil
 	// Every cached write first runs through Store on a cache miss.
 	// Group corresponding lane fields so renaming actors cannot
 	// hide a write to an input of an earlier reduction.
 	l := p.indexed
-	search.Bind(&m).StartTogether = func() bool {
+	hooks.StartTogether = func() bool {
 		if work.cache.byEntry == nil || root.delay() != 0 || len(root.timers) != 0 || len(root.actors) > 64 {
 			return false
 		}
@@ -595,15 +597,15 @@ func (p *modelExecution) walkFrom(root *image, seen *orbitSet, work *workspace, 
 		}
 		return true
 	}
-	search.Bind(&m).StartConflict = func() bool { return work.conflict }
-	search.Bind(&m).ForkWalk = func(d ModelState) Compiled {
+	hooks.StartConflict = func() bool { return work.conflict }
+	hooks.ForkWalk = func(d ModelState) Compiled {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		next := new(image)
 		work.fork(next, path[d].s)
 		return p.walkFrom(next, seen, work, path[d].checked)
 	}
-	search.Bind(&m).Leave = func(d ModelState) {
+	hooks.Leave = func(d ModelState) {
 		e := &path[d]
 		if e.spare == nil {
 			return
@@ -698,7 +700,7 @@ func (p *modelExecution) walkFrom(root *image, seen *orbitSet, work *workspace, 
 		}
 		return d + 1
 	}
-	search.Bind(&m).SeenOnResume = func(d ModelState) bool { return path[d].known }
+	hooks.SeenOnResume = func(d ModelState) bool { return path[d].known }
 	m.Representative = func(d ModelState, i int) bool {
 		if work.starts != nil && int(d) < l.n {
 			return i == l.first+int(d)
@@ -734,12 +736,12 @@ func (p *modelExecution) walkFrom(root *image, seen *orbitSet, work *workspace, 
 		defer p.mu.Unlock()
 		return path[d].s.terminal()
 	}
-	search.Bind(&m).Storage = func() (int64, int64, int64) {
+	hooks.Storage = func() (int64, int64, int64) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		return p.retained, seen.bytes, work.cache.payload
 	}
-	m.StorageBytes = func() int64 { a, b, c := search.Bind(&m).Storage(); return a + b + c }
+	m.StorageBytes = func() int64 { a, b, c := hooks.Storage(); return a + b + c }
 	if p.timed {
 		m.Delay = func(d ModelState) time.Duration {
 			// A paged heap refers to the shared page table. Checking

@@ -92,15 +92,16 @@ func nativeRunner(p *modelExecution, replacements []string, setup func(*Scenario
 		// Use the full-copy runner for projection. A mismatch here
 		// precedes any differences introduced by the native runtime.
 		ref := p.fullCopy()
+		exec := managed(ref)
 		var payload any
-		managed(ref).projectedPanic = &payload
+		exec.projectedPanic = &payload
 		var route []Choice
 		var projectionErr error
 		// Replay stops at a failed check before advancing its state.
 		last := ref.Initial
 		resume := ref.Resume
 		ref.Resume = func(state ModelState, c Choice) ModelState {
-			if label, visible := managed(ref).nativeStep(state, c.Actor); visible {
+			if label, visible := exec.nativeStep(state, c.Actor); visible {
 				route = append(route, Choice{Actor: c.Actor, Variant: c.Variant, Label: label})
 			} else if projectionErr == nil {
 				// Go runs this operation before returning to the scheduler.
@@ -108,7 +109,7 @@ func nativeRunner(p *modelExecution, replacements []string, setup func(*Scenario
 				// or block on a mutex before a peer gets to release it.
 				_, n := ref.Offer(state, c.Actor)
 				if len(route) == 0 || route[len(route)-1].Actor != c.Actor || n != 1 {
-					site := managed(ref).view(state).actors[c.Actor].site()
+					site := exec.view(state).actors[c.Actor].site()
 					projectionErr = fmt.Errorf("schedtest: native projection cannot schedule actor %d at %s", c.Actor, site)
 				}
 			}
@@ -163,7 +164,7 @@ func nativeRunner(p *modelExecution, replacements []string, setup func(*Scenario
 		}
 		// An invariant can fail between two operations that share a
 		// native step. Go would run the rest of the step unchecked.
-		for id, actor := range managed(ref).view(last).actors {
+		for id, actor := range exec.view(last).actors {
 			if !actor.started || len(actor.frames) == 0 {
 				continue
 			}
@@ -173,12 +174,12 @@ func nativeRunner(p *modelExecution, replacements []string, setup func(*Scenario
 				if payload != nil {
 					continue
 				}
-			} else if _, visible := managed(ref).nativeStep(last, id); visible {
+			} else if _, visible := exec.nativeStep(last, id); visible {
 				continue
 			}
 			return result, fmt.Errorf("schedtest: native projection cannot stop actor %d at %s", id, actor.site())
 		}
-		if err := managed(ref).checkNativeDefers(last); err != nil {
+		if err := exec.checkNativeDefers(last); err != nil {
 			return result, err
 		}
 		nativeTerminal, err := search.RunRoute(&result, t, route, setup, finish)

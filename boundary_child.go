@@ -346,4 +346,6 @@ func CheckChoiceCount(n int, site string) int {
 
 type ModelPanic = search.ModelPanic
 
-func NewModelPanic(text, typ string) ModelPanic { return search.ModelPanic{Fault: Fault(text), Type: typ} }
+func NewModelPanic(text, typ string) ModelPanic {
+	return search.ModelPanic{Fault: Fault(text), Type: typ}
+}
