@@ -11,10 +11,9 @@ type item struct {
 	count  cell[int]
 	marked bool
 }
-type recordAlias = item
 
 func Records(s *schedtest.Scenario) {
-	rows := make([]recordAlias, 2)
+	rows := make([]item, 2)
 	for id := range worker(2) {
 		s.Go("worker", func(a *schedtest.Actor) {
 			p := &rows[id].count.value
@@ -154,9 +153,8 @@ func CheckedRecord(s *schedtest.Scenario) {
 	s.Lanes(0, rows)
 }
 
-type localLock = sync.Mutex
 type locked struct {
-	mu    localLock
+	mu    sync.Mutex
 	other sync.Mutex
 	n     int
 }

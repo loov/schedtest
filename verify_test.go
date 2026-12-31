@@ -38,7 +38,7 @@ func TestVerifyOtherLane(t *testing.T) {
 
 // choosing describes a scenario in which another actor picks a worker or its slot.
 // Every worker keeps the number of its turn.
-type choosing = struct {
+type choosing struct {
 	Kind    string
 	Workers int
 }

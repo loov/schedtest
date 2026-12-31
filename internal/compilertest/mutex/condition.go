@@ -7,14 +7,12 @@ import (
 	"github.com/loov/schedtest"
 )
 
-type condition = sync.Cond
-
-func await[T ~bool](c *condition, ready *T) {
+func await[T ~bool](c *sync.Cond, ready *T) {
 	for !*ready {
 		c.Wait()
 	}
 }
-func notify(c *condition) { c.Signal() }
+func notify(c *sync.Cond) { c.Signal() }
 
 func Signals(s *schedtest.Scenario) {
 	var mu sync.Mutex
@@ -205,7 +203,7 @@ func FreshLoop(s *schedtest.Scenario) {
 
 type gate struct {
 	mu           sync.Mutex
-	ready, other condition
+	ready, other sync.Cond
 	open         bool
 }
 
@@ -446,7 +444,7 @@ func ReaderReady(s *schedtest.Scenario) {
 
 // Both callbacks go through immutable setup parameters. Keep the two
 // function reads separate from the reads of the condition itself.
-func condCallbacks[F ~func(*condition)](s *schedtest.Scenario, wait, signal F) {
+func condCallbacks[F ~func(*sync.Cond)](s *schedtest.Scenario, wait, signal F) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
 	var ready bool
@@ -466,17 +464,17 @@ func condCallbacks[F ~func(*condition)](s *schedtest.Scenario, wait, signal F) {
 }
 
 func MethodWait(s *schedtest.Scenario) {
-	condCallbacks(s, (*condition).Wait, (*condition).Signal)
+	condCallbacks(s, (*sync.Cond).Wait, (*sync.Cond).Signal)
 }
 
 func ReplaceSignal(s *schedtest.Scenario) {
-	swapSignal(s, (*condition).Signal)
+	swapSignal(s, (*sync.Cond).Signal)
 }
 
-func swapSignal(s *schedtest.Scenario, notify func(*condition)) {
+func swapSignal(s *schedtest.Scenario, notify func(*sync.Cond)) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
-	s.Go("swap", func(*schedtest.Actor) { notify = (*condition).Broadcast })
+	s.Go("swap", func(*schedtest.Actor) { notify = (*sync.Cond).Broadcast })
 	s.Go("wake", func(*schedtest.Actor) { notify(c) })
 }
 

@@ -20,10 +20,9 @@ type batchInput[T any] struct {
 type count[T any] int16
 
 type pair[T any] struct{ A, B T }
-type pairs = [2]pair[int]
 
 type table struct {
-	Rows  pairs
+	Rows  [2]pair[int]
 	Limit int
 }
 
@@ -131,12 +130,10 @@ func testLocal(t *testing.T) {
 		value int `tag:"v"`
 		limit int
 	}
-	type alias = input
-	type key = struct{ Value int }
 	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference, schedtest.ModelCompare} {
 		cfg := schedtest.ModelConfig{Mode: mode}
 		t.Run("selected", func(t *testing.T) {
-			m, err := cfg.CompileCase(table{Rows: pairs{{1, 2}, {3, 4}}}, func(s *schedtest.Scenario, x table) {
+			m, err := cfg.CompileCase(table{Rows: [2]pair[int]{{1, 2}, {3, 4}}}, func(s *schedtest.Scenario, x table) {
 				s.Go("select", func(a *schedtest.Actor) {
 					i := a.Choose("row", 2)
 					row := &x.Rows[i]
@@ -159,7 +156,7 @@ func testLocal(t *testing.T) {
 		})
 		for _, v := range []int{2, 3} {
 			t.Run("rows", func(t *testing.T) {
-				x := &table{Rows: pairs{{4, 5}, {6, 7}}, Limit: v + 10}
+				x := &table{Rows: [2]pair[int]{{4, 5}, {6, 7}}, Limit: v + 10}
 				localRequest(t, cfg, x, func(s *schedtest.Scenario, p *table) {
 					alias := p
 					s.Go("left", func(a *schedtest.Actor) {
@@ -172,13 +169,12 @@ func testLocal(t *testing.T) {
 							p.Rows[0].A+p.Rows[1].B <= p.Limit
 					})
 				}, v == 2)
-				if x.Rows != (pairs{{4, 5}, {6, 7}}) {
+				if x.Rows != ([2]pair[int]{{4, 5}, {6, 7}}) {
 					t.Fatal(x)
 				}
 			})
 			t.Run("scalar", func(t *testing.T) {
-				type mark = count[input]
-				localRequest(t, cfg, mark(v), func(s *schedtest.Scenario, n mark) {
+				localRequest(t, cfg, count[input](v), func(s *schedtest.Scenario, n count[input]) {
 					s.Go("one", func(a *schedtest.Actor) {
 						k := n
 						a.Step("pause")
@@ -201,7 +197,7 @@ func testLocal(t *testing.T) {
 				}, v == 3)
 			})
 			t.Run("value", func(t *testing.T) {
-				localRequest(t, cfg, alias{v, 3}, func(s *schedtest.Scenario, x alias) {
+				localRequest(t, cfg, input{v, 3}, func(s *schedtest.Scenario, x input) {
 					s.Go("one", func(a *schedtest.Actor) {
 						a.Step("pause")
 						x.value++
@@ -225,7 +221,7 @@ func testLocal(t *testing.T) {
 			})
 			t.Run("nested", func(t *testing.T) {
 				type packet struct {
-					Data  struct{ X key }
+					Data  struct{ X struct{ Value int } }
 					Limit int
 				}
 				p := packet{Limit: 3}

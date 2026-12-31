@@ -22,8 +22,7 @@ func (doubleValue) apply(a *schedtest.Actor, n int) int {
 func InterfaceCall(s *schedtest.Scenario) {
 	s.Go("worker", func(a *schedtest.Actor) {
 		n := a.Choose("receiver", 2)
-		type alias = addValue[int]
-		d := alias{3}
+		d := addValue[int]{3}
 		var fn transform = d
 		d.n = 9
 		if n != 0 {
@@ -136,20 +135,19 @@ func ThreeReceivers(s *schedtest.Scenario) {
 
 func FiveReceivers(s *schedtest.Scenario) {
 	s.Go("worker", func(a *schedtest.Actor) {
-		type alias = addValue[int]
 		n := a.Choose("receiver", 5)
 		var fn transform
 		switch n {
 		case 0:
-			fn = alias{7}
+			fn = addValue[int]{7}
 		case 1:
-			fn = alias{n + 7}
+			fn = addValue[int]{n + 7}
 		case 2:
-			fn = alias{9}
+			fn = addValue[int]{9}
 		case 3:
-			fn = alias{10}
+			fn = addValue[int]{10}
 		default:
-			fn = alias{n + 7}
+			fn = addValue[int]{n + 7}
 		}
 		arg := a.Choose("arg", 2)
 		if fn.apply(a, arg) != n+7+arg {
@@ -240,9 +238,8 @@ func forwardTransform[T ~int](a *schedtest.Actor, arg T, f transform) int {
 
 func ForwardReceiver(s *schedtest.Scenario) {
 	s.Go("worker", func(a *schedtest.Actor) {
-		type alias = transform
 		n := a.Choose("receiver", 2)
-		var fn alias = doubleValue{}
+		var fn transform = doubleValue{}
 		if n == 1 {
 			fn = addValue[int]{5}
 		}

@@ -110,8 +110,7 @@ func TestMapAppendKey(t *testing.T) {
 	schedtest.Both(t, func(s *schedtest.Scenario) {
 		s.Go("append", func(a *schedtest.Actor) {
 			m := map[any][]int{}
-			type key = any
-			var k key = []int{}
+			var k any = []int{}
 			keys := &struct{ list []any }{[]any{k}}
 			const hash = "runtime runtime error: hash of unhashable type []int"
 			for _, op := range []func(){
@@ -166,8 +165,7 @@ func TestMapAppendEffects(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		s.Go("append", func(a *schedtest.Actor) {
 			m := map[int][]int{}
-			type alias = map[int][]int
-			var other alias = m
+			other := m
 			replace := func() int {
 				other[0] = []int{7}
 				return 8
@@ -253,8 +251,7 @@ func appendBoxed[M ~map[any][]int](m M, k any) {
 func TestMapAppendGenericInterfaceKey(t *testing.T) {
 	schedtest.Both(t, func(s *schedtest.Scenario) {
 		s.Go("append", func(a *schedtest.Actor) {
-			type alias = []int
-			var key alias
+			var key []int
 			const lookup = "runtime hash of unhashable type: []int"
 			for _, m := range []namedAppendTable{nil, {}} {
 				panicProgram(a, lookup, func() { appendImplicit(m, key) })

@@ -77,7 +77,7 @@ func PeerMixed(s *schedtest.Scenario) {
 	s.Lanes(1, slots)
 }
 
-func PeerIncrement(s *schedtest.Scenario) { type alias = worker; register(s, peerIncrement[alias]) }
+func PeerIncrement(s *schedtest.Scenario) { register(s, peerIncrement[worker]) }
 
 func peerIncrement[I ~int](i I, slots []int) int {
 	p := &slots[(i+1)%2]

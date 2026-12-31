@@ -6,13 +6,11 @@ import (
 	"github.com/loov/schedtest"
 )
 
-type callback = func(int) int
-
 func double(n int) int { return 2 * n }
 
 func inc[T ~int](n T) T { return n + 1 }
 
-func register(s *schedtest.Scenario, f callback) {
+func register(s *schedtest.Scenario, f func(int) int) {
 	alias := f
 	s.Go("worker", func(a *schedtest.Actor) {
 		a.Choose("pick", alias(2))
@@ -25,7 +23,7 @@ func Distinct(s *schedtest.Scenario) {
 	register(s, func(n int) int { return n + 1 })
 }
 
-func relay[T ~int](s *schedtest.Scenario, f callback, _ T) {
+func relay[T ~int](s *schedtest.Scenario, f func(int) int, _ T) {
 	register(s, f)
 }
 
@@ -51,14 +49,14 @@ func Pause(s *schedtest.Scenario) {
 	})
 }
 
-func reassign(s *schedtest.Scenario, f callback) {
+func reassign(s *schedtest.Scenario, f func(int) int) {
 	s.Go("worker", func(a *schedtest.Actor) { a.Choose("pick", f(2)) })
 	f = double
 }
 
 func Mutable(s *schedtest.Scenario) { reassign(s, inc[int]) }
 
-func mutate(s *schedtest.Scenario, f callback) {
+func mutate(s *schedtest.Scenario, f func(int) int) {
 	s.Go("worker", func(a *schedtest.Actor) {
 		f = double
 		a.Choose("pick", f(2))
@@ -67,9 +65,9 @@ func mutate(s *schedtest.Scenario, f callback) {
 
 func ActorStore(s *schedtest.Scenario) { mutate(s, inc[int]) }
 
-func replace(p *callback) { *p = double }
+func replace(p *func(int) int) { *p = double }
 
-func escape(s *schedtest.Scenario, f callback) {
+func escape(s *schedtest.Scenario, f func(int) int) {
 	s.Go("worker", func(a *schedtest.Actor) { a.Choose("pick", f(2)) })
 	replace(&f)
 }

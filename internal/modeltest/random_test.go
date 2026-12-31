@@ -226,12 +226,11 @@ func TestRandomReductions(t *testing.T) {
 }
 
 func TestCheckSearch(t *testing.T) {
-	type state = schedtest.ModelState
-	m := machine.Machine[state]{
+	m := machine.Machine[schedtest.ModelState]{
 		Actors: 1,
-		Offer:  func(s state, _ int) (string, int) { return "step", 1 },
-		Resume: func(s state, _ schedtest.Choice) state { return s + 1 },
-		Check: func(s state) error {
+		Offer:  func(s schedtest.ModelState, _ int) (string, int) { return "step", 1 },
+		Resume: func(s schedtest.ModelState, _ schedtest.Choice) schedtest.ModelState { return s + 1 },
+		Check: func(s schedtest.ModelState) error {
 			if s != 0 {
 				return schedtest.Violation("bad")
 			}
@@ -250,8 +249,8 @@ func TestCheckSearch(t *testing.T) {
 		t.Error(e)
 	}
 	root := m
-	root.Offer = func(state, int) (string, int) { return "", 0 }
-	root.Terminal = func(state) error { return schedtest.Deadlock(0) }
+	root.Offer = func(schedtest.ModelState, int) (string, int) { return "", 0 }
+	root.Terminal = func(schedtest.ModelState) error { return schedtest.Deadlock(0) }
 	if stats, failure := root.Explore(schedtest.Options{}); failure == nil {
 		t.Error("missing root deadlock")
 	} else if err := checkSearch(root, stats, failure, failure); err != nil {

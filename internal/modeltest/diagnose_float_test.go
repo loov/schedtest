@@ -13,12 +13,11 @@ func setTraceNumber[T any](p *traceNumber[T], x T) { p.Value = x }
 
 func TestFloatingChanges(t *testing.T) {
 	type ratio float32
-	type pair = complex128
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		var a traceNumber[ratio]
 		var b float64
 		var c complex64
-		var d [1]pair
+		var d [1]complex128
 		s.Go("set", func(*schedtest.Actor) {
 			setTraceNumber(&a, 0.1)
 			b = 1.25

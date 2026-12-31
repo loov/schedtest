@@ -7,13 +7,11 @@ import (
 	"github.com/loov/schedtest"
 )
 
-type grid = [2][3]int
-
 func TestCaseNestedArray(t *testing.T) {
 	schedtest.Run(t, func(t *testing.T) {
 		for _, n := range []int{2, 4, 3} {
-			value := grid{{2, 4, 6}, {1, 3, n}}
-			m, err := schedtest.CompileCase(value, func(s *schedtest.Scenario, g grid) {
+			value := [2][3]int{{2, 4, 6}, {1, 3, n}}
+			m, err := schedtest.CompileCase(value, func(s *schedtest.Scenario, g [2][3]int) {
 				old := g[1][2]
 				g[1][2] = 9
 				s.Go("pick", func(a *schedtest.Actor) {
@@ -53,7 +51,7 @@ func TestCaseNestedArray(t *testing.T) {
 			t.Fatal(cube, stats, err)
 		}
 
-		rows, err := schedtest.CompileCase(grid{{1}, {2}}, func(s *schedtest.Scenario, g grid) {
+		rows, err := schedtest.CompileCase([2][3]int{{1}, {2}}, func(s *schedtest.Scenario, g [2][3]int) {
 			s.Group("row", 2, func(a *schedtest.Actor) {
 				view := g[a.Index()][:]
 				a.Step("write")
@@ -76,7 +74,7 @@ func TestCaseNestedArray(t *testing.T) {
 		}
 
 		// Index includes preceding actors. Choose can reach both rows.
-		access, err := schedtest.CompileCase(grid{}, func(s *schedtest.Scenario, g grid) {
+		access, err := schedtest.CompileCase([2][3]int{}, func(s *schedtest.Scenario, g [2][3]int) {
 			s.Go("first", func(*schedtest.Actor) { g[0][0]++ })
 			s.Go("index", func(a *schedtest.Actor) { g[a.Index()][0]++ })
 			s.Go("second", func(*schedtest.Actor) { g[1][0]++ })
@@ -97,7 +95,7 @@ func TestCaseNestedArray(t *testing.T) {
 			t.Fatal(first, index, second, either)
 		}
 
-		bad, err := schedtest.CompileCase(grid{}, func(s *schedtest.Scenario, g grid) {
+		bad, err := schedtest.CompileCase([2][3]int{}, func(s *schedtest.Scenario, g [2][3]int) {
 			s.Group("row", 3, func(a *schedtest.Actor) { g[a.Index()][0]++ })
 		})
 		if err != nil {

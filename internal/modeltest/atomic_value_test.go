@@ -45,8 +45,7 @@ func TestAtomicValueInterference(t *testing.T) {
 // Even two conversions at the same instruction can allocate separate boxes.
 func TestAtomicValueBoxes(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
-		type alias = atomic.Value
-		var v alias
+		var v atomic.Value
 		var boxes [2]any
 		for i := range boxes {
 			boxes[i] = casBox(casPayload{5, 6})

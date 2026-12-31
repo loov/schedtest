@@ -79,12 +79,10 @@ func Lookalike(s *schedtest.Scenario) {
 	s.Go("fake", func(a *schedtest.Actor) { mu.Lock(); mu.Unlock() })
 }
 
-type alias = sync.Mutex
-
 // Deferred holds both locks over a suspension and releases them on
 // either return path, including the early one.
 func Deferred(s *schedtest.Scenario) {
-	var x, y alias
+	var x, y sync.Mutex
 	var count int
 	s.Group("work", 2, func(a *schedtest.Actor) {
 		x.Lock()

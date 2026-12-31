@@ -7,15 +7,14 @@ import (
 )
 
 type number struct{ n int }
-type alias = number
 
 func (n *number) size() int { return 1 }
-func actual(n *alias) int   { return n.n }
+func actual(n *number) int  { return n.n }
 
 func bind(s *schedtest.Scenario)       { panic("original setup helper") }
 func redirected(s *schedtest.Scenario) { bind(s) }
 func register(s *schedtest.Scenario) {
-	var n alias
+	var n number
 	s.Go("actor", func(a *schedtest.Actor) {
 		for range 2 {
 			n.n = read[int]()

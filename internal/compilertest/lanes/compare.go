@@ -7,16 +7,14 @@ type pair[T any] struct {
 	set bool
 }
 
-type entry = pair[int]
-
 // The first choice must survive the second. The step label exposes
 // both the result and the polarity of the comparison in the graph.
 func Compared(s *schedtest.Scenario) {
-	rows := make([]entry, 2)
+	rows := make([]pair[int], 2)
 	for id := range worker(2) {
 		s.Go("worker", func(a *schedtest.Actor) {
 			rows[id].set = true
-			if (entry{n: a.Choose("n", 2), set: a.Choose("set", 2) != 0}) != rows[id] {
+			if (pair[int]{n: a.Choose("n", 2), set: a.Choose("set", 2) != 0}) != rows[id] {
 				a.Step("different")
 			} else {
 				a.Step("equal")
@@ -27,12 +25,12 @@ func Compared(s *schedtest.Scenario) {
 }
 
 func ComparedLoop(s *schedtest.Scenario) {
-	rows := make([]entry, 2)
+	rows := make([]pair[int], 2)
 	for id := range worker(2) {
 		s.Go("worker", func(a *schedtest.Actor) {
 			r := &rows[id]
 			for range 2 {
-				if any(*r) == any(entry{n: a.Choose("n", 2)}) {
+				if any(*r) == any(pair[int]{n: a.Choose("n", 2)}) {
 					r.n++
 				}
 			}
@@ -42,12 +40,12 @@ func ComparedLoop(s *schedtest.Scenario) {
 }
 
 func Changed(s *schedtest.Scenario) {
-	rows := make([]entry, 2)
+	rows := make([]pair[int], 2)
 	for id := range worker(2) {
 		s.Go("worker", func(a *schedtest.Actor) {
 			old := rows[id]
 			rows[id].n++
-			if old == (entry{n: a.Choose("n", 2)}) {
+			if old == (pair[int]{n: a.Choose("n", 2)}) {
 				a.Step("equal")
 			}
 		})
@@ -56,8 +54,8 @@ func Changed(s *schedtest.Scenario) {
 }
 
 func DifferentType(s *schedtest.Scenario) {
-	type other entry
-	rows := make([]entry, 2)
+	type other pair[int]
+	rows := make([]pair[int], 2)
 	for id := range worker(2) {
 		s.Go("worker", func(a *schedtest.Actor) {
 			if any(rows[id]) == any(other{n: a.Choose("n", 2)}) {
@@ -69,10 +67,10 @@ func DifferentType(s *schedtest.Scenario) {
 }
 
 func ReusedLiteral(s *schedtest.Scenario) {
-	rows := make([]entry, 2)
+	rows := make([]pair[int], 2)
 	for id := range worker(2) {
 		s.Go("worker", func(a *schedtest.Actor) {
-			x := entry{n: a.Choose("n", 2)}
+			x := pair[int]{n: a.Choose("n", 2)}
 			if rows[id] == x {
 				rows[id].n = x.n
 			}
@@ -84,12 +82,12 @@ func ReusedLiteral(s *schedtest.Scenario) {
 // A receiver can initiate the rendezvous or wake up with a delivery
 // from the sender. Both routes must report the same source position.
 func HandoffPanic(s *schedtest.Scenario) {
-	rows := make([]entry, 2)
+	rows := make([]pair[int], 2)
 	in := make(chan int)
 	for id := range worker(2) {
 		s.Go("worker", func(*schedtest.Actor) {
 			rows[id].n = 1
-			if any(rows[id]) == any(entry{n: <-in}) {
+			if any(rows[id]) == any(pair[int]{n: <-in}) {
 				panic("matched")
 			}
 		})

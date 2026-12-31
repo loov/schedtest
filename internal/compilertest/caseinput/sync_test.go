@@ -10,6 +10,7 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// Case inputs must recognize a mutex behind an alias in a nested field.
 type lockAlias = sync.Mutex
 
 type innerLocks struct {

@@ -19,11 +19,10 @@ func traceReplacement[T any]() func() {
 }
 
 func TestDuplicateFieldChanges(t *testing.T) {
-	type item = int
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		var replace [2]func()
 		for i := range replace {
-			replace[i] = traceReplacement[item]()
+			replace[i] = traceReplacement[int]()
 		}
 		s.Go("replace", func(a *schedtest.Actor) {
 			for range 2 {

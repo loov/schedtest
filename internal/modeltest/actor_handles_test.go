@@ -142,9 +142,8 @@ func TestScenarioRun(t *testing.T) {
 			t.Errorf("want a Scheduler access error, got %v", err)
 		}
 	}
-	type alias = native.Scheduler
 	schedtest.Check(t, func(s *schedtest.Scenario) {
-		var r *alias = s.Scheduler
+		var r *native.Scheduler = s.Scheduler
 		s.Go("", func(*schedtest.Actor) {
 			if r != s.Scheduler {
 				panic("lost Scheduler identity")
@@ -185,10 +184,9 @@ func TestRegistrationHandle(t *testing.T) {
 
 func TestActorHandle(t *testing.T) {
 	schedtest.Check(t, func(s *schedtest.Scenario) {
-		type alias = schedtest.Actor
-		zero := new(alias)
+		zero := new(schedtest.Actor)
 		s.Group("member", 2, func(a *schedtest.Actor) {
-			b := new(alias)
+			b := new(schedtest.Actor)
 			a.Step("start")
 			if a == zero || a == b || b.Index() != 0 || zero.Index() != 0 {
 				panic("actor aliases a heap object")
@@ -222,8 +220,7 @@ func namedChoice(a *schedtest.Actor) int {
 func TestForeignActor(t *testing.T) {
 	for op := range 3 {
 		m, err := schedtest.CompileCase(op, func(s *schedtest.Scenario, op int) {
-			type alias = schedtest.Actor
-			c := make(chan *alias, 1)
+			c := make(chan *schedtest.Actor, 1)
 			s.Go("owner", func(a *schedtest.Actor) {
 				if op == 1 {
 					go func() { a.Choose("choose", 2) }()

@@ -25,11 +25,10 @@ func traceChild[T ~int](p *T, i int) func() {
 }
 
 func TestReusedSlotHistory(t *testing.T) {
-	type counter = int
 	for _, timer := range []bool{false, true} {
 		cfg := schedtest.ModelConfig{SharedMemory: true, Goroutines: 1}
 		m, err := cfg.CompileCase(timer, func(s *schedtest.Scenario, timer bool) {
-			var x counter
+			var x int
 			s.Go("parent", func(*schedtest.Actor) {
 				// Reserve the deadline propagation slot after the timer slots.
 				_, cancel := context.WithCancel(context.Background())

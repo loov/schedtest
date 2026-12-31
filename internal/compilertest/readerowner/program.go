@@ -31,9 +31,7 @@ func Grouped(s *schedtest.Scenario) {
 	})
 }
 
-type lock = sync.RWMutex
-
-func hold[T ~int](mu *lock, a *schedtest.Actor, n T) {
+func hold[T ~int](mu *sync.RWMutex, a *schedtest.Actor, n T) {
 	mu.RLock()
 	defer mu.RUnlock()
 	mu.RLock()
@@ -45,7 +43,7 @@ func hold[T ~int](mu *lock, a *schedtest.Actor, n T) {
 // choice of named reader. A deferred release can change the choices
 // while another actor is parked at RUnlock.
 func Nested(s *schedtest.Scenario) {
-	var state struct{ mu lock }
+	var state struct{ mu sync.RWMutex }
 	state.mu.RLock()
 	s.Go("reader", func(a *schedtest.Actor) { hold(&state.mu, a, 2) })
 	s.Go("release", func(*schedtest.Actor) { defer state.mu.RUnlock() })

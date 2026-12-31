@@ -2,10 +2,8 @@ package maps
 
 import "github.com/loov/schedtest"
 
-type alias = map[string]int
-
 func Alias(s *schedtest.Scenario) {
-	m := alias{"b": 2, "a": 1}
+	m := map[string]int{"b": 2, "a": 1}
 	other := m
 	s.Go("edit", func(a *schedtest.Actor) {
 		view := m

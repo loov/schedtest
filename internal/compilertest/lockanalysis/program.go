@@ -19,12 +19,10 @@ func Plain(s *schedtest.Scenario) {
 	}
 }
 
-type gate = sync.RWMutex
-
-func probe[T ~int](mu *gate, _ T) { mu.TryLock() }
+func probe[T ~int](mu *sync.RWMutex, _ T) { mu.TryLock() }
 
 func Writer(s *schedtest.Scenario) {
-	var mu gate
+	var mu sync.RWMutex
 	for i := range 1 {
 		if i != 0 {
 			s.Go("skipped", func(*schedtest.Actor) { probe(&mu, 1) })

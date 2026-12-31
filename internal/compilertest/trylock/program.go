@@ -7,10 +7,7 @@ import (
 	"github.com/loov/schedtest"
 )
 
-type lock = sync.Mutex
-type gate = sync.RWMutex
-
-func take[T ~int](mu *lock, value *T) {
+func take[T ~int](mu *sync.Mutex, value *T) {
 	if !mu.TryLock() {
 		return
 	}
@@ -19,7 +16,7 @@ func take[T ~int](mu *lock, value *T) {
 }
 
 func Plain(s *schedtest.Scenario) {
-	var mu lock
+	var mu sync.Mutex
 	var n int
 	s.Go("holder", func(*schedtest.Actor) { mu.Lock(); n++; mu.Unlock() })
 	s.Go("try", func(*schedtest.Actor) { take(&mu, &n) })
@@ -29,7 +26,7 @@ func Plain(s *schedtest.Scenario) {
 // A writer can make TryRLock fail while the first reader still holds
 // the lock. With no TryLock, writers have no extra internal phases.
 func Read(s *schedtest.Scenario) {
-	var mu gate
+	var mu sync.RWMutex
 	s.Go("reader", func(a *schedtest.Actor) {
 		mu.RLock()
 		a.Step("held")
@@ -48,7 +45,7 @@ func Read(s *schedtest.Scenario) {
 // reserving it and announcing, the other writer fails but a reader can
 // enter. Unlock opens a second gap after the writer stores true.
 func Windows(s *schedtest.Scenario) {
-	var mu gate
+	var mu sync.RWMutex
 	var entered atomic.Bool
 	s.Go("write", func(*schedtest.Actor) { mu.Lock(); entered.Store(true); mu.Unlock() })
 	s.Go("observe", func(a *schedtest.Actor) {

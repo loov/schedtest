@@ -15,8 +15,7 @@ func indexSum[T any](p *[3]T) int {
 }
 
 func arrayRanges() {
-	type row = [3]int
-	var p *row
+	var p *[3]int
 	n := 0
 	func() {
 		for range *p {
@@ -28,11 +27,11 @@ func arrayRanges() {
 	}
 
 	// Indexing and conversions can panic, but neither makes len nonconstant.
-	var rows []row
+	var rows [][3]int
 	for range rows[n] {
 		n++
 	}
-	for range row(*p) {
+	for range [3]int(*p) {
 		n++
 	}
 	if n != 9 {
@@ -53,12 +52,12 @@ func arrayRanges() {
 			_ = x
 		}
 	})
-	get := func() *row { return p }
+	get := func() *[3]int { return p }
 	mustPanic(func() {
 		for range *get() {
 		}
 	})
-	c := make(chan *row, 1)
+	c := make(chan *[3]int, 1)
 	c <- p
 	mustPanic(func() {
 		for range *<-c {

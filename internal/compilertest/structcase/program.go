@@ -10,9 +10,9 @@ type cell[T any] struct {
 	mu    sync.Mutex
 	value T
 }
-type count = cell[int]
+
 type pair struct {
-	left, right count
+	left, right cell[int]
 	seen        [2]bool
 }
 

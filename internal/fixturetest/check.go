@@ -18,7 +18,7 @@ import (
 // counts managed states merged by the specialized layout.
 type Expected = fixtureargs.Graph
 
-type Setup = func(*schedtest.Scenario)
+type Setup func(*schedtest.Scenario)
 
 type key struct {
 	pc     uintptr

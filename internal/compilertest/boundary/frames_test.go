@@ -158,10 +158,9 @@ func testFrameHistory(t *testing.T) {
 // suspensions. Its registers and the objects they point at change.
 func frameOperands(s *schedtest.Scenario) {
 	type pair struct{ left, right uint64 }
-	type alias = pair
 	s.Go("operands", func(a *schedtest.Actor) {
 		n := uint64(a.Choose("delta", 2))
-		rows := make([]alias, 2)
+		rows := make([]pair, 2)
 		x, y := n, n+2
 		for i := range rows {
 			p := &rows[i]
@@ -179,12 +178,11 @@ func frameOperands(s *schedtest.Scenario) {
 		if &empty[n] == nil || &empty[:][n] == nil {
 			panic("lost empty element")
 		}
-		type huge = [1 << 21]byte
 		if n > 1 {
-			var xs []huge
+			var xs [][1 << 21]byte
 			_ = &xs[n]
 		}
-		if !nilIndex[huge](nil, int(n)) {
+		if !nilIndex[[1 << 21]byte](nil, int(n)) {
 			panic("missing nil check")
 		}
 	})

@@ -61,8 +61,7 @@ func sliceString[T ~[]stringRune](x T) string {
 
 func TestStringConversions(t *testing.T) {
 	type octet byte
-	type char = stringRune
-	type chars []char
+	type chars []stringRune
 	type text string
 	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, func(s *schedtest.Scenario) {
 		s.Go("convert", func(a *schedtest.Actor) {
@@ -73,7 +72,7 @@ func TestStringConversions(t *testing.T) {
 			seen := 0
 			for i, r := range str {
 				a.Step("decode")
-				if i != [4]int{0, 1, 2, 4}[seen] || rs[seen] != char(r) {
+				if i != [4]int{0, 1, 2, 4}[seen] || rs[seen] != stringRune(r) {
 					panic("wrong rune or byte offset")
 				}
 				seen++

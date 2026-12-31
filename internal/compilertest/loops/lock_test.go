@@ -6,16 +6,14 @@ import (
 	"github.com/loov/schedtest"
 )
 
-type lockAlias = sync.Mutex
-
-func add[T ~int](mu *lockAlias, n *T) {
+func add[T ~int](mu *sync.Mutex, n *T) {
 	mu.Lock()
 	*n++
 	mu.Unlock()
 }
 
 func paired(s *schedtest.Scenario) {
-	var mu lockAlias
+	var mu sync.Mutex
 	n := 0
 	s.Group("count", 2, func(*schedtest.Actor) {
 		for range 2 {
@@ -87,7 +85,7 @@ func loopRead(s *schedtest.Scenario) {
 	})
 }
 
-func release(mu *lockAlias) { mu.Unlock() }
+func release(mu *sync.Mutex) { mu.Unlock() }
 
 func loopBranch(s *schedtest.Scenario) {
 	var mu sync.Mutex
@@ -104,7 +102,7 @@ func loopBranch(s *schedtest.Scenario) {
 }
 
 func loopPartialHelper(s *schedtest.Scenario) {
-	var mu lockAlias
+	var mu sync.Mutex
 	lock := &mu
 	s.Go("one", func(a *schedtest.Actor) {
 		for range 2 {

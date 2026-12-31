@@ -15,8 +15,7 @@ type panicNumber[T any] int
 func panicWithCode() { panic(panicAlias(-3)) }
 
 func panicNilError() {
-	type alias = error
-	var err alias
+	var err error
 	panic(err)
 }
 

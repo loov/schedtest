@@ -13,12 +13,11 @@ func localCode[T any]() any {
 }
 
 func selectedPanic(i int) any {
-	type number = int
 	switch i {
 	case 0:
 		return 1
 	case 1:
-		return number(1)
+		return int(1)
 	case 2:
 		return "1"
 	case 3:

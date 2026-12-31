@@ -7,8 +7,6 @@ type answer[T any] struct {
 	OK    bool
 }
 
-type reply = answer[int]
-
 func makeReply[T ~int](a *schedtest.Actor, v T) answer[T] {
 	if a.Choose("present", 2) == 0 {
 		return answer[T]{}
@@ -19,7 +17,7 @@ func makeReply[T ~int](a *schedtest.Actor, v T) answer[T] {
 	return r
 }
 
-func forward(a *schedtest.Actor, v int) reply { return makeReply(a, v) }
+func forward(a *schedtest.Actor, v int) answer[int] { return makeReply(a, v) }
 
 func Records(s *schedtest.Scenario) {
 	s.Go("caller", func(a *schedtest.Actor) {
@@ -37,7 +35,7 @@ func Records(s *schedtest.Scenario) {
 func RecordClosure(s *schedtest.Scenario) {
 	s.Go("caller", func(a *schedtest.Actor) {
 		k := a.Choose("input", 2)
-		get := func() reply { return reply{7 + k, true} }
+		get := func() answer[int] { return answer[int]{7 + k, true} }
 		v := get()
 		k = 9
 		a.Step("again")
@@ -47,7 +45,7 @@ func RecordClosure(s *schedtest.Scenario) {
 	})
 }
 
-func bump(v reply) (reply, int) {
+func bump(v answer[int]) (answer[int], int) {
 	n := v.Value
 	v.Value++
 	return v, n
@@ -56,7 +54,7 @@ func bump(v reply) (reply, int) {
 func RecordLoop(s *schedtest.Scenario) {
 	s.Go("caller", func(a *schedtest.Actor) {
 		for i := range 2 {
-			r := reply{i, true}
+			r := answer[int]{i, true}
 			next, before := bump(r)
 			a.Step("saved")
 			if before != i || next.Value != i+1 || !next.OK || r.Value != i {

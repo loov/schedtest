@@ -6,13 +6,11 @@ import (
 	"github.com/loov/schedtest"
 )
 
-type flag = atomic.Int32
-
 // The first two arms share an earlier store and differ in both
 // arguments and stack depth. The last two reach the same pause with
 // exactly the same pending calls and can still merge.
 func ConditionalStores(s *schedtest.Scenario) {
-	var n flag
+	var n atomic.Int32
 	s.Go("write", func(a *schedtest.Actor) {
 		defer n.Store(9)
 		switch i := a.Choose("pick", 4); i {

@@ -8,7 +8,7 @@ import (
 
 // Use one column without a choice for the exhaustive shared-memory
 // reference. The compiled tests exercise both columns at a pause.
-func sharedAlias(s *schedtest.Scenario, change update) {
+func sharedAlias(s *schedtest.Scenario, change func(worker, []int) int) {
 	slots := make([]int, 2)
 	for i := range worker(2) {
 		s.Go("worker", func(*schedtest.Actor) {

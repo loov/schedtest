@@ -98,12 +98,10 @@ func TestCaseRejections(t *testing.T) {
 	})
 }
 
-type alias = valueCase
-
 func TestCaseCopies(t *testing.T) {
 	schedtest.Run(t, func(t *testing.T) {
 		compile := func(n int) {
-			m, err := schedtest.CompileCase(alias{delta: n}, func(s *schedtest.Scenario, x alias) {
+			m, err := schedtest.CompileCase(valueCase{delta: n}, func(s *schedtest.Scenario, x valueCase) {
 				y := x
 				x.delta = 7
 				s.Go("copy", func(a *schedtest.Actor) {

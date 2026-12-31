@@ -7,16 +7,14 @@ import (
 	"github.com/loov/schedtest"
 )
 
-type counter = sync.WaitGroup
-
-func finish[T any](wg *counter, p *T, v T) {
+func finish[T any](wg *sync.WaitGroup, p *T, v T) {
 	defer wg.Done()
 	*p = v
 }
 
 func Join(s *schedtest.Scenario) {
 	var r struct {
-		wg   counter
+		wg   sync.WaitGroup
 		x, y int
 	}
 	r.wg.Add(1)
@@ -49,7 +47,7 @@ func Order(s *schedtest.Scenario) {
 }
 
 func Zero(s *schedtest.Scenario) {
-	var wg counter
+	var wg sync.WaitGroup
 	s.Go("wait", func(*schedtest.Actor) { wg.Wait(); wg.Wait() })
 }
 
@@ -61,7 +59,7 @@ func Blocked(s *schedtest.Scenario) {
 
 // Two groups block at different counts. The zero counter is ready.
 func BlockedGroups(s *schedtest.Scenario) {
-	var zero, a, b counter
+	var zero, a, b sync.WaitGroup
 	a.Add(2)
 	b.Add(3)
 	s.Go("done", func(*schedtest.Actor) { defer b.Done() })
@@ -132,7 +130,7 @@ func retry(n *atomic.Int32) {
 }
 
 func Retry(s *schedtest.Scenario) {
-	var wg counter
+	var wg sync.WaitGroup
 	var n atomic.Int32
 	wg.Add(2)
 	s.Group("work", 2, func(*schedtest.Actor) {
@@ -148,7 +146,7 @@ func Retry(s *schedtest.Scenario) {
 }
 
 func LoopDefer(s *schedtest.Scenario) {
-	var wg counter
+	var wg sync.WaitGroup
 	var n atomic.Int32
 	wg.Add(1)
 	s.Go("work", func(*schedtest.Actor) {

@@ -165,7 +165,7 @@ func TestRecordChanges(t *testing.T) {
 	})
 }
 
-type changeInput = struct{ Rows [2]changeRow }
+type changeInput struct{ Rows [2]changeRow }
 
 func TestRecordInputChanges(t *testing.T) {
 	schedtest.Run(t, func(t *testing.T) {

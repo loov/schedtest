@@ -8,9 +8,7 @@ import (
 	"github.com/loov/schedtest/native"
 )
 
-type machine = schedtest.Compiled
-
-func compile(t testing.TB, setup func(*schedtest.Scenario)) machine {
+func compile(t testing.TB, setup func(*schedtest.Scenario)) schedtest.Compiled {
 	t.Helper()
 	m, err := schedtest.Compile(setup)
 	if err != nil {
@@ -19,7 +17,7 @@ func compile(t testing.TB, setup func(*schedtest.Scenario)) machine {
 	return m
 }
 
-func predicate(t *testing.T, m machine, name string) func(schedtest.ModelState) bool {
+func predicate(t *testing.T, m schedtest.Compiled, name string) func(schedtest.ModelState) bool {
 	t.Helper()
 	holds, ok := schedtest.LookupPredicate(m, name)
 	if !ok {

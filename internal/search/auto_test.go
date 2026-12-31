@@ -121,10 +121,9 @@ func TestAutoWorkload(t *testing.T) {
 // TestAutoTimed checks that the partial order search that Auto selects for a
 // timed machine without ClockAccess reaches every state of a full search.
 func TestAutoTimed(t *testing.T) {
-	type state = workload[[32]byte]
 	m := workloadMachine[[32]byte](4, 1)
 	const clock = 7
-	m.Delay = func(s state) time.Duration {
+	m.Delay = func(s workload[[32]byte]) time.Duration {
 		if s.Data[clock][0] != 0 {
 			return 0
 		}
@@ -133,7 +132,7 @@ func TestAutoTimed(t *testing.T) {
 	// The clock reads what every actor writes, and actors read the clock,
 	// so no order of the clock and an actor may be skipped.
 	step := m.Resume
-	m.Resume = func(s state, c Choice) state {
+	m.Resume = func(s workload[[32]byte], c Choice) workload[[32]byte] {
 		if c.Actor < 0 {
 			s.Data[clock] = [32]byte{1}
 			for i := range m.Actors {
@@ -146,15 +145,15 @@ func TestAutoTimed(t *testing.T) {
 		return s
 	}
 	access := m.Access
-	m.Access = func(s state, id int) Access {
+	m.Access = func(s workload[[32]byte], id int) Access {
 		a := access(s, id)
 		a.Read |= 1 << clock
 		return a
 	}
 	m.Mutation = nil
-	explore := func(o Options) (map[state]bool, Stats) {
-		reached := map[state]bool{}
-		m.Check = func(s state) error { reached[s] = true; return nil }
+	explore := func(o Options) (map[workload[[32]byte]]bool, Stats) {
+		reached := map[workload[[32]byte]]bool{}
+		m.Check = func(s workload[[32]byte]) error { reached[s] = true; return nil }
 		st, err := m.Explore(o)
 		if err != nil || !st.Complete {
 			t.Fatal(st, err)

@@ -64,7 +64,7 @@ func Select(s *schedtest.Scenario) {
 // Both workers get a zero. Only the comma-ok result tells a delivery
 // from a receive on the closed channel.
 func CloseAfterSend(s *schedtest.Scenario) {
-	rows := make([]entry, 2)
+	rows := make([]pair[int], 2)
 	in := make(chan int, 1)
 	for i := range worker(2) {
 		s.Go("worker", func(*schedtest.Actor) {

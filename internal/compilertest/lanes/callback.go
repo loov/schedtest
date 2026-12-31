@@ -2,11 +2,9 @@ package lanes
 
 import "github.com/loov/schedtest"
 
-type update = func(worker, []int) int
-
 // Two calls of the same callback use different lane columns. Pause
 // before checking the result so the selected value must survive.
-func register(s *schedtest.Scenario, change update) {
+func register(s *schedtest.Scenario, change func(worker, []int) int) {
 	x := make([]int, 2)
 	y := []int{5, 5}
 	for id := range worker(2) {
@@ -98,7 +96,7 @@ func CallbackCollect(s *schedtest.Scenario) {
 	})
 }
 
-func collect(s *schedtest.Scenario, take update) {
+func collect(s *schedtest.Scenario, take func(worker, []int) int) {
 	values := make([]int, 4)
 	var sum int
 	for i := range worker(4) {
@@ -113,7 +111,7 @@ func collect(s *schedtest.Scenario, take update) {
 
 // InferLanes requires direct indexing even if an explicit declaration
 // could prove the same accesses safe after callback expansion.
-func infer(s *schedtest.Scenario, change update) {
+func infer(s *schedtest.Scenario, change func(worker, []int) int) {
 	slots := make([]int, 2)
 	for id := range worker(2) {
 		s.Go("worker", func(*schedtest.Actor) {

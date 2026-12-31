@@ -171,12 +171,11 @@ func TestSliceStride(t *testing.T) {
 // A function can index an element that exceeds the model limit without
 // ever reaching that instruction. Computing its stride is speculative.
 func TestUnusedIndexStride(t *testing.T) {
-	type huge = [1 << 21]byte
 	for _, mode := range []ModelMode{ModelOptimized, ModelReference, ModelCompare} {
 		ModelConfig{Mode: mode}.Check(t, func(s *Scenario) {
 			s.Go("index", func(a *Actor) {
-				var xs []huge
-				var p *[1]huge
+				var xs [][1 << 21]byte
+				var p *[1][1 << 21]byte
 				switch a.Choose("path", 2) {
 				case 2:
 					//lint:ignore SA4022 Keep the unreachable index operation in SSA.

@@ -506,7 +506,7 @@ func (stateErrorID) Error() string { return "failure" }
 // A schedule replayed against the same machine must fail for the same
 // actor and return the same value even when an Error method omits detail.
 func TestVerifyFailureCause(t *testing.T) {
-	type state = [2]int
+	type state [2]int
 	offer := func(s state, id int) (string, int) {
 		if s[0] == 0 && id == 0 {
 			return "step", 1

@@ -7,9 +7,7 @@ import (
 	"github.com/loov/schedtest"
 )
 
-type lock = sync.Mutex
-
-func publish[T ~int](mu *lock, value *T) {
+func publish[T ~int](mu *sync.Mutex, value *T) {
 	defer mu.Unlock()
 	*value = 1
 }
@@ -18,7 +16,7 @@ func publish[T ~int](mu *lock, value *T) {
 // before publish, even when both reach Lock before the publisher starts.
 func Publish(s *schedtest.Scenario) {
 	var state struct {
-		mu lock
+		mu sync.Mutex
 		n  int
 	}
 	s.Group("reader", 2, func(*schedtest.Actor) {
@@ -51,7 +49,7 @@ func Branch(s *schedtest.Scenario) {
 	s.Go("reader", func(*schedtest.Actor) { mu.RLock(); mu.RUnlock() })
 }
 
-func reserve(s *schedtest.Scenario, mu *lock) {
+func reserve(s *schedtest.Scenario, mu *sync.Mutex) {
 	mu.Lock()
 	s.Go("release", func(*schedtest.Actor) { mu.Unlock() })
 }

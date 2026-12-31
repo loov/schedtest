@@ -6,12 +6,10 @@ import (
 	"github.com/loov/schedtest"
 )
 
-type lock = sync.RWMutex
-
 // Readers can overlap until the writer announces itself. Once it does,
 // new readers must wait, even while the old readers finish.
 func Readers(s *schedtest.Scenario) {
-	var mu lock
+	var mu sync.RWMutex
 	s.Group("reader", 2, func(a *schedtest.Actor) {
 		mu.RLock()
 		defer mu.RUnlock()
@@ -24,7 +22,7 @@ func Readers(s *schedtest.Scenario) {
 	})
 }
 
-func read[T ~int](mu *lock, v *T, a *schedtest.Actor) T {
+func read[T ~int](mu *sync.RWMutex, v *T, a *schedtest.Actor) T {
 	mu.RLock()
 	defer mu.RUnlock()
 	before := *v
@@ -36,7 +34,7 @@ func read[T ~int](mu *lock, v *T, a *schedtest.Actor) T {
 // leave the reader count of the other lock alone.
 func Mixed(s *schedtest.Scenario) {
 	var serial sync.Mutex
-	var mu lock
+	var mu sync.RWMutex
 	var value, change int
 	s.Go("write", func(a *schedtest.Actor) {
 		serial.Lock()
@@ -71,7 +69,7 @@ func Nested(s *schedtest.Scenario) {
 // RLock calls. The writer needs the first read lock released, while the
 // reader cannot acquire the second until the writer runs.
 func Recursive(s *schedtest.Scenario) {
-	var mu lock
+	var mu sync.RWMutex
 	s.Go("reader", func(a *schedtest.Actor) {
 		mu.RLock()
 		defer mu.RUnlock()
@@ -121,7 +119,7 @@ func Different(s *schedtest.Scenario) {
 }
 
 func TryRead(s *schedtest.Scenario) {
-	var mu lock
+	var mu sync.RWMutex
 	s.Go("try", func(*schedtest.Actor) {
 		if mu.TryRLock() {
 			mu.RUnlock()
@@ -130,7 +128,7 @@ func TryRead(s *schedtest.Scenario) {
 }
 
 func TryWrite(s *schedtest.Scenario) {
-	var mu lock
+	var mu sync.RWMutex
 	s.Go("try", func(*schedtest.Actor) {
 		if mu.TryLock() {
 			mu.Unlock()
@@ -139,13 +137,13 @@ func TryWrite(s *schedtest.Scenario) {
 }
 
 func Setup(s *schedtest.Scenario) {
-	var mu lock
+	var mu sync.RWMutex
 	mu.RLock()
 	s.Go("release", func(*schedtest.Actor) { mu.RUnlock() })
 }
 
 func Loop(s *schedtest.Scenario) {
-	var mu lock
+	var mu sync.RWMutex
 	s.Go("loop", func(*schedtest.Actor) {
 		for range 2 {
 			mu.RLock()
@@ -155,7 +153,7 @@ func Loop(s *schedtest.Scenario) {
 }
 
 func Symmetric(s *schedtest.Scenario) {
-	var mu lock
+	var mu sync.RWMutex
 	slots := make([]int, 2)
 	s.Group("worker", 2, func(a *schedtest.Actor) {
 		mu.Lock()
@@ -166,17 +164,17 @@ func Symmetric(s *schedtest.Scenario) {
 }
 
 func DeferredTry(s *schedtest.Scenario) {
-	var mu lock
+	var mu sync.RWMutex
 	s.Go("try", func(*schedtest.Actor) { defer mu.TryRLock() })
 }
 
 func DeferredRead(s *schedtest.Scenario) {
-	var mu lock
+	var mu sync.RWMutex
 	s.Go("read", func(*schedtest.Actor) { defer mu.RLock() })
 }
 
 func DeferredWrite(s *schedtest.Scenario) {
-	var mu lock
+	var mu sync.RWMutex
 	s.Go("write", func(*schedtest.Actor) { defer mu.Lock() })
 }
 
@@ -214,7 +212,7 @@ func under[T ~int](l sync.Locker, a *schedtest.Actor, v *T) T {
 // The reader and writer use the same underlying mutex through
 // different interface values. Only two readers may overlap.
 func LockerCalls(s *schedtest.Scenario) {
-	var rw lock
+	var rw sync.RWMutex
 	var n, delta int
 	s.Go("reader", func(a *schedtest.Actor) {
 		r := rw.RLocker()
@@ -230,7 +228,7 @@ func LockerCalls(s *schedtest.Scenario) {
 }
 
 func SharedReaders(s *schedtest.Scenario) {
-	var rw lock
+	var rw sync.RWMutex
 	s.Group("reader", 2, func(a *schedtest.Actor) {
 		l := rw.RLocker()
 		l.Lock()
@@ -257,12 +255,12 @@ func BoxedMutex(s *schedtest.Scenario) {
 }
 
 func WrongLocker(s *schedtest.Scenario) {
-	var rw lock
+	var rw sync.RWMutex
 	s.Go("wrong", func(*schedtest.Actor) { rw.RLocker().Lock(); rw.Unlock() })
 }
 
 func EscapeLocker(s *schedtest.Scenario) {
-	var rw lock
+	var rw sync.RWMutex
 	s.Go("escape", func(*schedtest.Actor) {
 		if rw.RLocker() == nil {
 			panic("nil")
@@ -271,7 +269,7 @@ func EscapeLocker(s *schedtest.Scenario) {
 }
 
 func CapturedLockers(s *schedtest.Scenario) {
-	var rw lock
+	var rw sync.RWMutex
 	var n, delta int
 	reader := rw.RLocker()
 	alias := reader
@@ -303,14 +301,14 @@ func DistinctLockers(s *schedtest.Scenario) {
 }
 
 func ReboundLocker(s *schedtest.Scenario) {
-	var rw lock
+	var rw sync.RWMutex
 	l := rw.RLocker()
 	s.Go("read", func(*schedtest.Actor) { l.Lock(); l.Unlock() })
 	l = &rw
 }
 
 func MutableLocker(s *schedtest.Scenario) {
-	var rw lock
+	var rw sync.RWMutex
 	l := rw.RLocker()
 	s.Go("write", func(*schedtest.Actor) { l = &rw })
 	s.Go("read", func(*schedtest.Actor) { l.Lock(); l.Unlock() })

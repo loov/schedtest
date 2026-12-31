@@ -11,6 +11,7 @@ import (
 type taskSnapshot[T any] struct{ Tasks [2]T }
 
 func TestTaskLayout(t *testing.T) {
+	// The same checks must reach trace.Task through an alias inside an array.
 	type alias = trace.Task
 	for i, setup := range []func(*schedtest.Scenario){
 		func(s *schedtest.Scenario) {
@@ -18,9 +19,11 @@ func TestTaskLayout(t *testing.T) {
 			s.Transition(savedTask, func(a, b trace.Task) bool { return a != b })
 		},
 		func(s *schedtest.Scenario) {
-			type view = taskSnapshot[alias]
 			s.Go("actor", func(*schedtest.Actor) {})
-			s.Transition(func() view { return view{} }, func(a, b view) bool { return a == b })
+			s.Transition(
+				func() taskSnapshot[alias] { return taskSnapshot[alias]{} },
+				func(a, b taskSnapshot[alias]) bool { return a == b },
+			)
 		},
 		func(s *schedtest.Scenario) {
 			s.Go("", func(a *schedtest.Actor) {

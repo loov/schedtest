@@ -124,12 +124,12 @@ func TestTransferSymmetry(t *testing.T) {
 			t.Fatal("missing symmetry")
 		}
 		per := fixed.StorageBytes()
-		type id = schedtest.ModelState
-		states, back := map[id]id{}, map[id]id{}
-		keys, reverse := map[id]id{}, map[id]id{}
+		type correspondence map[schedtest.ModelState]schedtest.ModelState
+		states, back := correspondence{}, correspondence{}
+		keys, reverse := correspondence{}, correspondence{}
 		var steps int
-		var walk func(id, id)
-		walk = func(x, y id) {
+		var walk func(schedtest.ModelState, schedtest.ModelState)
+		walk = func(x, y schedtest.ModelState) {
 			if prev, ok := states[x]; ok {
 				if prev != y {
 					t.Fatal("extra merge", x, prev, y)

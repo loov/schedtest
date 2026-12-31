@@ -7,14 +7,12 @@ import (
 	"github.com/loov/schedtest"
 )
 
-type onceAlias = sync.Once
-
-func runOnce[T any](once *onceAlias, f func()) { once.Do(f) }
+func runOnce[T any](once *sync.Once, f func()) { once.Do(f) }
 
 // The second call must wait for the first callback to return, even
 // when a different actor gets there while the initializer is paused.
 func OnceStep(s *schedtest.Scenario) {
-	var once onceAlias
+	var once sync.Once
 	n := 0
 	s.Group("worker", 2, func(a *schedtest.Actor) {
 		runOnce[int](&once, func() { a.Step("init"); n++ })

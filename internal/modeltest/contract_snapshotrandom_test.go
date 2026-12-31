@@ -398,12 +398,13 @@ func randomSnapshot(part, i int) (*snapshotProgram, bool, bool) {
 // TestSnapshotWorkers races two different assertion sites deterministically
 // by replaying the schedule on which each one wins.
 func TestSnapshotWorkers(t *testing.T) {
-	type state = schedtest.ModelState
-	m := machine.Machine[state]{
+	m := machine.Machine[schedtest.ModelState]{
 		Actors: 2,
-		Offer:  func(state, int) (string, int) { return "step", 1 },
-		Resume: func(s state, c schedtest.Choice) state { return state(c.Actor + 1) },
-		Check: func(s state) error {
+		Offer:  func(schedtest.ModelState, int) (string, int) { return "step", 1 },
+		Resume: func(s schedtest.ModelState, c schedtest.Choice) schedtest.ModelState {
+			return schedtest.ModelState(c.Actor + 1)
+		},
+		Check: func(s schedtest.ModelState) error {
 			if s != 0 {
 				return schedtest.Violation(fmt.Sprintf("assert failed at program.go:%d", s))
 			}

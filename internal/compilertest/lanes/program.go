@@ -3,14 +3,13 @@ package lanes
 import "github.com/loov/schedtest"
 
 type worker int
-type alias = worker
 
 // Marks, values and a saved local must stay with their worker when
 // the key swaps two rows. A value of zero alone cannot identify a row.
 func Pairs(s *schedtest.Scenario) {
 	marks := make([]bool, 2)
 	values := make([]int, 2)
-	for i := range alias(2) {
+	for i := range worker(2) {
 		s.Go("worker", func(a *schedtest.Actor) {
 			v := a.Choose("value", 2)
 			marks[i] = a.Choose("mark", 2) == 1

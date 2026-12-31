@@ -131,11 +131,9 @@ func UserPanic(s *schedtest.Scenario) {
 	})
 }
 
-type signal = struct{}
-
 func Signals(s *schedtest.Scenario) {
-	c := make(chan signal, 1)
-	s.Go("send", func(*schedtest.Actor) { c <- signal{}; c <- signal{}; close(c) })
+	c := make(chan struct{}, 1)
+	s.Go("send", func(*schedtest.Actor) { c <- struct{}{}; c <- struct{}{}; close(c) })
 	s.Go("read", func(*schedtest.Actor) {
 		_, ok := <-c
 		if !ok {
@@ -169,7 +167,7 @@ func Relay(s *schedtest.Scenario) {
 }
 
 func MixedClose(s *schedtest.Scenario) {
-	c := make(chan signal)
+	c := make(chan struct{})
 	var x atomic.Int32
 	s.Go("mixed", func(a *schedtest.Actor) {
 		if a.Index() == 0 {
@@ -180,7 +178,7 @@ func MixedClose(s *schedtest.Scenario) {
 }
 
 func LoopClose(s *schedtest.Scenario) {
-	c := make(chan signal)
+	c := make(chan struct{})
 	var x atomic.Int32
 	s.Go("loop", func(*schedtest.Actor) {
 		for range 2 {

@@ -602,9 +602,9 @@ func (*nestedValue) String() string { valueWrites++; return "" }
 func (nestedRead) String() string   { return fmt.Sprint(readOnly) }
 
 func TestGlobalNestedPrint(t *testing.T) {
-	type alias = nestedPrinter[[]map[nestedKey][1]*nestedValue]
 	printBox := func(x any) { _ = fmt.Sprint(x) }
-	printBox(&alias{Value: []map[nestedKey][1]*nestedValue{{1: {new(nestedValue)}}}})
+	data := []map[nestedKey][1]*nestedValue{{1: {new(nestedValue)}}}
+	printBox(&nestedPrinter[[]map[nestedKey][1]*nestedValue]{Value: data})
 	printBox(struct{ X nestedRead }{})
 	for _, setup := range []func(*schedtest.Scenario){
 		func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = keyWrites }) },
@@ -636,9 +636,8 @@ func (*arrayElement) MarshalJSON() ([]byte, error)    { arrayWrites++; return []
 func (*valueElement) MarshalJSON() ([]byte, error)    { valueElementWrites++; return []byte("0"), nil }
 
 func TestGlobalAddressableElements(t *testing.T) {
-	type nested = nestedPrinter[[1]arrayElement]
 	encodeBox([]sliceElement[int]{{}})
-	encodeBox(&nested{})
+	encodeBox(&nestedPrinter[[1]arrayElement]{})
 	encodeBox(map[string]valueElement{"key": {}})
 	encodeBox([1]valueElement{})
 	encodeBox(valueElement{})
@@ -680,9 +679,10 @@ func (*promotedPointer) MarshalJSON() ([]byte, error) {
 func (privateValue) MarshalJSON() ([]byte, error) { privateWrites++; return []byte("0"), nil }
 
 func TestGlobalPromotedField(t *testing.T) {
-	type alias = embeddedField[promotedPointer]
 	encodeBox(struct{ embeddedField[promotedValue] }{})
-	encodeBox(struct{ *alias }{new(alias)})
+	encodeBox(struct {
+		*embeddedField[promotedPointer]
+	}{new(embeddedField[promotedPointer])})
 	encodeBox(struct{ hidden embeddedField[privateValue] }{})
 	if promotedWrites == 0 || promotedPointerWrites == 0 || privateWrites != 0 {
 		t.Fatal("unexpected JSON callbacks")
@@ -745,8 +745,7 @@ func (v *decodedValue[T]) UnmarshalJSON([]byte) error {
 }
 
 func TestGlobalDecodedMap(t *testing.T) {
-	type entries = map[decodedKey][1]decodedValue[int]
-	var data entries
+	var data map[decodedKey][1]decodedValue[int]
 	decode := func(dst any) error { return json.Unmarshal([]byte(`{"key":[{}]}`), dst) }
 	if err := decode(&data); err != nil {
 		t.Fatal(err)
@@ -780,9 +779,8 @@ var promotedPrints int
 func (promotedPrinter) String() string { promotedPrints++; return "printed" }
 
 func TestGlobalPromotedPrint(t *testing.T) {
-	type alias = embeddedField[promotedPrinter]
 	printBox := func(x any) { _ = fmt.Sprint(x) }
-	printBox(struct{ alias }{})
+	printBox(struct{ embeddedField[promotedPrinter] }{})
 	if promotedPrints == 0 {
 		t.Fatal("missing String call")
 	}

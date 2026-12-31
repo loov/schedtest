@@ -262,9 +262,8 @@ func TestNilMapInterfaceKey(t *testing.T) {
 func TestDynamicMapKeys(t *testing.T) {
 	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, func(s *schedtest.Scenario) {
 		s.Go("keys", func(a *schedtest.Actor) {
-			type alias = any
 			type key struct{ P *int }
-			m := make(map[alias]int)
+			m := make(map[any]int)
 			bad := []int{1}
 			panicProgram(a, "runtime hash of unhashable type: []int", func() { delete(m, bad) })
 			p := new(int)

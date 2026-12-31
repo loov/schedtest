@@ -7,14 +7,12 @@ import (
 	"github.com/loov/schedtest"
 )
 
-type number = atomic.Int32
-
 type counters struct {
-	total number
+	total atomic.Int32
 	flag  atomic.Bool
 }
 
-func update[T ~int32](n *number, delta T) int32 {
+func update[T ~int32](n *atomic.Int32, delta T) int32 {
 	return n.Add(int32(delta))
 }
 

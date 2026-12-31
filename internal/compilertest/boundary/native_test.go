@@ -267,9 +267,7 @@ func TestCaseNativeHelperAssertion(t *testing.T) {
 	})
 }
 
-type replayMutex = sync.Mutex
-
-func lockedCase[T ~int](mu *replayMutex, n *T) {
+func lockedCase[T ~int](mu *sync.Mutex, n *T) {
 	mu.Lock()
 	defer mu.Unlock()
 	for range *n {

@@ -119,8 +119,7 @@ type constantBox[T ~float32 | ~float64] struct{}
 
 func (constantBox[T]) round() float64 {
 	return func() float64 {
-		type value = T
-		return float64(+(value(16777217)))
+		return float64(+(T(16777217)))
 	}()
 }
 

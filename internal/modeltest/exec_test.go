@@ -659,12 +659,11 @@ func checkArrayAlias[T any](a *[2]T, actor *schedtest.Actor) {
 }
 
 func TestArraySliceAddresses(t *testing.T) {
-	type empty = [0]int
 	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, func(s *schedtest.Scenario) {
 		var a [2]struct{}
 		s.Go("aliases", func(actor *schedtest.Actor) {
 			checkArrayAlias(&a, actor)
-			checkArrayAlias(new([2]empty), actor)
+			checkArrayAlias(new([2][0]int), actor)
 			checkArrayAlias(new([2]int), actor)
 		})
 	}, schedtest.Options{})

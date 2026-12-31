@@ -529,15 +529,14 @@ type laneNode[T any] struct {
 }
 
 func TestLaneRecursiveFacts(t *testing.T) {
-	type node = laneNode[int]
 	_, err := Compile(func(s *Scenario) {
 		slots := make([]int, 2)
-		var saved []node
+		var saved []laneNode[int]
 		for id := range checkedWorker(2) {
 			s.Go("worker", func(a *Actor) {
-				nodes := make([]node, 2)
+				nodes := make([]laneNode[int], 2)
 				i := a.Choose("pick", 2)
-				nodes[i] = node{Next: nodes, N: 2}
+				nodes[i] = laneNode[int]{Next: nodes, N: 2}
 				saved = nodes
 				slots[id] = saved[i].N
 			})

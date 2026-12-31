@@ -106,8 +106,7 @@ func Receivers(s *schedtest.Scenario) {
 
 // Two registrations can name the same lock but probe different modes.
 func Modes(s *schedtest.Scenario) {
-	type gate = sync.RWMutex
-	var mu gate
+	var mu sync.RWMutex
 	watch(s, mu.TryRLock)
 	watch(s, mu.TryLock)
 }

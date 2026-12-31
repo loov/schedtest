@@ -167,8 +167,7 @@ func TestTypeInvariantText(t *testing.T) {
 			s.Go("byte", func(*schedtest.Actor) { _ = len(b) })
 		},
 		"invariantRune": func(s *schedtest.Scenario) {
-			type glyph = []invariantRune
-			r := invariantText[glyph]("é")
+			r := invariantText[[]invariantRune]("é")
 			s.Go("rune", func(*schedtest.Actor) { _ = len(r) })
 		},
 	} {
