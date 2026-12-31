@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/native"
 )
 
 // run gives each runner the same exploration and reporting signature.
@@ -14,11 +15,11 @@ type run func(schedtest.Options) (schedtest.Stats, error)
 // Compare visible steps and failure categories against native Go.
 func nativeReference(t *testing.T, setup func(*schedtest.Scenario), want string) func(string, run) {
 	t.Helper()
-	native := setup
+	nativeSetup := setup
 	if want == "deadlock" {
 		// Native Go needs a cleanup hook to release the blocked reader after
 		// recording the deadlock. Copied runners can discard the snapshot.
-		native = func(s *schedtest.Scenario) {
+		nativeSetup = func(s *schedtest.Scenario) {
 			data := make(chan int, 1)
 			s.Stop = func() { close(data) }
 			s.Go("reader", func(a *schedtest.Actor) { a.Step("read"); <-data })
@@ -67,7 +68,7 @@ func nativeReference(t *testing.T, setup func(*schedtest.Scenario), want string)
 			}
 		}
 	}
-	compare("native", func(o schedtest.Options) (schedtest.Stats, error) { return native.Explore(t, native, o) })
+	compare("native", func(o schedtest.Options) (schedtest.Stats, error) { return native.Explore(t, nativeSetup, o) })
 	return compare
 }
 
