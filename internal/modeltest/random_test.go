@@ -248,6 +248,14 @@ func TestCheckSearch(t *testing.T) {
 	if e := checkSearch(m, stats, err, err); e != nil {
 		t.Error(e)
 	}
+	root := m
+	root.Offer = func(state, int) (string, int) { return "", 0 }
+	root.Terminal = func(state) error { return schedtest.Deadlock(0) }
+	if stats, failure := root.Explore(schedtest.Options{}); failure == nil {
+		t.Error("missing root deadlock")
+	} else if err := checkSearch(root, stats, failure, failure); err != nil {
+		t.Error(err)
+	}
 	other := &schedtest.Failure{Cause: schedtest.Deadlock(0), Path: []schedtest.Choice{{Actor: 0}}}
 	for _, tc := range []struct {
 		name      string

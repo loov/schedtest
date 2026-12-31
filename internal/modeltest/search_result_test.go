@@ -24,7 +24,7 @@ func checkSearch(m schedtest.Machine[schedtest.ModelState], stats schedtest.Stat
 		return fmt.Errorf("got %v, want a matching result for %v", err, want)
 	}
 	path := f.Reproducer()
-	if len(path) == 0 {
+	if path == nil {
 		return fmt.Errorf("missing failure schedule: %v", err)
 	}
 	_, replay := m.Explore(schedtest.Options{Schedule: schedtest.Schedule(path)})
