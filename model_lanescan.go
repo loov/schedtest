@@ -379,7 +379,8 @@ func (c *laneScan) laneOf(ids []int64, id int64) int {
 	return lane
 }
 
-// position formats where an instruction is.
+// instructionPosition falls back to the enclosing function for an
+// instruction without its own source position.
 func instructionPosition(ins ssa.Instruction) token.Position {
 	fn := ins.Parent()
 	pos := fn.Prog.Fset.Position(ins.Pos())
@@ -389,6 +390,7 @@ func instructionPosition(ins ssa.Instruction) token.Position {
 	return pos
 }
 
+// position formats the file and line of an instruction.
 func position(ins ssa.Instruction) string {
 	pos := instructionPosition(ins)
 	return fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)

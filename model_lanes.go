@@ -443,8 +443,8 @@ func (p *modelExecution) indexedReduction(m *Machine[ModelState]) {
 			m.symmetryReason += ", but no states merge because setup gave every worker different data"
 		}
 	}
-	// Lane checks see only the actor closure. Verify compares the
-	// reduced search with the full graph.
+	// The scan follows actors, helpers, checks and callbacks. Verify
+	// tests the declared swaps separately from the optimized lane walk.
 	m.symmetryReason += "; confirm new Lanes declarations with Verify, which checks the declared swaps but not the lane walk"
 	// Representative already skips a worker with the key of an earlier one.
 	// The entry order of Interchangeable would also hold back a worker
