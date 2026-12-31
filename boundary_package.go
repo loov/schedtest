@@ -61,14 +61,14 @@ func runCompiledTests(variants []TestVariant) error {
 	if packageFlag(os.Args[1:], "test.list") != "" {
 		log = ""
 	}
-	var inputs strings.Builder
-	var observe func(string)
+	var entries strings.Builder
+	var inputs *buildInputs
 	if log != "" {
-		observe = func(path string) {
-			fmt.Fprintln(&inputs, "open", path)
-		}
+		inputs = &buildInputs{observe: func(path string) {
+			fmt.Fprintln(&entries, "open", path)
+		}}
 	}
-	bin, err := packageTestBinary(ctx, dir, variants, observe)
+	bin, err := packageTestBinary(ctx, dir, variants, inputs)
 	if err != nil {
 		return fmt.Errorf("schedtest: building compiled tests: %v", err)
 	}
@@ -86,15 +86,20 @@ func runCompiledTests(variants []TestVariant) error {
 	if err != nil || log == "" {
 		return err
 	}
+	if inputs.incomplete {
+		// The driver skips an empty test log. A partial log could
+		// reuse a pass after a dependency of the edit changed.
+		return os.Truncate(log, 0)
+	}
 	f, err := os.OpenFile(log, os.O_APPEND|os.O_WRONLY, 0) //nolint:forbidigo // Closed testing log, not source.
 	if err != nil {
 		return err
 	}
-	_, err = f.WriteString(inputs.String())
+	_, err = f.WriteString(entries.String())
 	return errors.Join(err, f.Close())
 }
 
-func packageTestBinary(ctx context.Context, dir string, variants []TestVariant, observe func(string)) (string, error) {
+func packageTestBinary(ctx context.Context, dir string, variants []TestVariant, inputs *buildInputs) (string, error) {
 	configs := make([]ModelConfig, len(variants))
 	owners := map[string][]variantOwner{}
 	for i, v := range variants {
@@ -124,5 +129,5 @@ func packageTestBinary(ctx context.Context, dir string, variants []TestVariant, 
 		sources[i].owners = slices.Compact(sites)
 	}
 	b := gosource.Build{Context: ctx, Fuzz: packageFlag(os.Args[1:], "test.fuzz") != ""}
-	return loadOrBuildChild(b, dir, sources, func(...any) {}, observe)
+	return loadOrBuildChild(b, dir, sources, func(...any) {}, inputs)
 }

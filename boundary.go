@@ -285,14 +285,14 @@ func (c *childCache) load(ctx context.Context, key childKey, build func() ([]byt
 
 func testBinaryForSources(t testing.TB, dir string, sources sourceVariants) (string, error) {
 	t.Helper()
-	var observe func(string)
+	var inputs *buildInputs
 	if log := flag.Lookup("test.testlogfile"); log != nil && log.Value.String() != "" {
-		observe = observeFile
+		inputs = &buildInputs{observe: observeFile}
 	}
-	return loadOrBuildChild(gosource.Build{Context: t.Context()}, dir, sources, t.Log, observe)
+	return loadOrBuildChild(gosource.Build{Context: t.Context()}, dir, sources, t.Log, inputs)
 }
 
-func loadOrBuildChild(b gosource.Build, dir string, sources sourceVariants, log func(...any), observe func(string)) (string, error) {
+func loadOrBuildChild(b gosource.Build, dir string, sources sourceVariants, log func(...any), inputs *buildInputs) (string, error) {
 	bin := filepath.Join(dir, "compiled.test")
 	built := false
 	settings, err := b.TestKey(startDir)
@@ -311,7 +311,7 @@ func loadOrBuildChild(b gosource.Build, dir string, sources sourceVariants, log 
 		if lock != nil {
 			defer lock.Close()
 		}
-		cache := lookupBuildCache(b, sources, observe)
+		cache := lookupBuildCache(b, sources, inputs)
 		if code := cache.read(); code != nil {
 			log("schedtest: reusing compiled tests")
 			return code, nil

@@ -14,7 +14,7 @@ import (
 // Run real go test commands to exercise the outer result cache. The
 // compiled binary cache has its own key and cannot catch a stale pass.
 func TestChildBuildDependencies(t *testing.T) {
-	for _, mode := range []string{"off", "invalid", "package", "embed", "assembly"} {
+	for _, mode := range []string{"off", "invalid", "package", "variant", "embed", "assembly"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := docModule(t)
 			cache := t.TempDir()
@@ -44,6 +44,26 @@ func TestValue(t *testing.T){ st.Run(t,func(t *testing.T){
 			switch mode {
 			case "package":
 				write("host_test.go", packageHost)
+			case "variant":
+				// Without a filename in the setup directory, the build
+				// cache cannot resolve this relative overlay. Go still
+				// needs to notice changes to child-only sources.
+				write("host_test.go", `//go:build !schedtest_ssa
+
+package example
+import ("testing"; st "github.com/loov/schedtest")
+func TestMain(*testing.M) {
+ cfg:=st.ModelConfig{Overlay:map[string][]byte{"lib/count.go":[]byte("package lib\nfunc Count()int{return 3}\n")}}
+ st.CompiledTestMain([]st.TestVariant{{Owner:setup,Config:cfg}})
+}
+`)
+				write("setup_test.go", `package example
+import (st "github.com/loov/schedtest"; "doccheck/lib")
+func setup(s *st.Scenario) {
+ s.Go("actor",func(*st.Actor){if lib.Count()!=3{panic("bad")}})
+}
+`)
+				write("lib/count.go", "package lib\nfunc Count()int{return 1}\n")
 			case "embed", "assembly", "off", "invalid":
 				write("child_test.go", tagged+`import "doccheck/lib"
 func init(){n=lib.N()}
@@ -99,6 +119,13 @@ TEXT ·N(SB),NOSPLIT,$0-8
 			}
 			if out, err := run(); err != nil {
 				t.Fatal(err, out)
+			}
+			if mode == "variant" {
+				// A partial graph can miss dependencies used only by
+				// the edit. The driver must skip the result cache.
+				if out, err := run(); err != nil || strings.Contains(out, "(cached)") {
+					t.Fatal("cached incomplete variant graph", err, out)
+				}
 			}
 			write(file, change)
 			if out, err := run(); err == nil || !strings.Contains(out, "got 2") {

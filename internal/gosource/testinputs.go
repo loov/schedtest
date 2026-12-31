@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"sync"
 
 	"github.com/loov/schedtest/internal/command"
@@ -72,7 +71,7 @@ func (b Build) TestInputs(dir, tag string, observe func(string), variants ...map
 		args = append(args, "-json=ImportPath,BuildID,Dir,Module,DefaultGODEBUG,GoFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles,SwigFiles,SwigCXXFiles,SysoFiles,EmbedFiles,Standard", ".")
 		return b.goCommand(dir, args...)
 	}
-	lists := make([][]byte, len(flags), len(flags)+len(variants))
+	var lists [2][]byte
 	var errs [2]error
 	var g sync.WaitGroup
 	for i, f := range flags {
@@ -83,25 +82,6 @@ func (b Build) TestInputs(dir, tag string, observe func(string), variants ...map
 		if err != nil {
 			return zero, err
 		}
-	}
-	variants = slices.Clone(variants)
-	for i, edits := range variants {
-		resolved, err := variantPaths(lists[0], edits)
-		if err != nil {
-			return zero, err
-		}
-		variants[i] = resolved
-	}
-	// Keep staging paths out of the key. Go reports the logical file
-	// names and build IDs used by the edited dependency graph.
-	for _, edits := range variants {
-		data, err := listVariantInputs(overlay, edits, func(path string) ([]byte, error) {
-			return list(append(flags[0], "-overlay="+path))
-		})
-		if err != nil {
-			return zero, err
-		}
-		lists = append(lists, data)
 	}
 	seen := map[string]bool{}
 	// Let Go's separate result cache observe files and directory
@@ -118,18 +98,17 @@ func (b Build) TestInputs(dir, tag string, observe func(string), variants ...map
 			observe(path)
 		}
 	}
-	for index, data := range lists {
-		var pending map[string][]byte
-		if index >= len(flags) {
-			pending = maps.Clone(variants[index-len(flags)])
-		}
+	// Process both ordinary graphs before resolving edits. The go test
+	// log needs these inputs even if a relative edit is ambiguous.
+	add := func(data []byte, edits map[string][]byte) ([]inputPackage, error) {
+		pending := maps.Clone(edits)
 		packages, err := inputGraph(data)
 		if err != nil {
-			return zero, err
+			return nil, err
 		}
 		for _, p := range packages {
 			if p.BuildID == "" && p.ImportPath != "unsafe" && len(p.GoFiles)+len(p.CgoFiles) > 0 {
-				return zero, fmt.Errorf("missing build ID for %s", p.ImportPath)
+				return nil, fmt.Errorf("missing build ID for %s", p.ImportPath)
 			}
 			if p.Standard {
 				continue
@@ -158,10 +137,35 @@ func (b Build) TestInputs(dir, tag string, observe func(string), variants ...map
 			}
 		}
 		if len(pending) > 0 {
-			return zero, fmt.Errorf("edited files absent from the analysis build")
+			return nil, fmt.Errorf("edited files absent from the analysis build")
 		}
 		h.Write(data)
 		h.Write([]byte{0})
+		return packages, nil
+	}
+	base, err := add(lists[0], nil)
+	if err != nil {
+		return zero, err
+	}
+	if _, err := add(lists[1], nil); err != nil {
+		return zero, err
+	}
+	// Keep staging paths out of the key. Go reports the logical file
+	// names and build IDs used by the edited dependency graph.
+	for _, variant := range variants {
+		edits, err := variantPaths(base, variant)
+		if err != nil {
+			return zero, err
+		}
+		data, err := listVariantInputs(overlay, edits, func(path string) ([]byte, error) {
+			return list(append(flags[0], "-overlay="+path))
+		})
+		if err != nil {
+			return zero, err
+		}
+		if _, err := add(data, edits); err != nil {
+			return zero, err
+		}
 	}
 	return [32]byte(h.Sum(nil)), nil
 }
@@ -186,7 +190,7 @@ func inputGraph(data []byte) ([]inputPackage, error) {
 // imported package. Only cache a binary when the analysis graph gives
 // a unique package directory for the edit. The builder can still
 // compile ambiguous edits separately in each package.
-func variantPaths(graph []byte, edits map[string][]byte) (map[string][]byte, error) {
+func variantPaths(packages []inputPackage, edits map[string][]byte) (map[string][]byte, error) {
 	var anchor string
 	relative := false
 	for name := range edits {
@@ -202,10 +206,6 @@ func variantPaths(graph []byte, edits map[string][]byte) (map[string][]byte, err
 	}
 	if anchor == "" {
 		return nil, fmt.Errorf("overlay has no file in the setup directory")
-	}
-	packages, err := inputGraph(graph)
-	if err != nil {
-		return nil, err
 	}
 	var dir string
 	for _, p := range packages {

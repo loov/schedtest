@@ -58,12 +58,8 @@ func TestStagedTestInputs(t *testing.T) {
 func TestVariantPaths(t *testing.T) {
 	dir := t.TempDir()
 	lib := filepath.Join(dir, "lib")
-	graph := func(path string) []byte {
-		data, err := json.Marshal(Package{Dir: path, GoFiles: []string{"setup.go"}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return data
+	graph := func(path string) []inputPackage {
+		return []inputPackage{{Dir: path, GoFiles: []string{"setup.go"}}}
 	}
 	relative := map[string][]byte{"setup.go": []byte("changed")}
 	abs := filepath.Join(lib, "setup.go")
@@ -72,7 +68,7 @@ func TestVariantPaths(t *testing.T) {
 		t.Fatal(got, err)
 	}
 	for _, test := range []struct {
-		graph []byte
+		graph []inputPackage
 		edits map[string][]byte
 	}{
 		{append(graph(dir), graph(lib)...), relative},
@@ -96,7 +92,7 @@ func TestIncompleteInputGraph(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tail := range []string{"]", "}", "{"} {
-		if _, err := variantPaths(append(data, tail...), map[string][]byte{"file.go": nil}); err == nil {
+		if _, err := inputGraph(append(data, tail...)); err == nil {
 			t.Errorf("accepted trailing %q", tail)
 		}
 	}
@@ -131,6 +127,24 @@ func TestChildFileKinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"x.go", "x.s", "x.h"} {
+		if !seen[filepath.Join(dir, name)] {
+			t.Errorf("missing %s", name)
+		}
+	}
+}
+
+func TestUnresolvedOverlayInputs(t *testing.T) {
+	dir := writeModule(t, map[string]string{
+		"go.mod": "module m\n\ngo 1.26\n",
+		"x.go":   "package m\n",
+		"y.go":   "//go:build child\n\npackage m\n",
+	})
+	seen := map[string]bool{}
+	_, err := (Build{}).TestInputs(dir, "child", func(path string) { seen[path] = true }, map[string][]byte{"lib/count.go": nil})
+	if err == nil {
+		t.Error("cached an unresolved overlay")
+	}
+	for _, name := range []string{"x.go", "y.go"} {
 		if !seen[filepath.Join(dir, name)] {
 			t.Errorf("missing %s", name)
 		}

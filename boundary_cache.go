@@ -84,11 +84,18 @@ func lockChildBuild(ctx context.Context, path string) (*os.File, error) {
 	}
 }
 
-func lookupBuildCache(b gosource.Build, sources sourceVariants, observe func(string)) boundaryCache {
+// A package host must discard an incomplete Go test log even when a
+// successful compilation makes the failure to cache the binary harmless.
+type buildInputs struct {
+	observe    func(string)
+	incomplete bool
+}
+
+func lookupBuildCache(b gosource.Build, sources sourceVariants, inputs *buildInputs) boundaryCache {
 	path := childCachePath(sources)
 	// The test result and the executable have independent caches.
 	// Even when we cannot persist a binary, Go can reuse a test pass.
-	if path == "" && observe == nil {
+	if path == "" && inputs == nil {
 		return boundaryCache{}
 	}
 	// A model-only edit can import packages absent from the host.
@@ -98,7 +105,14 @@ func lookupBuildCache(b gosource.Build, sources sourceVariants, observe func(str
 			variants = append(variants, v.config.Overlay)
 		}
 	}
+	var observe func(string)
+	if inputs != nil {
+		observe = inputs.observe
+	}
 	key, err := b.TestInputs(startDir, boundaryTag, observe, variants...)
+	if inputs != nil && err != nil {
+		inputs.incomplete = true
+	}
 	if err != nil || path == "" {
 		return boundaryCache{}
 	}
