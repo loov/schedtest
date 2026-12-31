@@ -78,7 +78,7 @@ func TestManagedBindingGraph(t *testing.T) {
 	}
 	compile := func(t *testing.T, n int, cfg ModelConfig) *modelExecution {
 		t.Helper()
-		m, err := CompileCaseWithConfig(cfg, n, setup)
+		m, err := cfg.CompileCase(n, setup)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -123,7 +123,7 @@ func TestManagedBindingGraph(t *testing.T) {
 	if &base.functions[0] == &shared.functions[0] {
 		t.Error("shared memory reused the ordinary graph")
 	}
-	if _, err := CompileCaseWithConfig(ModelConfig{MaxInstructions: -1}, 4, setup); err == nil {
+	if _, err := (ModelConfig{MaxInstructions: -1}).CompileCase(4, setup); err == nil {
 		t.Error("cached graph skipped limit validation")
 	}
 }

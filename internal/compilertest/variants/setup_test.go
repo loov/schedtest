@@ -71,7 +71,7 @@ func TestVariants(t *testing.T) {
 					if !got.Complete || got.Runs != want {
 						t.Fatal(mode, got)
 					}
-					m, err := st.CompileCaseWithConfig(cfg, 1, withInput)
+					m, err := cfg.CompileCase(1, withInput)
 					if err != nil {
 						t.Fatal(mode, err)
 					}
@@ -104,7 +104,7 @@ func TestReplacements(t *testing.T) {
 		if got := shared.Check(t, counter, st.Options{}); got.Runs != 4 {
 			t.Fatal(got)
 		}
-		m, err := st.CompileCaseWithConfig(shared, 1, withInput)
+		m, err := shared.CompileCase(1, withInput)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -282,7 +282,7 @@ func TestMutation(t *testing.T) {
 func TestMissingOverlay(t *testing.T) {
 	cfg := st.ModelConfig{Overlay: map[string][]byte{"missing.go": nil}}
 	st.RunWithVariants(t, []st.ModelConfig{cfg}, func(t *testing.T) {
-		if _, err := st.CompileCaseWithConfig(cfg, 1, withInput); err == nil || !strings.Contains(err.Error(), "missing.go") {
+		if _, err := cfg.CompileCase(1, withInput); err == nil || !strings.Contains(err.Error(), "missing.go") {
 			t.Fatalf("missing overlay file: %v", err)
 		}
 	})

@@ -182,8 +182,9 @@ For general input rules, see [table tests](model.md#table-tests).
 
 Use [RunWithVariants](../boundary.go) to run several versions of
 a setup in one test. Declare the configurations before the callback.
-Choose one inside the callback with `cfg.Check`, `cfg.Compile` or
-`CompileCaseWithConfig`. The unmodified setup is always available.
+Choose one inside the callback with `cfg.Check` or `cfg.Compile`. For
+fixed inputs, use `cfg.CheckCase`, `cfg.CheckCases` or `cfg.CompileCase`.
+The unmodified setup is always available.
 
 ```go
 package example

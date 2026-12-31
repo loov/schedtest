@@ -334,7 +334,7 @@ func TestEditedNativeReplay(t *testing.T) {
 		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 			cfg := st.ModelConfig{MaxInstructions: 10000, Mode: mode}
 			check(cfg.Compile(setup))
-			check(st.CompileLinear(cfg, 0, func(s, i int) (int, int) { return s, i }, func(s *st.Scenario, h *st.History[int, int]) {
+			check(cfg.CompileLinear(0, func(s, i int) (int, int) { return s, i }, func(s *st.Scenario, h *st.History[int, int]) {
 				s.Go("bad result", func(a *st.Actor) { h.End(h.Begin(1), 2) })
 			}))
 		}

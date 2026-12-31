@@ -803,7 +803,7 @@ func TestReplayNativeRunsOnce(t *testing.T) {
 	t.Cleanup(func() { command.Current = request })
 	command.Current = command.Request{Reports: t.TempDir(), Minimize: true}
 	cfg := schedtest.ModelConfig{Replace: map[string]string{"modeltest.countSetup": schedtest.Replacement(skipCount)}}
-	m, err := schedtest.CompileCaseWithConfig(cfg, struct{}{}, countedLostUpdate)
+	m, err := cfg.CompileCase(struct{}{}, countedLostUpdate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -857,7 +857,7 @@ func TestPartialLostUpdate(t *testing.T) {
 func TestReplayNativeRejectsCoverAndLeadsTo(t *testing.T) {
 	cfg := schedtest.ModelConfig{Replace: map[string]string{"modeltest.countSetup": schedtest.Replacement(skipCount)}}
 	for _, cover := range []bool{false, true} {
-		m, err := schedtest.CompileCaseWithConfig(cfg, cover, func(s *schedtest.Scenario, cover bool) {
+		m, err := cfg.CompileCase(cover, func(s *schedtest.Scenario, cover bool) {
 			countSetup()
 			if cover {
 				s.Cover("covered", func() bool { return true })

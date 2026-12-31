@@ -37,7 +37,7 @@ func TestUnfinishedCall(t *testing.T) {
 		}, true},
 	} {
 		for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference} {
-			m, err := schedtest.CompileLinear(schedtest.ModelConfig{Mode: mode}, 0, step, tt.setup)
+			m, err := (schedtest.ModelConfig{Mode: mode}).CompileLinear(0, step, tt.setup)
 			if err != nil {
 				t.Fatal(name, err)
 			}

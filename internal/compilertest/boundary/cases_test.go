@@ -89,7 +89,7 @@ func TestCaseRejections(t *testing.T) {
 		if got, err := m.Explore(st.Options{}); err != nil || !got.Complete {
 			t.Fatal(got, err)
 		}
-		if _, err := st.CompileCaseWithConfig(st.ModelConfig{Mode: 255}, 2, variable); err == nil {
+		if _, err := (st.ModelConfig{Mode: 255}).CompileCase(2, variable); err == nil {
 			t.Fatal("ignored config")
 		}
 		if _, err := st.CompileCase[int](1, nil); err == nil {
@@ -103,7 +103,7 @@ type alias = valueCase
 func TestCaseCopies(t *testing.T) {
 	st.Run(t, func(t *testing.T) {
 		compile := func(n int) {
-			m, err := st.CompileCaseWithConfig(st.ModelConfig{}, alias{delta: n}, func(s *st.Scenario, x alias) {
+			m, err := st.CompileCase(alias{delta: n}, func(s *st.Scenario, x alias) {
 				y := x
 				x.delta = 7
 				s.Go("copy", func(a *st.Actor) {

@@ -51,7 +51,7 @@ func testSyncInput(t *testing.T) {
 	for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 		x := &syncInput{Before: 3, After: 5}
 		for range 2 {
-			m, err := st.CompileCaseWithConfig(st.ModelConfig{Mode: mode}, x, syncSetup)
+			m, err := (st.ModelConfig{Mode: mode}).CompileCase(x, syncSetup)
 			if err != nil {
 				t.Fatal(mode, err)
 			}
@@ -98,7 +98,7 @@ func testSyncInput(t *testing.T) {
 			for _, cfg := range []st.ModelConfig{{}, {MaxInstructions: 10000}} {
 				x := new(syncInput)
 				tc.set(x)
-				_, err := st.CompileCaseWithConfig(cfg, x, setup)
+				_, err := cfg.CompileCase(x, setup)
 				if err == nil || !strings.Contains(err.Error(), tc.name+" must be the zero value") {
 					t.Fatalf("%s (MaxInstructions=%d): %v", tc.name, cfg.MaxInstructions, err)
 				}

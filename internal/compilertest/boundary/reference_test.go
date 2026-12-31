@@ -53,7 +53,7 @@ func TestCompiledReference(t *testing.T) {
 			if _, err := cfg.Compile(referenceChoice); !errors.As(err, new(st.Limitation)) {
 				t.Fatal(err)
 			}
-			if _, err := st.CompileCaseWithConfig(cfg, new(int), referenceWrite); !errors.As(err, new(st.Limitation)) {
+			if _, err := cfg.CompileCase(new(int), referenceWrite); !errors.As(err, new(st.Limitation)) {
 				t.Fatal(err)
 			}
 			cfg.MaxInstructions = 100
@@ -72,7 +72,7 @@ func TestCompiledReference(t *testing.T) {
 			if _, err := cfg.Compile(referenceChoice); err == nil {
 				t.Fatal("ignored configuration", cfg)
 			}
-			if _, err := st.CompileCaseWithConfig(cfg, new(int), referenceWrite); err == nil {
+			if _, err := cfg.CompileCase(new(int), referenceWrite); err == nil {
 				t.Fatal("ignored case configuration", cfg)
 			}
 		}
@@ -134,7 +134,7 @@ func checkReference(t *testing.T, mode st.ModelMode) {
 	// pointer and its target, then write the result.
 	shared := cfg
 	shared.SharedMemory = true
-	w, err := st.CompileCaseWithConfig(shared, new(int), referenceWrite)
+	w, err := shared.CompileCase(new(int), referenceWrite)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func checkReference(t *testing.T, mode st.ModelMode) {
 	}
 
 	input := 1
-	writer, err := st.CompileCaseWithConfig(cfg, &input, referenceWrite)
+	writer, err := cfg.CompileCase(&input, referenceWrite)
 	if err != nil {
 		t.Fatal(err)
 	}

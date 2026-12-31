@@ -13,11 +13,11 @@ func TestSharedCases(t *testing.T) {
 		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 			cfg := st.ModelConfig{SharedMemory: true, Mode: mode}
 			for _, n := range []int{2, 3, 1} {
-				a, err := st.CompileCaseWithConfig(cfg, n, Scalar)
+				a, err := cfg.CompileCase(n, Scalar)
 				if err != nil {
 					t.Fatal(mode, n, err)
 				}
-				b, err := st.CompileCaseWithConfig(cfg, [2]int{4, n}, Pair)
+				b, err := cfg.CompileCase([2]int{4, n}, Pair)
 				if err != nil {
 					t.Fatal(mode, n, err)
 				}
@@ -37,7 +37,7 @@ func TestSharedCases(t *testing.T) {
 				}
 			}
 			cfg.SharedMemory = false
-			m, err := st.CompileCaseWithConfig(cfg, 2, Scalar)
+			m, err := cfg.CompileCase(2, Scalar)
 			if err != nil {
 				t.Fatal(mode, err)
 			}
@@ -53,7 +53,7 @@ func TestSharedPointers(t *testing.T) {
 		cfg := st.ModelConfig{SharedMemory: true, Mode: st.ModelCompare}
 		for _, n := range []int{2, 3, 1} {
 			input := Input{N: n, Limit: 4}
-			m, err := st.CompileCaseWithConfig(cfg, &input, Fields)
+			m, err := cfg.CompileCase(&input, Fields)
 			if err != nil {
 				t.Fatal(n, err)
 			}
@@ -70,7 +70,7 @@ func TestSharedPointers(t *testing.T) {
 				t.Fatal(input)
 			}
 		}
-		if _, err := st.CompileCaseWithConfig(cfg, (*Input)(nil), Fields); err == nil {
+		if _, err := cfg.CompileCase((*Input)(nil), Fields); err == nil {
 			t.Fatal("accepted nil pointer")
 		}
 	})

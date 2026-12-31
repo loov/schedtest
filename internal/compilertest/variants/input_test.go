@@ -28,9 +28,9 @@ func TestLayout(t *testing.T) {
 		var x pair
 		x.A[0], x.B[0] = 2, 4
 		for i, cfg := range configs {
-			a, errA := st.CompileCaseWithConfig(cfg, x, row)
-			b, errB := st.CompileCaseWithConfig(cfg, &x, address)
-			c, errC := st.CompileCaseWithConfig(cfg, selected{Count: 3}, generic)
+			a, errA := cfg.CompileCase(x, row)
+			b, errB := cfg.CompileCase(&x, address)
+			c, errC := cfg.CompileCase(selected{Count: 3}, generic)
 			if i == 0 {
 				if errA != nil || errB != nil || errC != nil {
 					t.Fatal(errA, errB, errC)
@@ -44,6 +44,11 @@ func TestLayout(t *testing.T) {
 				if got := b.Search(t, st.Options{}); got.Runs != 5 {
 					t.Fatal(got)
 				}
+				// Only the overlay adds a third choice. The subtest must
+				// keep the selected configuration when it calls CheckCase.
+				path := []st.Choice{{Label: "row"}, {Label: "pick", Variant: 2}}
+				cfg.CheckCases(t, []pair{x}, func(pair) string { return "overlay" }, row,
+					st.Options{Schedule: st.Schedule(path)})
 				continue
 			}
 			for _, err := range []error{errA, errB, errC} {
@@ -82,8 +87,8 @@ func TestNestedLayout(t *testing.T) {
 		x.Coords[0].X, x.Local.Y, x.Choice.Count = 1, 2, 3
 		step := func(n, x int) (int, int) { return n, x }
 		for i, cfg := range configs {
-			a, errA := st.CompileCaseWithConfig(cfg, x, nestedValue)
-			b, errB := st.CompileLinearCase(cfg, 0, step, x, nestedLinear)
+			a, errA := cfg.CompileCase(x, nestedValue)
+			b, errB := cfg.CompileLinearCase(0, step, x, nestedLinear)
 			if i == 0 {
 				if errA != nil || errB != nil {
 					t.Fatal(errA, errB)

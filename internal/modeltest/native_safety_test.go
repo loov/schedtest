@@ -524,7 +524,7 @@ func TestNativeModelStop(t *testing.T) {
 	}
 	for which := range 3 {
 		cfg := schedtest.ModelConfig{MaxInstructions: 100, Reject: []string{"modeltest.nativeRejectedStop"}}
-		m, err := schedtest.CompileCaseWithConfig(cfg, which, func(s *schedtest.Scenario, which int) {
+		m, err := cfg.CompileCase(which, func(s *schedtest.Scenario, which int) {
 			s.Go("actor", func(a *schedtest.Actor) {
 				a.Step("start")
 				switch which {

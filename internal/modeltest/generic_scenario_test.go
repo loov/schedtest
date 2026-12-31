@@ -61,7 +61,7 @@ func genericLiterals[T octet](t *testing.T) {
 
 	step := func(s, in int) (int, int) { return s, in }
 	at = here()
-	_, err = schedtest.CompileLinear(schedtest.ModelConfig{}, 0, step, func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
+	_, err = schedtest.CompileLinear(0, step, func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
 		s.Go("a", func(*schedtest.Actor) { id := h.Begin(1); h.End(id, int(countTo256[T]())) })
 	})
 	refuseGeneric(t, "CompileLinear", at, err)

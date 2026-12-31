@@ -129,7 +129,7 @@ func TestCrosscheckLinearOverlay(t *testing.T) {
 
 		var calls atomic.Int64
 		step := func(state, x int) (int, int) { calls.Store(int64(x)); return state, x }
-		if _, err := CompileLinear(cfg, 0, step, setup); err != nil {
+		if _, err := cfg.CompileLinear(0, step, setup); err != nil {
 			t.Fatal(err)
 		}
 		want := int64(17)

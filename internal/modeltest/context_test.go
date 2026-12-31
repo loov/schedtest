@@ -105,7 +105,7 @@ func TestCancelFuncConversion(t *testing.T) {
 // before cancel returns or Cause acquires the parent's mutex.
 func TestContextPropagation(t *testing.T) {
 	for how := range 4 {
-		m, err := schedtest.CompileCaseWithConfig(schedtest.ModelConfig{Mode: schedtest.ModelCompare}, how, func(s *schedtest.Scenario, how int) {
+		m, err := (schedtest.ModelConfig{Mode: schedtest.ModelCompare}).CompileCase(how, func(s *schedtest.Scenario, how int) {
 			var parent context.Context
 			var cancel context.CancelFunc
 			if how == 3 {
@@ -232,7 +232,7 @@ func TestIdleContextPropagation(t *testing.T) {
 // pending cancellation, even when both parents have the same cause.
 func TestContextCancellationIsolation(t *testing.T) {
 	for how := range 4 {
-		m, err := schedtest.CompileCaseWithConfig(schedtest.ModelConfig{Mode: schedtest.ModelCompare}, how, func(s *schedtest.Scenario, how int) {
+		m, err := (schedtest.ModelConfig{Mode: schedtest.ModelCompare}).CompileCase(how, func(s *schedtest.Scenario, how int) {
 			parent, cancel := context.WithCancel(context.Background())
 			child, release := context.WithCancel(parent)
 			other, stop := context.WithCancel(context.Background())
@@ -271,7 +271,7 @@ func TestContextCancellationIsolation(t *testing.T) {
 // Both orders of completing the walks must remain possible.
 func TestConcurrentContextPropagation(t *testing.T) {
 	for how := range 3 {
-		m, err := schedtest.CompileCaseWithConfig(schedtest.ModelConfig{Mode: schedtest.ModelCompare}, how, func(s *schedtest.Scenario, how int) {
+		m, err := (schedtest.ModelConfig{Mode: schedtest.ModelCompare}).CompileCase(how, func(s *schedtest.Scenario, how int) {
 			var p, q context.Context
 			var cancelP, cancelQ context.CancelFunc
 			if how == 0 {

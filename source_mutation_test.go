@@ -21,7 +21,7 @@ func overlayExample(s *Scenario, want int) {
 
 func TestSourceMutation(t *testing.T) {
 	search := func(cfg ModelConfig) (Stats, error) {
-		m, err := CompileCaseWithConfig(cfg, 41, overlayExample)
+		m, err := cfg.CompileCase(41, overlayExample)
 		if err != nil {
 			return Stats{}, err
 		}
@@ -97,7 +97,7 @@ func limitExample(s *Scenario, n int) {
 // model's call depth from counting as detected.
 func TestSourceMutationLimitation(t *testing.T) {
 	search := func(cfg ModelConfig) (Stats, error) {
-		m, err := CompileCaseWithConfig(cfg, 10, limitExample)
+		m, err := cfg.CompileCase(10, limitExample)
 		if err != nil {
 			return Stats{}, err
 		}

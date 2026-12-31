@@ -25,7 +25,7 @@ func TestNativeCancellationPanic(t *testing.T) {
 		if cancelled {
 			cfg.Replace = map[string]string{"modeltest.nativeCancelled": "nativeDeferred"}
 		}
-		m, err := schedtest.CompileCaseWithConfig(cfg, cancelled, func(s *schedtest.Scenario, cancelled bool) {
+		m, err := cfg.CompileCase(cancelled, func(s *schedtest.Scenario, cancelled bool) {
 			s.Go("actor", func(a *schedtest.Actor) {
 				if cancelled {
 					nativeCancelled(a)
@@ -60,7 +60,7 @@ func TestNativeCheckPanic(t *testing.T) {
 					cfg.Replace = map[string]string{"modeltest.panicInCheck": "panicInActor"}
 				}
 			}
-			m, err := schedtest.CompileCaseWithConfig(cfg, actor, func(s *schedtest.Scenario, actor bool) {
+			m, err := cfg.CompileCase(actor, func(s *schedtest.Scenario, actor bool) {
 				var ran bool
 				s.Invariant(func() bool {
 					if ran {

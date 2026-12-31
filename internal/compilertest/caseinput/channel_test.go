@@ -13,7 +13,7 @@ func TestPipeShared(t *testing.T)      { st.Run(t, checkPipeShared) }
 func checkPipeShared(t *testing.T) {
 	for _, setup := range []func(*st.Scenario, *input){Pipe, Drain} {
 		for _, n := range []int{0, 1, 2, 64} {
-			m, err := st.CompileCaseWithConfig(st.ModelConfig{SharedMemory: true}, &input{Count: n, Limit: 12 + n}, setup)
+			m, err := (st.ModelConfig{SharedMemory: true}).CompileCase(&input{Count: n, Limit: 12 + n}, setup)
 			if err != nil {
 				t.Fatal(n, err)
 			}
@@ -74,7 +74,7 @@ func TestChannelAlias(t *testing.T) {
 	st.Run(t, func(t *testing.T) {
 		for _, shared := range []bool{false, true} {
 			for _, n := range []int{0, 1, 64} {
-				m, err := st.CompileCaseWithConfig(st.ModelConfig{SharedMemory: shared}, n, ChannelAlias)
+				m, err := (st.ModelConfig{SharedMemory: shared}).CompileCase(n, ChannelAlias)
 				if err != nil {
 					t.Fatal(shared, n, err)
 				}

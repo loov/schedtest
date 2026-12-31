@@ -58,7 +58,7 @@ func TestNativeCaseInvariant(t *testing.T) {
 }
 func TestNativeCaseConfig(t *testing.T) {
 	cfg := schedtest.ModelConfig{Replace: map[string]string{"modeltest.countSetup": "skipCount"}}
-	m, err := schedtest.CompileCaseWithConfig(cfg, struct{}{}, countedLostUpdate)
+	m, err := cfg.CompileCase(struct{}{}, countedLostUpdate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestNativeCaseConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg = schedtest.ModelConfig{Overlay: map[string][]byte{"native_case_test.go": src}}
-	m, err = schedtest.CompileCaseWithConfig(cfg, struct{}{}, func(s *schedtest.Scenario, _ struct{}) { s.Go("actor", func(a *schedtest.Actor) { a.Fatal("bad") }) })
+	m, err = cfg.CompileCase(struct{}{}, func(s *schedtest.Scenario, _ struct{}) { s.Go("actor", func(a *schedtest.Actor) { a.Fatal("bad") }) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestNativeCasePanic(t *testing.T) {
 		if replace {
 			cfg.Replace = map[string]string{"modeltest.nativeBoom": "differentBoom"}
 		}
-		m, err := schedtest.CompileCaseWithConfig(cfg, replace, func(s *schedtest.Scenario, replace bool) {
+		m, err := cfg.CompileCase(replace, func(s *schedtest.Scenario, replace bool) {
 			s.Go("actor", func(*schedtest.Actor) {
 				if replace {
 					nativeBoom()
@@ -158,7 +158,7 @@ func TestNativeNamedPanic(t *testing.T) {
 		} else if i == 5 {
 			cfg.Replace = map[string]string{"modeltest.stringBoom": "reasonBoom"}
 		}
-		m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
+		m, err := cfg.CompileCase(i, func(s *schedtest.Scenario, i int) {
 			s.Go("panic", func(*schedtest.Actor) {
 				switch i {
 				case 0:
@@ -200,7 +200,7 @@ func TestNativeErrorPanic(t *testing.T) {
 		if i == 4 {
 			cfg.Replace = map[string]string{"modeltest.codeOne": "codeTwo"}
 		}
-		m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
+		m, err := cfg.CompileCase(i, func(s *schedtest.Scenario, i int) {
 			s.Go("panic", func(*schedtest.Actor) {
 				switch i {
 				case 0:
@@ -238,7 +238,7 @@ func TestNativeAggregatePanic(t *testing.T) {
 		if i == 4 {
 			cfg.Replace = map[string]string{"modeltest.pairOne": "pairTwo"}
 		}
-		m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
+		m, err := cfg.CompileCase(i, func(s *schedtest.Scenario, i int) {
 			s.Go("panic", func(*schedtest.Actor) {
 				switch i {
 				case 0:
@@ -290,7 +290,7 @@ func otherLocalPanic() {
 func TestNativeLocalPanic(t *testing.T) {
 	cfg := schedtest.ModelConfig{Replace: map[string]string{"modeltest.localPanic": "otherLocalPanic"}}
 	for i := range 4 {
-		m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
+		m, err := cfg.CompileCase(i, func(s *schedtest.Scenario, i int) {
 			s.Go("panic", func(*schedtest.Actor) {
 				type local int
 				type alias = local
@@ -365,7 +365,7 @@ func TestNativeBuiltinErrorPanic(t *testing.T) {
 		if change[0] != "" {
 			cfg.Replace = map[string]string{"modeltest." + change[0]: change[1]}
 		}
-		m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
+		m, err := cfg.CompileCase(i, func(s *schedtest.Scenario, i int) {
 			s.Go("actor", func(*schedtest.Actor) {
 				switch i {
 				case 0:
@@ -412,7 +412,7 @@ func nativeDivision(bool) { var z int; _ = 1 / z }
 func TestNativeRuntimePanic(t *testing.T) {
 	cfg := schedtest.ModelConfig{Replace: map[string]string{"modeltest.pretendDivision": "nativeDivision"}}
 	for _, pointer := range []bool{false, true} {
-		m, err := schedtest.CompileCaseWithConfig(cfg, pointer, func(s *schedtest.Scenario, pointer bool) {
+		m, err := cfg.CompileCase(pointer, func(s *schedtest.Scenario, pointer bool) {
 			s.Go("panic", func(*schedtest.Actor) { pretendDivision(pointer) })
 		})
 		if err != nil {
@@ -447,7 +447,7 @@ func TestNativeWrappedPanic(t *testing.T) {
 		if change[0] != "" {
 			cfg.Replace = map[string]string{"modeltest." + change[0]: change[1]}
 		}
-		m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
+		m, err := cfg.CompileCase(i, func(s *schedtest.Scenario, i int) {
 			s.Go("panic", func(*schedtest.Actor) {
 				switch i {
 				case 0:
@@ -485,7 +485,7 @@ func TestNativeSentinelPanic(t *testing.T) {
 		if i%4 == 1 {
 			cfg.Replace = map[string]string{"modeltest.panicFresh": "panicEOF"}
 		}
-		m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
+		m, err := cfg.CompileCase(i, func(s *schedtest.Scenario, i int) {
 			s.Go("actor", func(*schedtest.Actor) {
 				var e error
 				if i%2 == 0 {
@@ -543,7 +543,7 @@ func TestNativePrivateSentinel(t *testing.T) {
 		if i%2 == 1 {
 			cfg.Replace = map[string]string{"modeltest.privateFresh": "panicPrivate"}
 		}
-		m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
+		m, err := cfg.CompileCase(i, func(s *schedtest.Scenario, i int) {
 			s.Go("actor", func(*schedtest.Actor) {
 				var e error
 				if i%2 == 0 {
@@ -645,7 +645,7 @@ func TestNativePanicIdentity(t *testing.T) {
 			if replace {
 				cfg.Replace = map[string]string{"modeltest." + tc.actual: tc.replacement}
 			}
-			m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
+			m, err := cfg.CompileCase(i, func(s *schedtest.Scenario, i int) {
 				s.Go("panic", func(*schedtest.Actor) {
 					switch i {
 					case 0:

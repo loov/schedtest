@@ -62,7 +62,7 @@ func TestNativeJoinedIdentity(t *testing.T) {
 		case 1:
 			cfg.Replace = map[string]string{"modeltest.separateCauses": "sharedCause"}
 		}
-		m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
+		m, err := cfg.CompileCase(i, func(s *schedtest.Scenario, i int) {
 			s.Go("actor", func(*schedtest.Actor) {
 				if i%2 == 0 {
 					panic(sharedCause(i >= 4))

@@ -159,7 +159,7 @@ func TestCanRejectsCallback(t *testing.T) {
 // even when the callback is the only child keeping that walk pending.
 func TestCancelCallbackAfterDone(t *testing.T) {
 	for how := range 3 {
-		m, err := schedtest.CompileCaseWithConfig(schedtest.ModelConfig{Mode: schedtest.ModelCompare}, how, func(s *schedtest.Scenario, how int) {
+		m, err := (schedtest.ModelConfig{Mode: schedtest.ModelCompare}).CompileCase(how, func(s *schedtest.Scenario, how int) {
 			var ctx context.Context
 			var cancel context.CancelFunc
 			if how == 1 {

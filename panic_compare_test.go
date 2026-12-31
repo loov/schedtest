@@ -25,7 +25,7 @@ func nativePanicPair(t *testing.T, a, b any, match, unknown bool) {
 		}
 		panic(b)
 	}
-	m, err := CompileLinear(cfg, 0, step, func(s *Scenario, h *History[int, int]) {
+	m, err := cfg.CompileLinear(0, step, func(s *Scenario, h *History[int, int]) {
 		s.Go("op", func(*Actor) { h.End(h.Begin(specLeft()), 0) })
 	})
 	if err != nil {

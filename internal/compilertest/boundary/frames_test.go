@@ -142,7 +142,7 @@ func testFrameHistory(t *testing.T) {
 	for _, shared := range []bool{false, true} {
 		cfg := st.ModelConfig{Mode: st.ModelCompare, SharedMemory: shared}
 		for _, delta := range []int{0, 1, 0} {
-			m, err := st.CompileLinearCase(cfg, 0, step, delta, setup)
+			m, err := cfg.CompileLinearCase(0, step, delta, setup)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -113,7 +113,14 @@ func (cfg ModelConfig) Compile(setup func(*Scenario)) (Compiled, error) {
 // CompileCase builds a scenario with a fixed input value. Like [Compile],
 // it requires a compiled test binary.
 func CompileCase[Case any](input Case, setup func(*Scenario, Case)) (Compiled, error) {
-	return CompileCaseWithConfig(ModelConfig{}, input, setup)
+	return ModelConfig{}.CompileCase(input, setup)
+}
+
+// CompileCase compiles a fixed input using cfg. For pointer inputs,
+// each native run gets a shallow copy. Data referenced by that copy
+// is shared between runs.
+func (cfg ModelConfig) CompileCase[Case any](input Case, setup func(*Scenario, Case)) (Compiled, error) {
+	return compiledResult(cfg.compileScenario(setup, bindCase(input, setup), crossCheck()))
 }
 
 // A generated constructor can name the layout of a function-local
@@ -124,13 +131,6 @@ type compiledCase struct {
 	terminal terminalCheck
 	value    any
 	native   func(string) func(*Scenario)
-}
-
-// CompileCaseWithConfig applies cfg when compiling a fixed input. Each
-// native run gets a shallow copy of a pointer input. Data it references
-// is shared between runs.
-func CompileCaseWithConfig[Case any](cfg ModelConfig, input Case, setup func(*Scenario, Case)) (Compiled, error) {
-	return compiledResult(cfg.compileScenario(setup, bindCase(input, setup), crossCheck()))
 }
 
 func bindCase[C any](input C, setup func(*Scenario, C)) *compiledCase {

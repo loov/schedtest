@@ -31,8 +31,8 @@ func TestCaseOverlayLayout(t *testing.T) {
 	for fields, cfg := range layoutConfigs(src) {
 		x := overlayCase{}
 		x.A[0], x.B[0] = 1, 2
-		_, ordinary := schedtest.CompileCaseWithConfig(cfg, x, checkCaseLayout)
-		_, linear := schedtest.CompileLinearCase(cfg, 0, queueStep, x, checkLinearLayout)
+		_, ordinary := cfg.CompileCase(x, checkCaseLayout)
+		_, linear := cfg.CompileLinearCase(0, queueStep, x, checkLinearLayout)
 		for _, err := range []error{ordinary, linear} {
 			if fields == "A, B [1]int" {
 				if err != nil {
@@ -51,7 +51,7 @@ func TestHistoryOverlayLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	for fields, cfg := range layoutConfigs(src) {
-		_, input := schedtest.CompileLinear(cfg, 0,
+		_, input := cfg.CompileLinear(0,
 			func(n int, x overlayCase) (int, int) { return n, int(x.A[0]) },
 			func(s *schedtest.Scenario, h *schedtest.History[overlayCase, int]) {
 				s.Go("", func(*schedtest.Actor) {
@@ -60,7 +60,7 @@ func TestHistoryOverlayLayout(t *testing.T) {
 					h.End(h.Begin(x), 1)
 				})
 			})
-		_, output := schedtest.CompileLinearCase(cfg, 0,
+		_, output := cfg.CompileLinearCase(0,
 			func(n, x int) (int, overlayCase) { return n, overlayCase{} }, 1,
 			func(s *schedtest.Scenario, h *schedtest.History[int, overlayCase], p *int) {
 				s.Go("", func(*schedtest.Actor) { h.End(h.Begin(*p), overlayCase{}) })
@@ -83,7 +83,7 @@ func TestNamedSetupSignature(t *testing.T) {
 		t.Fatal(err)
 	}
 	signatureConfigs(src, func(sig string, cfg schedtest.ModelConfig) {
-		_, err := schedtest.CompileCaseWithConfig(cfg, 1, snapshotprogram.SetupCase)
+		_, err := cfg.CompileCase(1, snapshotprogram.SetupCase)
 		if sig == validSignature && err != nil || sig != validSignature && (err == nil || !strings.Contains(err.Error(), "cannot locate scenario")) {
 			t.Errorf("%s: %v", sig, err)
 		}

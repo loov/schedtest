@@ -39,7 +39,7 @@ func (x *batchInput[T]) Invariant() bool { return x.First >= 0 }
 
 func localRequest[T any](t *testing.T, cfg st.ModelConfig, x T, setup func(*st.Scenario, T), bad bool) {
 	t.Helper()
-	m, err := st.CompileCaseWithConfig(cfg, x, setup)
+	m, err := cfg.CompileCase(x, setup)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func testLocal(t *testing.T) {
 	for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 		cfg := st.ModelConfig{Mode: mode}
 		t.Run("selected", func(t *testing.T) {
-			m, err := st.CompileCaseWithConfig(cfg, table{Rows: pairs{{1, 2}, {3, 4}}}, func(s *st.Scenario, x table) {
+			m, err := cfg.CompileCase(table{Rows: pairs{{1, 2}, {3, 4}}}, func(s *st.Scenario, x table) {
 				s.Go("select", func(a *st.Actor) {
 					i := a.Choose("row", 2)
 					row := &x.Rows[i]

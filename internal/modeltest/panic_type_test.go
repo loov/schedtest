@@ -38,7 +38,7 @@ func TestMatchModelPanic(t *testing.T) {
 	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference, schedtest.ModelCompare} {
 		var failures []*schedtest.Failure
 		for i := range 7 {
-			m, err := schedtest.CompileCaseWithConfig(schedtest.ModelConfig{Mode: mode}, i, func(s *schedtest.Scenario, i int) {
+			m, err := (schedtest.ModelConfig{Mode: mode}).CompileCase(i, func(s *schedtest.Scenario, i int) {
 				s.Go("boom", func(*schedtest.Actor) { panic(selectedPanic(i)) })
 			})
 			if err != nil {

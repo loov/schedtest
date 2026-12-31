@@ -27,7 +27,7 @@ func lostIncrements(s *Scenario, h *History[int, int], n *int) {
 func TestMinimizeLinearInputs(t *testing.T) {
 	step := func(n, add int) (int, int) { return n + add, n + add }
 	run := func(n int) error {
-		m, err := CompileLinearCase(ModelConfig{}, 0, step, n, lostIncrements)
+		m, err := CompileLinearCase(0, step, n, lostIncrements)
 		if err != nil {
 			return err
 		}

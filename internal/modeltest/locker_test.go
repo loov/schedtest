@@ -118,7 +118,7 @@ func TestCondLockers(t *testing.T) {
 	for _, kind := range []string{"Mutex", "RWMutex", "RLocker", "custom", "pointer", "queue", "channel"} {
 		t.Run(kind, func(t *testing.T) {
 			for _, c := range []condCase{{kind, true, false}, {kind, false, false}, {kind, true, true}, {kind, false, true}} {
-				m, err := schedtest.CompileCaseWithConfig(schedtest.ModelConfig{SharedMemory: c.shared}, c, func(s *schedtest.Scenario, cc condCase) {
+				m, err := (schedtest.ModelConfig{SharedMemory: c.shared}).CompileCase(c, func(s *schedtest.Scenario, cc condCase) {
 					wait, signal := lockers(cc.kind)
 					c := sync.NewCond(wait)
 					ready := false

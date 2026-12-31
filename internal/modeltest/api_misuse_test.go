@@ -14,7 +14,7 @@ func lateInvariant(s *schedtest.Scenario) {
 
 func TestModelMisuse(t *testing.T) {
 	for i := range 12 {
-		m, err := schedtest.CompileCaseWithConfig(schedtest.ModelConfig{Mode: schedtest.ModelCompare}, i, func(s *schedtest.Scenario, i int) {
+		m, err := (schedtest.ModelConfig{Mode: schedtest.ModelCompare}).CompileCase(i, func(s *schedtest.Scenario, i int) {
 			data := []int{1, 2}
 			if i == 6 {
 				s.Invariant(func() bool { lateInvariant(s); return true })
@@ -57,7 +57,7 @@ func TestModelMisuse(t *testing.T) {
 			t.Errorf("case %d: %v", i, err)
 		}
 	}
-	m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0, func(i, j int) (int, int) { return i, j }, func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
+	m, err := schedtest.CompileLinear(0, func(i, j int) (int, int) { return i, j }, func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
 		s.Go("actor", func(*schedtest.Actor) { h.End(0, 0) })
 	})
 	if err != nil {

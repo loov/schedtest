@@ -99,12 +99,18 @@ func Pairwise[T any](cases []T, factors func(T) []int) []T {
 // machine. Use separate CheckCase calls to checkpoint multiple cases.
 func CheckCases[T any](t *testing.T, cases []T, name func(T) string, setup func(*Scenario, T), opts Options) {
 	t.Helper()
+	ModelConfig{}.CheckCases(t, cases, name, setup, opts)
+}
+
+// CheckCases runs each named subtest using cfg.
+func (cfg ModelConfig) CheckCases[T any](t *testing.T, cases []T, name func(T) string, setup func(*Scenario, T), opts Options) {
+	t.Helper()
 	labels, err := validateCases(cases, name, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i, c := range cases {
-		t.Run(labels[i], func(t *testing.T) { CheckCase(t, c, setup, opts) })
+		t.Run(labels[i], func(t *testing.T) { cfg.CheckCase(t, c, setup, opts) })
 	}
 }
 

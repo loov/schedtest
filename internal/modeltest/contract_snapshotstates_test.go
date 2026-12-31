@@ -115,7 +115,7 @@ func TestSnapshotStates(t *testing.T) {
 			var states []int
 			for _, text := range [][]byte{without, src} {
 				cfg := schedtest.ModelConfig{Overlay: map[string][]byte{"contract_snapshotstates_test.go": text}}
-				m, err := schedtest.CompileCaseWithConfig(cfg, c, func(s *schedtest.Scenario, c readingCase) { c.setup(s) })
+				m, err := cfg.CompileCase(c, func(s *schedtest.Scenario, c readingCase) { c.setup(s) })
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -771,7 +771,7 @@ func TestSnapshotRelease(t *testing.T) {
 	for name, cfg := range map[string]schedtest.ModelConfig{"optimized": {}, "reference": {Mode: schedtest.ModelReference}, "shared memory": {SharedMemory: true}} {
 		var want schedtest.Stats
 		for _, form := range []string{"nothing", "Mutex.Unlock", "deferred Mutex.Unlock", "RWMutex.Unlock", "deferred RWMutex.Unlock", "RWMutex.RUnlock", "deferred RWMutex.RUnlock"} {
-			m, err := schedtest.CompileCaseWithConfig(cfg, form, release)
+			m, err := cfg.CompileCase(form, release)
 			if err != nil {
 				t.Fatal(err)
 			}

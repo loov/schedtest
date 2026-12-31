@@ -61,15 +61,25 @@ func (h *History[Input, Output]) Operations() []Operation[Input, Output] {
 // sequential specification. Inputs and outputs may be booleans, integers,
 // strings, arrays or structs of those values with exported fields.
 // Like [Compile], it requires a compiled test binary.
-func CompileLinear[Reference comparable, Input any, Output comparable](cfg ModelConfig, initial Reference, step func(Reference, Input) (Reference, Output), setup func(*Scenario, *History[Input, Output])) (Compiled, error) {
-	return compileLinear(cfg, initial, step, setup, setup, nil)
+func CompileLinear[Reference comparable, Input any, Output comparable](initial Reference, step func(Reference, Input) (Reference, Output), setup func(*Scenario, *History[Input, Output])) (Compiled, error) {
+	return ModelConfig{}.CompileLinear(initial, step, setup)
+}
+
+// CompileLinear checks a sequential specification using cfg.
+func (cfg ModelConfig) CompileLinear[Reference comparable, Input any, Output comparable](initial Reference, step func(Reference, Input) (Reference, Output), setup func(*Scenario, *History[Input, Output])) (Compiled, error) {
+	return cfg.compileLinear(initial, step, setup, setup, nil)
 }
 
 // CompileLinearCase supplies a fresh copy of input to each execution.
 // Case follows the same restrictions as a non-pointer CompileCase input.
-func CompileLinearCase[Reference comparable, Input any, Output comparable, Case any](cfg ModelConfig, initial Reference, step func(Reference, Input) (Reference, Output), input Case, setup func(*Scenario, *History[Input, Output], *Case)) (Compiled, error) {
+func CompileLinearCase[Reference comparable, Input any, Output comparable, Case any](initial Reference, step func(Reference, Input) (Reference, Output), input Case, setup func(*Scenario, *History[Input, Output], *Case)) (Compiled, error) {
+	return ModelConfig{}.CompileLinearCase(initial, step, input, setup)
+}
+
+// CompileLinearCase checks a sequential specification with a fixed input using cfg.
+func (cfg ModelConfig) CompileLinearCase[Reference comparable, Input any, Output comparable, Case any](initial Reference, step func(Reference, Input) (Reference, Output), input Case, setup func(*Scenario, *History[Input, Output], *Case)) (Compiled, error) {
 	saved := input
-	return compileLinear(cfg, initial, step, setup, func(s *Scenario, h *History[Input, Output]) {
+	return cfg.compileLinear(initial, step, setup, func(s *Scenario, h *History[Input, Output]) {
 		x := input
 		setup(s, h, &x)
 	}, &saved)
@@ -77,7 +87,7 @@ func CompileLinearCase[Reference comparable, Input any, Output comparable, Case 
 
 // compileLinear checks recorded calls against the same sequential
 // specification during model search and native replay.
-func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S, step func(S, I) (S, O), source any, setup func(*Scenario, *History[I, O]), input any) (Compiled, error) {
+func (cfg ModelConfig) compileLinear[S comparable, I any, O comparable](initial S, step func(S, I) (S, O), source any, setup func(*Scenario, *History[I, O]), input any) (Compiled, error) {
 	if step == nil {
 		return Compiled{}, fmt.Errorf("schedtest: missing reference step")
 	}

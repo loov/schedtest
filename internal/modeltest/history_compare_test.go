@@ -7,7 +7,7 @@ import (
 )
 
 func TestCompareHistory(t *testing.T) {
-	m, err := schedtest.CompileLinear(schedtest.ModelConfig{Mode: schedtest.ModelCompare}, 1,
+	m, err := (schedtest.ModelConfig{Mode: schedtest.ModelCompare}).CompileLinear(1,
 		func(s int, in int) (int, int) { return in, in },
 		func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
 			s.Go("actor", func(a *schedtest.Actor) {

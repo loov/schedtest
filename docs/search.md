@@ -96,7 +96,7 @@ the others.
 
 Run the unchanged case first. Then call `SourceMutation.Run` with a
 function that uses the supplied `ModelConfig` to compile the scenario
-and returns `m.Explore(opts)`. Use `CompileCaseWithConfig` for a fixed
+and returns `m.Explore(opts)`. Use `cfg.CompileCase` for a fixed
 input. Check the returned error before inspecting `result.Failure`.
 A nil failure means the fault survived. Check its cause against the
 expected property and record `result.Stats.Runs` and

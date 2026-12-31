@@ -26,7 +26,13 @@ func (cfg ModelConfig) Check(t testing.TB, setup func(*Scenario), opts Options) 
 // Like [Check], it requires a compiled test binary.
 func CheckCase[Case any](t testing.TB, input Case, setup func(*Scenario, Case), opts Options) Stats {
 	t.Helper()
-	return ModelConfig{}.checkScenario(t, setup, bindCase(input, setup), opts)
+	return ModelConfig{}.CheckCase(t, input, setup, opts)
+}
+
+// CheckCase searches a fixed input using cfg.
+func (cfg ModelConfig) CheckCase[Case any](t testing.TB, input Case, setup func(*Scenario, Case), opts Options) Stats {
+	t.Helper()
+	return cfg.checkScenario(t, setup, bindCase(input, setup), opts)
 }
 
 // checkMachine reports compilation errors before starting the search.

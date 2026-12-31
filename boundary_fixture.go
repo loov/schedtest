@@ -10,7 +10,7 @@ func ManagedFixture(cfg ModelConfig, setup func(*Scenario)) (modelMachine, error
 	return CompileFixture(cfg, setup, 0, -1)
 }
 
-// ManagedCaseFixture uses the same input snapshot as CompileCaseWithConfig.
+// ManagedCaseFixture uses the same input snapshot as ModelConfig.CompileCase.
 func ManagedCaseFixture[C any](cfg ModelConfig, input C, setup func(*Scenario, C)) (modelMachine, error) {
 	return managedFixture(cfg, setup, bindCase(input, setup), crossCheck())
 }

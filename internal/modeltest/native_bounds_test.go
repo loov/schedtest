@@ -47,7 +47,7 @@ func TestNativeBoundsPanic(t *testing.T) {
 					cfg.Replace = map[string]string{"modeltest.nativeBound": "otherBound"}
 				}
 				in := input{which, index, rethrow}
-				m, err := schedtest.CompileCaseWithConfig(cfg, in, func(s *schedtest.Scenario, in input) {
+				m, err := cfg.CompileCase(in, func(s *schedtest.Scenario, in input) {
 					s.Go("actor", func(a *schedtest.Actor) {
 						if in.Rethrow {
 							defer func() { panic(recover()) }()
@@ -138,7 +138,7 @@ func TestNativeFaultIdentity(t *testing.T) {
 					Which   int
 					Rethrow bool
 				}
-				m, err := schedtest.CompileCaseWithConfig(cfg, input{i, rethrow}, func(s *schedtest.Scenario, in input) {
+				m, err := cfg.CompileCase(input{i, rethrow}, func(s *schedtest.Scenario, in input) {
 					s.Go("actor", func(a *schedtest.Actor) {
 						if in.Rethrow {
 							defer func() { panic(recover()) }()

@@ -191,7 +191,7 @@ func TestSpecialFloats(t *testing.T) {
 
 func TestFloatingPoint(t *testing.T) {
 	cfg := schedtest.ModelConfig{Mode: schedtest.ModelCompare}
-	m, err := schedtest.CompileCaseWithConfig(cfg, numberCase{1.5, 2 + 3i}, func(s *schedtest.Scenario, in numberCase) {
+	m, err := cfg.CompileCase(numberCase{1.5, 2 + 3i}, func(s *schedtest.Scenario, in numberCase) {
 		s.Go("numbers", func(a *schedtest.Actor) {
 			f, z := in.F, in.Z
 			z32 := complex(f, -f)

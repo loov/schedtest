@@ -75,7 +75,7 @@ func (spec Spec[Config, Reference, Input, Output]) Compile(c Case[Config, Input]
 }
 
 func (spec Spec[Config, Reference, Input, Output]) compile(p *Plan[Config, Input]) (schedtest.Compiled, error) {
-	return schedtest.CompileLinearCase(spec.Model, spec.Initial(p.Config), spec.Step, *p, spec.Setup)
+	return spec.Model.CompileLinearCase(spec.Initial(p.Config), spec.Step, *p, spec.Setup)
 }
 
 // Number inputs in first-appearance order across all actors. Each call

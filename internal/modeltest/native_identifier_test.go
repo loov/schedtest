@@ -24,7 +24,7 @@ func TestNativeGenericIdentifier(t *testing.T) {
 		if i == 1 {
 			cfg.Replace = map[string]string{"modeltest.otherIdentifier": "originalIdentifier"}
 		}
-		m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
+		m, err := cfg.CompileCase(i, func(s *schedtest.Scenario, i int) {
 			s.Go("panic", func(*schedtest.Actor) {
 				switch i {
 				case 0, 2:

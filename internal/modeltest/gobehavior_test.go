@@ -216,7 +216,7 @@ func TestCondLockChange(t *testing.T) {
 				}
 				for _, setup := range setups {
 					for _, shared := range []bool{false, true} {
-						m, err := schedtest.CompileCaseWithConfig(schedtest.ModelConfig{SharedMemory: shared}, k, setup)
+						m, err := (schedtest.ModelConfig{SharedMemory: shared}).CompileCase(k, setup)
 						if err != nil {
 							t.Fatal(err)
 						}

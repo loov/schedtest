@@ -14,7 +14,7 @@ import (
 func TestStringSliceLimit(t *testing.T) {
 	cfg := schedtest.ModelConfig{MaxHeapWords: 2 << 20}
 	for i := range 7 {
-		m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
+		m, err := cfg.CompileCase(i, func(s *schedtest.Scenario, i int) {
 			s.Go("split", func(*schedtest.Actor) {
 				const n = 1<<20 + 2
 				switch i {

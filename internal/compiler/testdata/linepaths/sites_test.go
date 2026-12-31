@@ -31,7 +31,7 @@ func TestPaths(t *testing.T) {
 					t.Errorf("got %d runs and %v, want %d runs", stats.Runs, err, tc.runs)
 				}
 			}
-			m, err := st.CompileCaseWithConfig(cfg, 7, withInput)
+			m, err := cfg.CompileCase(7, withInput)
 			if err != nil {
 				t.Error(err)
 			} else if _, err := m.Explore(st.Options{}); err != nil {

@@ -128,7 +128,7 @@ func TestMapCallsSharedMemory(t *testing.T) {
 			for filled := range 2 {
 				var states [2]int
 				for k, shared := range []bool{false, true} {
-					m, err := schedtest.CompileCaseWithConfig(schedtest.ModelConfig{SharedMemory: shared}, [3]int{i, j, filled}, func(s *schedtest.Scenario, c [3]int) {
+					m, err := (schedtest.ModelConfig{SharedMemory: shared}).CompileCase([3]int{i, j, filled}, func(s *schedtest.Scenario, c [3]int) {
 						var m sync.Map
 						if c[2] == 1 {
 							m.Store(0, 9)
@@ -177,7 +177,7 @@ func (l *countedLock) Unlock() { incrementWord(l.calls); l.c.Broadcast() }
 // Two actors increment one word in there, and one increment can get lost.
 func TestCallbacksSharedMemory(t *testing.T) {
 	for _, name := range []string{"Range", "OnceFunc", "OnceValue", "OnceValues", "Cond.Wait", "errors.Is", "errors.As", "errors.Unwrap", "fmt.Sprintf", "fmt.Errorf"} {
-		m, err := schedtest.CompileCaseWithConfig(schedtest.ModelConfig{SharedMemory: true}, name, func(s *schedtest.Scenario, name string) {
+		m, err := (schedtest.ModelConfig{SharedMemory: true}).CompileCase(name, func(s *schedtest.Scenario, name string) {
 			var count int
 			var wg sync.WaitGroup
 			wg.Add(2)

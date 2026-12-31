@@ -28,7 +28,7 @@ func TestReusedSlotHistory(t *testing.T) {
 	type counter = int
 	for _, timer := range []bool{false, true} {
 		cfg := schedtest.ModelConfig{SharedMemory: true, Goroutines: 1}
-		m, err := schedtest.CompileCaseWithConfig(cfg, timer, func(s *schedtest.Scenario, timer bool) {
+		m, err := cfg.CompileCase(timer, func(s *schedtest.Scenario, timer bool) {
 			var x counter
 			s.Go("parent", func(*schedtest.Actor) {
 				// Reserve the deadline propagation slot after the timer slots.
@@ -85,7 +85,7 @@ func TestReusedSlotHistory(t *testing.T) {
 func TestReusedSlotAcquirer(t *testing.T) {
 	for _, timer := range []bool{false, true} {
 		cfg := schedtest.ModelConfig{SharedMemory: true, Goroutines: 1}
-		m, err := schedtest.CompileCaseWithConfig(cfg, timer, func(s *schedtest.Scenario, timer bool) {
+		m, err := cfg.CompileCase(timer, func(s *schedtest.Scenario, timer bool) {
 			var mu sync.Mutex
 			s.Go("parent", func(*schedtest.Actor) {
 				var wg sync.WaitGroup

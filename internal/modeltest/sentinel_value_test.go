@@ -376,7 +376,7 @@ func testSentinels(t *testing.T, cases []sentinelCase, setup func(*schedtest.Sce
 			if !tc.refused && !tc.run() {
 				t.Fatal("want true in Go")
 			}
-			m, err := schedtest.CompileCaseWithConfig(sentinelConfig, i, setup)
+			m, err := sentinelConfig.CompileCase(i, setup)
 			if err != nil {
 				t.Fatal(err)
 			}

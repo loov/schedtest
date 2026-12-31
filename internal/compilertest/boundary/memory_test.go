@@ -179,7 +179,7 @@ func TestSharedNoAccess(t *testing.T) {
 				if err != nil {
 					t.Fatal(cfg, err)
 				}
-				c, err := st.CompileCaseWithConfig(cfg, 3, stepsOnlyCase)
+				c, err := cfg.CompileCase(3, stepsOnlyCase)
 				if err != nil {
 					t.Fatal(cfg, err)
 				}

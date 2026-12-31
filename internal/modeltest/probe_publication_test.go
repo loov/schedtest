@@ -54,7 +54,7 @@ func probePublication[S comparable](fixed func(bool) (st.Machine[S], error), set
 				t.Fatal(err)
 			}
 			for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}, {SharedMemory: true}} {
-				m, err := st.CompileCaseWithConfig(cfg, broken, setup)
+				m, err := cfg.CompileCase(broken, setup)
 				if err != nil {
 					t.Fatal(err)
 				}

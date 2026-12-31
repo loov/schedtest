@@ -36,7 +36,7 @@ func TestBinding(t *testing.T) {
 	}
 	st.RunWithVariants(t, configs, func(t *testing.T) {
 		for _, tc := range append(cases, cases[0]) {
-			m, err := st.CompileCaseWithConfig(tc.cfg, tc.n, table)
+			m, err := tc.cfg.CompileCase(tc.n, table)
 			if err != nil {
 				t.Fatal(tc.n, err)
 			}
@@ -49,7 +49,7 @@ func TestBinding(t *testing.T) {
 			}
 		}
 		missing := overlay(strings.Replace(original, "!= 11", "!= 15", 1))
-		if _, err := st.CompileCaseWithConfig(missing, 15, table); err == nil || !strings.Contains(err.Error(), "undeclared source variant") {
+		if _, err := missing.CompileCase(15, table); err == nil || !strings.Contains(err.Error(), "undeclared source variant") {
 			t.Fatal("unregistered edit", err)
 		}
 		m, err := st.Compile(func(s *st.Scenario) { s.Go("inline", func(a *st.Actor) { a.Step("yield") }) })

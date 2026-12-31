@@ -280,12 +280,12 @@ func TestLiterals(t *testing.T) {
    if c.Overlay!=nil {factory,method,input=4,6,n+1}
    if got:=c.Check(t,lib.New(),st.Options{});!got.Complete || got.Runs!=factory {t.Fatalf("factory want %d: %v",factory,got)}
    if got:=c.Check(t,f.Setup(),st.Options{});!got.Complete || got.Runs!=method {t.Fatalf("method want %d: %v",method,got)}
-   m,err:=st.CompileCaseWithConfig(c,&n,lib.Case)
+   m,err:=c.CompileCase(&n,lib.Case)
    if err!=nil {t.Fatal(err)}
    if got:=m.Search(t,st.Options{});!got.Complete || got.Runs!=input {t.Fatalf("case want %d: %v",input,got)}
   }
   if _,err:=invalid.Compile(f.Setup());err==nil || !strings.Contains(err.Error(),"enclosing declaration"){t.Fatalf("promoted method: %v",err)}
-  if _,err:=st.CompileCaseWithConfig(invalid,&n,lib.Case);err==nil || !strings.Contains(err.Error(),"enclosing declaration"){t.Fatalf("changed variable: %v",err)}
+  if _,err:=invalid.CompileCase(&n,lib.Case);err==nil || !strings.Contains(err.Error(),"enclosing declaration"){t.Fatalf("changed variable: %v",err)}
   for text,setup:=range map[string]func(*st.Scenario){
     "captured variable":lib.Capture(2),
     "captured testing handle":lib.Handle(t),
@@ -392,9 +392,9 @@ func TestCases(t *testing.T){
  }
  st.RunWithVariants(t,configs,func(t *testing.T){
   for i,cfg:=range configs{
-   if _,err:=st.CompileCaseWithConfig(cfg,new(Lock),lock);err!=nil{t.Fatal(err)}
-   _,ordinary:=st.CompileCaseWithConfig(cfg,new(Stamp),stamp)
-   _,linear:=st.CompileLinearCase(cfg,0,step,Stamp{},history)
+   if _,err:=cfg.CompileCase(new(Lock),lock);err!=nil{t.Fatal(err)}
+   _,ordinary:=cfg.CompileCase(new(Stamp),stamp)
+   _,linear:=cfg.CompileLinearCase(0,step,Stamp{},history)
    for _,err:=range []error{ordinary,linear}{ if (err==nil)!=(i==0){ t.Fatalf("edit %d: %v",i,err) } }
   }
  })

@@ -23,7 +23,7 @@ func TestLaneCapturedNil(t *testing.T) {
 // A zero-sized element has an address, but no words to move with its lane.
 func TestLaneEmptyColumn(t *testing.T) {
 	for _, infer := range []bool{false, true} {
-		m, err := CompileCaseWithConfig(ModelConfig{MaxInstructions: 10000}, infer, func(s *Scenario, infer bool) {
+		m, err := (ModelConfig{MaxInstructions: 10000}).CompileCase(infer, func(s *Scenario, infer bool) {
 			rows := make([]struct{}, 3)
 			for i := range rows {
 				s.Go("worker", func(*Actor) { rows[i] = struct{}{} })

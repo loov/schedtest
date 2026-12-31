@@ -53,7 +53,7 @@ func TestSentinels(t *testing.T) {
 		if got := edited.Check(t, setup, st.Options{}); got.Runs != 3 {
 			t.Fatal(got)
 		}
-		if m, err := st.CompileCaseWithConfig(cfg, 2, withInput); err != nil {
+		if m, err := cfg.CompileCase(2, withInput); err != nil {
 			t.Fatal(err)
 		} else if got := m.Search(t, st.Options{}); got.Runs != 4 {
 			t.Fatal(got)

@@ -103,7 +103,7 @@ func FuzzModelValues(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, x, y int64, op byte) {
 		c := valueCase{x, y, op, evaluateValues(x, y, op)}
-		m, err := schedtest.CompileCaseWithConfig(schedtest.ModelConfig{}, c, compareValues)
+		m, err := schedtest.CompileCase(c, compareValues)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -737,7 +737,7 @@ func intrinsicGaps(t *testing.T, cfg ModelConfig) {
 	// after returns the gate where the step with the atomic store ends, or
 	// ok false when intrinsicOps does not know the operation.
 	after := func(name, where string) (gate string, ok bool) {
-		m, err := CompileCaseWithConfig(cfg, [2]string{name, where}, intrinsicOps)
+		m, err := cfg.CompileCase([2]string{name, where}, intrinsicOps)
 		if err != nil {
 			t.Fatal(err)
 		}

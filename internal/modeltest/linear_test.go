@@ -31,7 +31,7 @@ func queueStep(state, input int) (int, result) {
 // TestRecordedCalls checks histories from a concurrent atomic enqueue and poll
 // against the one-slot specification.
 func TestRecordedCalls(t *testing.T) {
-	m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0, queueStep, func(s *schedtest.Scenario, h *schedtest.History[int, result]) {
+	m, err := schedtest.CompileLinear(0, queueStep, func(s *schedtest.Scenario, h *schedtest.History[int, result]) {
 		var slot atomic.Int32
 		s.Go("", func(*schedtest.Actor) { id := h.Begin(7); h.End(id, result{OK: slot.CompareAndSwap(0, 7)}) })
 		s.Go("", func(*schedtest.Actor) { id := h.Begin(0); v := slot.Swap(0); h.End(id, result{int(v), v != 0}) })
@@ -46,7 +46,7 @@ func TestRecordedCalls(t *testing.T) {
 // reported by a native replay as it is by the search.
 func TestReplayNativeStepPanic(t *testing.T) {
 	step := func(int, int) (int, int) { panic("bad step") }
-	m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0, step, func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
+	m, err := schedtest.CompileLinear(0, step, func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
 		s.Go("a", func(a *schedtest.Actor) { a.Step("call"); h.End(h.Begin(1), 1) })
 	})
 	if err != nil {
@@ -65,7 +65,7 @@ func TestReplayNativeStepPanic(t *testing.T) {
 // TestMPSCrsMC finds a non-linearizable poll that misses a completed send
 // after refreshing the cursor.
 func TestMPSCrsMC(t *testing.T) {
-	m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0, queueStep, func(s *schedtest.Scenario, h *schedtest.History[int, result]) {
+	m, err := schedtest.CompileLinear(0, queueStep, func(s *schedtest.Scenario, h *schedtest.History[int, result]) {
 		var q cursorQueue
 		s.Go("", func(*schedtest.Actor) {
 			id := h.Begin(42)
@@ -97,7 +97,7 @@ func TestCallsBackToBack(t *testing.T) {
 		}
 		return state, state
 	}
-	m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0, step, func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
+	m, err := schedtest.CompileLinear(0, step, func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
 		var x atomic.Int32
 		s.Go("read", func(*schedtest.Actor) {
 			id := h.Begin(0)
@@ -185,7 +185,7 @@ func TestGroupReplay(t *testing.T) {
 func TestHistoryRejectsPrivateFields(t *testing.T) {
 	// input contains an unexported field to exercise history validation.
 	type input struct{ hidden int }
-	_, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0,
+	_, err := schedtest.CompileLinear(0,
 		func(n int, x input) (int, int) { return n, x.hidden },
 		func(s *schedtest.Scenario, h *schedtest.History[input, int]) {
 			s.Go("call", func(*schedtest.Actor) { h.End(h.Begin(input{}), 0) })
@@ -207,7 +207,7 @@ func echoStep(state, input int) (int, padded) { return state, padded{Value: inpu
 // TestHistoryZeroArray checks that a zero-length array keeps later result
 // fields aligned when the history is decoded.
 func TestHistoryZeroArray(t *testing.T) {
-	m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0, echoStep, func(s *schedtest.Scenario, h *schedtest.History[int, padded]) {
+	m, err := schedtest.CompileLinear(0, echoStep, func(s *schedtest.Scenario, h *schedtest.History[int, padded]) {
 		s.Go("", func(*schedtest.Actor) { id := h.Begin(5); h.End(id, padded{Value: 5}) })
 	})
 	if err != nil {
@@ -232,7 +232,7 @@ func TestLinearSymmetry(t *testing.T) {
 			schedtest.Lanes(s, 0, slots)
 		},
 	} {
-		m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0, step, setup)
+		m, err := schedtest.CompileLinear(0, step, setup)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -240,7 +240,7 @@ func TestLinearSymmetry(t *testing.T) {
 		if err != nil || st.SymmetryDropped != "" {
 			t.Error(st, err)
 		}
-		m, err = schedtest.CompileLinear(schedtest.ModelConfig{}, 0, func(i, j int) (int, int) { return i, j + 1 }, setup)
+		m, err = schedtest.CompileLinear(0, func(i, j int) (int, int) { return i, j + 1 }, setup)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -255,7 +255,7 @@ func clearHistory[T any](p *T) {
 }
 
 func TestHistoryZeroAssignment(t *testing.T) {
-	m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0,
+	m, err := schedtest.CompileLinear(0,
 		func(state, input int) (int, int) { return state, input },
 		func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
 			n := 42
@@ -292,7 +292,7 @@ func TestReplayNativePanicOrigin(t *testing.T) {
 		{"operationOK", "operationStringPanic", false},
 	} {
 		cfg := schedtest.ModelConfig{Replace: map[string]string{"modeltest." + tc.actual: tc.replacement}}
-		m, err := schedtest.CompileLinearCase(cfg, 0, step, tc.actorPanics, func(s *schedtest.Scenario, h *schedtest.History[int, int], actorPanics *bool) {
+		m, err := cfg.CompileLinearCase(0, step, tc.actorPanics, func(s *schedtest.Scenario, h *schedtest.History[int, int], actorPanics *bool) {
 			s.Go("actor", func(*schedtest.Actor) {
 				id := h.Begin(1)
 				if *actorPanics {
@@ -322,7 +322,7 @@ func TestHistoryFormatting(t *testing.T) {
 		s.Go("op", func(*schedtest.Actor) { h.End(h.Begin(1), 2) })
 	}
 	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference} {
-		m, err := schedtest.CompileLinear(schedtest.ModelConfig{Mode: mode}, 0, step, setup)
+		m, err := (schedtest.ModelConfig{Mode: mode}).CompileLinear(0, step, setup)
 		if err != nil {
 			t.Fatal(err)
 		}

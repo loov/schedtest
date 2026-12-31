@@ -280,7 +280,10 @@ returns an error for a progress failure found with `FairActions`.
 ## Checking operation order
 
 Use `schedtest.CompileLinear` to check a concurrent implementation
-against a sequential one. For example, a counter whose `Add` returns the
+against a sequential one. Use `cfg.CompileLinear` to select model settings
+or `cfg.CompileLinearCase` to supply a fresh input for each execution.
+
+For example, a counter whose `Add` returns the
 new total should return 1 and 2 to two callers, even if the second
 caller finishes first.
 
@@ -309,7 +312,7 @@ func addSequential(total, delta int64) (next, result int64) {
 // TestCounterLinearizable checks that the two adds return distinct totals.
 func TestCounterLinearizable(t *testing.T) {
 	schedtest.Run(t, func(t *testing.T) {
-		m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, int64(0), addSequential,
+		m, err := schedtest.CompileLinear(int64(0), addSequential,
 			func(s *schedtest.Scenario, h *schedtest.History[int64, int64]) {
 				var c Counter
 				s.Group("add", 2, func(*schedtest.Actor) {

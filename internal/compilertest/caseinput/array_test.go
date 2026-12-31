@@ -18,7 +18,7 @@ func TestGridShared(t *testing.T) {
 func testGridShared(t *testing.T, setup func(*st.Scenario, *grid), maxGot int) {
 	for _, limit := range []int{maxGot - 1, maxGot} {
 		x := grid{Cells: [2][3]int{{1, 2, 2}, {2, 3, 1}}, Limit: limit}
-		m, err := st.CompileCaseWithConfig(st.ModelConfig{SharedMemory: true}, &x, setup)
+		m, err := (st.ModelConfig{SharedMemory: true}).CompileCase(&x, setup)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -31,7 +31,7 @@ func TestCaseIsolation(t *testing.T) {
 	st.Run(t, func(t *testing.T) {
 		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 			p := 2
-			m, err := st.CompileCaseWithConfig(st.ModelConfig{Mode: mode, SharedMemory: true}, &p, FromPointer)
+			m, err := (st.ModelConfig{Mode: mode, SharedMemory: true}).CompileCase(&p, FromPointer)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -93,7 +93,7 @@ func TestConditionalGroup(t *testing.T) {
 		} {
 			in := input{Count: tc.count, Next: tc.next, Limit: tc.limit}
 			cfg := st.ModelConfig{Mode: st.ModelCompare}
-			m, err := st.CompileCaseWithConfig(cfg, &in, Conditional)
+			m, err := cfg.CompileCase(&in, Conditional)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -102,7 +102,7 @@ func TestConditionalGroup(t *testing.T) {
 				t.Fatal(in, stats, err)
 			}
 			in.Limit--
-			m, err = st.CompileCaseWithConfig(cfg, &in, Conditional)
+			m, err = cfg.CompileCase(&in, Conditional)
 			if err != nil {
 				t.Fatal(err)
 			}

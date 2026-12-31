@@ -39,7 +39,7 @@ func TestNativeShadowedPanic(t *testing.T) {
 		if i >= 3 {
 			cfg.Replace = map[string]string{"modeltest.panicPackageCode": "panicLocalCode"}
 		}
-		m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
+		m, err := cfg.CompileCase(i, func(s *schedtest.Scenario, i int) {
 			s.Go("actor", func(*schedtest.Actor) {
 				if i < 3 {
 					panicLocalCode(i)
