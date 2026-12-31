@@ -182,7 +182,7 @@ func TestHelpers() {
 
 func globalsPackage(t *testing.T, src string) *ssa.Package {
 	t.Helper()
-	meta, err := gosource.List("internal/modeltest")
+	meta, err := (gosource.Build{Flags: []string{"-tags="}}).List("internal/modeltest")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,5 +248,157 @@ func TestReflect() {
 	}
 	if len(s.preRunUsers[pkg.Var("printed")]) != 0 {
 		t.Error("followed pointer methods on formatted fields")
+	}
+}
+
+func TestEscapingScenarioCallbacks(t *testing.T) {
+	pkg := globalsPackage(t, `package modeltest
+import (
+	"fmt"
+	"reflect"
+	st "github.com/loov/schedtest"
+)
+type S = st.Scenario
+type setup func(*S)
+var direct, captured, forwarded, linked, opaque, compiled, printed int
+func preset(*S) { direct++ }
+func through(*S) { forwarded++ }
+func global(*S) { linked++ }
+var stored = global
+func outside(*S) { opaque++ }
+func external(func(*S))
+func expose(f func(*S)) { reflect.ValueOf(f).Call([]reflect.Value{reflect.ValueOf((*S)(nil))}) }
+func TestReflect() {
+	arg := []reflect.Value{reflect.ValueOf((*S)(nil))}
+	reflect.ValueOf(preset).Call(arg)
+	reflect.ValueOf(setup(func(*S){ captured += len(arg) })).Call(arg)
+	expose(through)
+	reflect.ValueOf(stored).Call(arg)
+	external(outside)
+	st.Compile(func(*S){ compiled++ })
+	_ = fmt.Sprint(func(*S){ printed++ })
+}
+`)
+	s := newScope(pkg)
+	for _, name := range []string{"direct", "captured", "forwarded", "linked", "opaque"} {
+		if len(s.preRunUsers[pkg.Var(name)]) == 0 {
+			t.Errorf("missed write to %s", name)
+		}
+	}
+	for _, name := range []string{"compiled", "printed"} {
+		if len(s.preRunUsers[pkg.Var(name)]) != 0 {
+			t.Errorf("followed callback writing %s", name)
+		}
+	}
+}
+
+func TestSetupIdentity(t *testing.T) {
+	pkg := globalsPackage(t, `package modeltest
+import ("reflect"; st "github.com/loov/schedtest")
+var named, table, generic, called int
+func preset(*st.Scenario) { named++ }
+func withCase(*st.Scenario, int) { generic++ }
+func identity(v any) uintptr { return reflect.ValueOf(v).Pointer() }
+func key(f func(*st.Scenario)) uintptr { return identity(f) }
+func TestIdentity() {
+	_ = key(preset)
+	for _, f := range []func(*st.Scenario){func(*st.Scenario){ table++ }} {
+		_ = identity(f)
+		st.Compile(f)
+	}
+	st.CompileCase(1, withCase)
+	v := reflect.ValueOf(func(*st.Scenario){called++})
+	_ = v.Pointer()
+	v.Call([]reflect.Value{reflect.ValueOf((*st.Scenario)(nil))})
+}
+`)
+	s := newScope(pkg)
+	for _, name := range []string{"named", "table", "generic"} {
+		if len(s.preRunUsers[pkg.Var(name)]) != 0 {
+			t.Errorf("followed setup writing %s", name)
+		}
+	}
+	if len(s.preRunUsers[pkg.Var("called")]) == 0 {
+		t.Error("missed callback used for more than its code pointer")
+	}
+}
+
+func TestVariantOwnerCallback(t *testing.T) {
+	for _, tc := range []struct {
+		name, use string
+		called    bool
+	}{
+		{"register", "", false},
+		{"read", "invoke(v[0].Owner)", true},
+		{"reflect", "invoke(reflect.ValueOf(v[0]).Field(0).Interface())", true},
+		{"opaque", "external(v)", true},
+		{"convert", "type variant st.TestVariant; invoke(variant(v[0]).Owner)", true},
+		{"init", "invoke(initial.Owner)", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pkg := globalsPackage(t, `package modeltest
+import ("reflect"; st "github.com/loov/schedtest")
+var n int
+var initial = st.TestVariant{Owner:func(*st.Scenario){ initialOnly++ }}
+var initialOnly int
+type variants []st.TestVariant
+func (v *variants) add(x any) { *v = append(*v, st.TestVariant{Owner:x}) }
+func external(variants)
+func invoke(f any) { reflect.ValueOf(f).Call([]reflect.Value{reflect.ValueOf((*st.Scenario)(nil))}) }
+func update(*st.Scenario){ n++ }
+func TestMain() {
+	var v variants
+	for _, setup := range []func(*st.Scenario){update} {
+		v.add(setup)
+	}
+	`+tc.use+`
+	st.CompiledTestMain(v)
+}
+`)
+			s := newScope(pkg)
+			name := "n"
+			if tc.name == "init" || !tc.called {
+				if called := len(s.preRunUsers[pkg.Var("initialOnly")]) != 0; called != tc.called {
+					t.Errorf("host can call initial owner = %v, want %v", called, tc.called)
+				}
+			}
+			if tc.name == "init" {
+				return
+			}
+			if called := len(s.preRunUsers[pkg.Var(name)]) != 0; called != tc.called {
+				t.Errorf("host can call setup = %v, want %v", called, tc.called)
+			}
+		})
+	}
+}
+
+// The host builds its variant table in files excluded from the compiled
+// child. Analyze the host even when this test runs under schedtest_ssa.
+func TestHostSetupOwners(t *testing.T) {
+	meta, err := (gosource.Build{Flags: []string{"-tags="}}).List("internal/modeltest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := meta.TestFiles("boundary_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := loadPackage(meta, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newScope(pkg)
+	for _, name := range []string{"setupMap", "setupCount", "printedCount", "loggedCount", "keptSlot", "packageSlots", "orderShared"} {
+		g := pkg.Var(name)
+		if g == nil {
+			t.Errorf("missing global %s", name)
+		} else if users := s.preRunUsers[g]; len(users) != 0 {
+			t.Errorf("unexpected host users of %s: %v", name, users)
+		}
+	}
+	for _, fn := range append(slices.Clone(pkg.Func("TestNativeGlobal").AnonFuncs), pkg.Func("countNativeAttempts")) {
+		if _, err := analyze(fn, ModelConfig{}); err != nil {
+			t.Errorf("%v: %v", fn, err)
+		}
 	}
 }

@@ -80,6 +80,8 @@ type initScope struct {
 	// package variable. They run outside a scenario only if code there
 	// reads the variable.
 	stored map[*ssa.Global][]*ssa.Function
+	// owners holds callbacks registered by package initialization.
+	owners []*ssa.Function
 	// other holds every remaining function of those packages.
 	other []*ssa.Function
 	// tests holds the code test functions run, see testCode.
@@ -317,6 +319,36 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 	// functions matching a signature the host actually invokes.
 	var setups []*ssa.Function
 	var invokes []*types.Signature
+	// TestVariant.Owner identifies a setup. A host that also reads
+	// the field can turn the stored function back into a callback.
+	var owners []ssa.Value
+	var readsOwner bool
+	var inspected = make(map[types.Type]bool)
+	var initialOwners []*ssa.Function
+	if test {
+		initialOwners = s.owners
+	}
+	// Reflection and libraries without SSA bodies can call a callback
+	// without leaving a matching Call instruction in the host code.
+	expose := func(v ssa.Value) {
+		sig, ok := v.Type().Underlying().(*types.Signature)
+		if !ok || !takesScenario(sig) {
+			return
+		}
+		if fn := (&ssa.CallCommon{Value: v}).StaticCallee(); fn != nil {
+			add(fn)
+		} else {
+			invokes = append(invokes, sig)
+		}
+	}
+	api := func(fn *ssa.Function) bool {
+		if fn == nil {
+			return false
+		}
+		// Generic instances such as CompileCase have no SSA package.
+		obj := fn.Object()
+		return obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == "github.com/loov/schedtest"
+	}
 	tables := setupTables{}
 	mention := func(fn, callee *ssa.Function, use ssa.Instruction) {
 		if seen[fn] {
@@ -328,7 +360,7 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 		}
 		// Passing a setup directly to the schedtest API does not
 		// expose it to indirect calls in test helpers.
-		if callee != nil && callee.Pkg != nil && callee.Pkg.Pkg.Path() == "github.com/loov/schedtest" {
+		if api(callee) {
 			return
 		}
 		if !tables.unread(use) {
@@ -421,6 +453,9 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 				}
 			}
 		case *types.Struct:
+			if c.reflective && testVariant(c.t) {
+				readsOwner = true
+			}
 			for field := range t.Fields() {
 				// Encoders and fmt can reach exported fields through
 				// an unexported embedded struct or pointer to one.
@@ -439,6 +474,20 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 			for _, block := range list[next].Blocks {
 				for _, ins := range block.Instrs {
 					var callee *ssa.Function
+					if !readsOwner {
+						switch op := ins.(type) {
+						case *ssa.ChangeType:
+							if _, slice := op.Type().Underlying().(*types.Slice); !slice {
+								readsOwner = containsVariant(op.X.Type(), inspected)
+							}
+						case *ssa.Convert:
+							readsOwner = containsVariant(op.X.Type(), inspected)
+						case *ssa.Field:
+							readsOwner = ownerField(op.X.Type(), op.Field)
+						case *ssa.FieldAddr:
+							readsOwner = ownerField(op.X.Type(), op.Field) && !storeOnly(op)
+						}
+					}
 					if call, ok := ins.(ssa.CallInstruction); ok {
 						c := call.Common()
 						callee = c.StaticCallee()
@@ -450,12 +499,23 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 						case takesScenario(c.Signature()):
 							invokes = append(invokes, c.Signature())
 						}
+						if _, builtin := c.Value.(*ssa.Builtin); !builtin && !api(callee) && (callee == nil || len(callee.Blocks) == 0) {
+							for _, arg := range c.Args {
+								readsOwner = readsOwner || containsVariant(arg.Type(), inspected)
+								expose(arg)
+							}
+						}
 					}
 					if box, ok := ins.(*ssa.MakeInterface); ok {
 						c := conversion{t: box.X.Type()}
 						usage := boxUsage(box, c.t, map[ssa.Value]bool{})
 						c.reflective = usage == boxEscapes
 						c.addressable = c.reflective
+						if c.reflective {
+							expose(box.X)
+						} else if usage == boxOwner {
+							owners = append(owners, box.X)
+						}
 						if test {
 							c.contained = usage == boxPrinted
 						} else {
@@ -514,6 +574,16 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 				}
 			}
 		}
+		if readsOwner {
+			for _, fn := range initialOwners {
+				add(fn)
+			}
+			initialOwners = nil
+			for _, owner := range owners {
+				expose(owner)
+			}
+			owners = nil
+		}
 		for _, fn := range setups {
 			if slices.ContainsFunc(invokes, func(sig *types.Signature) bool { return types.Identical(fn.Signature, sig) }) {
 				add(fn)
@@ -532,6 +602,19 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 			// test did not construct. Ignore boxes that stay in loaded code.
 			if called[m.sel.Obj().Name()] || test && m.sel.Obj().Exported() && (m.stored == nil || escapes[m.stored]) {
 				add(m.prog.MethodValue(m.sel))
+			}
+		}
+	}
+	if !test {
+		for _, owner := range owners {
+			if fn := (&ssa.CallCommon{Value: owner}).StaticCallee(); fn != nil {
+				s.owners = append(s.owners, fn)
+			} else {
+				for _, fn := range setups {
+					if types.Identical(fn.Signature, owner.Type().Underlying()) {
+						s.owners = append(s.owners, fn)
+					}
+				}
 			}
 		}
 	}
@@ -556,6 +639,8 @@ func (tables setupTables) unread(use ssa.Instruction) bool {
 	switch op := use.(type) {
 	case *ssa.DebugRef:
 		return true
+	case *ssa.MakeInterface:
+		return boxUsage(op, op.X.Type(), map[ssa.Value]bool{}) == boxPrinted
 	case *ssa.MakeClosure, *ssa.ChangeType:
 		for _, ref := range *op.(ssa.Value).Referrers() {
 			if !tables.unread(ref) {
@@ -656,11 +741,65 @@ func boxedGlobal(box *ssa.MakeInterface) *ssa.Global {
 	return g
 }
 
+func testVariant(t types.Type) bool {
+	named, ok := types.Unalias(t).(*types.Named)
+	if !ok {
+		return false
+	}
+	obj := named.Obj()
+	return obj.Pkg() != nil && obj.Pkg().Path() == "github.com/loov/schedtest" && obj.Name() == "TestVariant"
+}
+
+// A conversion or a call without an SSA body can expose the owner
+// even when no field access appears in the host.
+func containsVariant(t types.Type, seen map[types.Type]bool) bool {
+	if seen[t] {
+		return false
+	}
+	seen[t] = true
+	switch u := t.Underlying().(type) {
+	case *types.Struct:
+		if testVariant(t) {
+			return true
+		}
+		for field := range u.Fields() {
+			if containsVariant(field.Type(), seen) {
+				return true
+			}
+		}
+	case *types.Map:
+		return containsVariant(u.Key(), seen) || containsVariant(u.Elem(), seen)
+	case interface{ Elem() types.Type }:
+		return containsVariant(u.Elem(), seen)
+	}
+	return false
+}
+
+func ownerField(t types.Type, index int) bool {
+	if p, ok := t.Underlying().(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	return testVariant(t) && t.Underlying().(*types.Struct).Field(index).Name() == "Owner"
+}
+
+func storeOnly(addr *ssa.FieldAddr) bool {
+	for _, ref := range *addr.Referrers() {
+		if _, debug := ref.(*ssa.DebugRef); debug {
+			continue
+		}
+		if store, ok := ref.(*ssa.Store); !ok || store.Addr != addr {
+			return false
+		}
+	}
+	return true
+}
+
 type boxUse uint8
 
 const (
 	boxPrinted boxUse = iota // only the methods used by formatters
 	boxEncoded               // may also call methods on addressable elements
+	boxOwner                 // passed to TestVariant.Owner
 	boxEscapes               // can construct pointers with reflect.New
 )
 
@@ -699,6 +838,10 @@ func boxUsage(x ssa.Value, t types.Type, seen map[ssa.Value]bool) boxUse {
 				}
 			}
 		case *ssa.Store:
+			if addr, ok := use.Addr.(*ssa.FieldAddr); ok && ownerField(addr.X.Type(), addr.Field) {
+				usage = max(usage, boxOwner)
+				continue
+			}
 			elem, ok := use.Addr.(*ssa.IndexAddr)
 			if !ok {
 				return boxEscapes
@@ -714,6 +857,11 @@ func boxUsage(x ssa.Value, t types.Type, seen map[ssa.Value]bool) boxUse {
 				continue
 			}
 			fn := call.StaticCallee()
+			if fn != nil && fn.Pkg != nil && fn.Pkg.Pkg.Path() == "reflect" && fn.Name() == "ValueOf" {
+				if value, ok := use.(*ssa.Call); ok && pointerOnly(value) {
+					continue
+				}
+			}
 			if fn != nil && fn.Pkg != nil && fn.Pkg.Pkg.Path() == "encoding/json" && fn.Name() == "Marshal" {
 				usage = max(usage, boxEncoded)
 				continue
@@ -735,6 +883,25 @@ func boxUsage(x ssa.Value, t types.Type, seen map[ssa.Value]bool) boxUse {
 		}
 	}
 	return usage
+}
+
+// A test can use reflect.ValueOf(setup).Pointer() as a key without
+// calling the setup. Every use must stop at the code address.
+func pointerOnly(value *ssa.Call) bool {
+	for _, ref := range *value.Referrers() {
+		if _, ok := ref.(*ssa.DebugRef); ok {
+			continue
+		}
+		call, ok := ref.(ssa.CallInstruction)
+		if !ok {
+			return false
+		}
+		fn := call.Common().StaticCallee()
+		if fn == nil || fn.Pkg == nil || fn.Pkg.Pkg.Path() != "reflect" || fn.Name() != "Pointer" {
+			return false
+		}
+	}
+	return true
 }
 
 // prints reports whether call only formats the argument list x, which holds
