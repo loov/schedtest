@@ -138,7 +138,7 @@ func runBoundary(t testing.TB, kind string, sources sourceVariants, flags []stri
 	if testing.Verbose() {
 		args = append(args, "-test.v")
 	}
-	for _, key := range []string{"test.skip", "test.parallel", "test.failfast"} {
+	for _, key := range []string{"test.skip", "test.parallel", "test.failfast", "test.fullpath", "test.artifacts", "test.outputdir"} {
 		if f := flag.Lookup(key); f != nil && f.Value.String() != "" {
 			args = append(args, "-"+key+"="+f.Value.String())
 		}
@@ -447,12 +447,27 @@ func appendTestArgs(dst, args []string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !strings.HasPrefix(key, "test.") {
+		if !testingFlag(key) {
 			dst = append(dst, args[:n]...)
 		}
 		args = args[n:]
 	}
 	return dst, nil
+}
+
+// A package can register its own flags under test. Only filter the
+// driver's private flags and those go test passes on to testing.
+func testingFlag(key string) bool {
+	name, ok := strings.CutPrefix(key, "test.")
+	if !ok {
+		return false
+	}
+	switch name {
+	case "fuzzcachedir", "fuzzworker", "gocoverdir", "paniconexit0", "testlogfile":
+		return true
+	}
+	_, known := command.TestFlags[name]
+	return known
 }
 
 // Inspect one flag without running the setter of a package flag in the

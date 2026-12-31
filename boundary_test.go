@@ -145,10 +145,11 @@ func TestRunExternalOnly(t *testing.T) {
 }
 
 func TestRunArguments(t *testing.T) {
-	t.Setenv("BOUNDARY_ARGS", "1")
+	dir := t.TempDir()
+	t.Setenv("BOUNDARY_ARGS", dir)
 	const name = "TestArguments"
-	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-run", "^"+name+"$", "-cpu=2", ".",
-		"-args", "-enabled", "--value=first", "-value", "-test.run=other", "--", "plain", "-test.run=last")
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-run", "^"+name+"$", "-cpu=2", "-fullpath", "-artifacts", "-outputdir", dir, ".",
+		"-args", "-test.backend=chosen", "-enabled", "--value=first", "-value", "-test.run=other", "--", "plain", "-test.run=last")
 	if outcome, log := collectTestResult(cmd, boundaryDir, name); outcome != "pass" {
 		t.Fatalf("%s\n%s", outcome, log)
 	}
