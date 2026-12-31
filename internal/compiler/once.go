@@ -38,7 +38,7 @@ func (c *compiler) isOnce(t types.Type) bool {
 func (c *compiler) onceCall(x *ssa.Call) error {
 	args := x.Call.Args
 	v := c.cells[args[0]]
-	if v == nil || !c.isOnce(v.typ) || !c.bindFunction(args[1], args[1]) {
+	if v == nil || !c.isOnce(v.typ) || !c.bindFunction(args[1], args[1]) || c.callbacks[args[1]] == nil {
 		return at(x.Parent(), x.Pos(), "need a fixed Once and initializer")
 	}
 	fn := c.callbacks[args[1]]

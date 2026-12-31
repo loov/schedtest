@@ -353,7 +353,7 @@ func TestTypedRejections(t *testing.T) {
 	rejectTyped(t, variantsDir, "panicReceiver")
 	rejectTyped(t, "internal/compilertest/selectcase", "TypedNilPanic", "DeferredLoop", "DeferredRebind", "DeferredPointer")
 	rejectTyped(t, loopDir, "checkRecurse")
-	rejectTyped(t, caseDir, "oncePanic", "onceFault", "onceNil", "onceNested", "onceDefer")
+	rejectTyped(t, caseDir, "oncePanic", "onceFault", "onceNil", "onceNested", "onceDefer", "onceAlternatives")
 	rejectTyped(t, "internal/compilertest/scalars", "Unsupported", "SharedArgs", "LateStore", "AliasArgs", "PointerArg", "DynamicWidth", "NamedError")
 	rejectTyped(t, rwDir, "EscapeLocker", "MutableLocker", "ReboundLocker")
 	rejectTyped(t, mutexDir, "RebindCond", "ChangeLocker", "ReplaceSignal")

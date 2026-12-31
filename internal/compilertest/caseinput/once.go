@@ -62,3 +62,22 @@ func onceNested(s *st.Scenario) {
 	var once sync.Once
 	s.Go("actor", func(*st.Actor) { once.Do(func() { once.Do(func() {}) }) })
 }
+
+func firstInit()  {}
+func secondInit() {}
+
+func onceAlternatives(s *st.Scenario) {
+	var once sync.Once
+	s.Go("actor", func(*st.Actor) {
+		runOnce[int](&once, firstInit)
+		runOnce[int](&once, secondInit)
+	})
+}
+
+func OnceRepeated(s *st.Scenario) {
+	var once sync.Once
+	s.Go("actor", func(*st.Actor) {
+		runOnce[int](&once, firstInit)
+		runOnce[int](&once, firstInit)
+	})
+}

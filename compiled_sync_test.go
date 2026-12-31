@@ -227,7 +227,11 @@ func TestSnapshotCaseChannelHistory(t *testing.T) {
 }
 
 func TestTypedOnce(t *testing.T) {
-	checkTyped(t, caseDir, false, []typedFixture{{"OnceStep", graph(19, 30, 12, 26)}, {"OnceAtomic", graph(19, 30, 12, 26)}})
+	checkTyped(t, caseDir, false, []typedFixture{
+		{"OnceRepeated", graph(3, 3, 1, 1)},
+		{"OnceStep", graph(19, 30, 12, 26)},
+		{"OnceAtomic", graph(19, 30, 12, 26)},
+	})
 }
 func TestTypedLockAttempts(t *testing.T) {
 	for _, shared := range []bool{false, true} {
