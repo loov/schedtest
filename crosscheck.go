@@ -284,14 +284,8 @@ func (o crossOptions) compareModes(m Machine[ModelState]) (fail error, complete 
 				continue
 			}
 		}
-		if m.validate(mode.opts) != nil {
+		if raw.validate(mode.opts) != nil {
 			continue
-		}
-		if mode.opts.Reduction == ReductionPartialOrder && mode.opts.Symmetry {
-			// Explore refuses this mode for steps that the walk cannot cache.
-			if walk := m.walkFactory(m); walk.startTogether == nil || !walk.startTogether() {
-				continue
-			}
 		}
 		got, err := explore(raw, mode.opts)
 		if complete && (err == nil) != (fail == nil) {
@@ -325,8 +319,9 @@ func (o crossOptions) compareModes(m Machine[ModelState]) (fail error, complete 
 }
 
 // The lane driver checks the rejection separately on both machines.
-// Auto can also select symmetry. Only a direct rejection of the
-// declared pair is expected, never a failure with a nested cause.
+// Verify with Auto probes symmetry alongside the other reductions.
+// Only a direct rejection of the declared pair is expected, never a
+// failure with a nested cause.
 func (o crossOptions) expectedSwap(opts Options, err error) bool {
 	v, ok := err.(swapViolation) //nolint:errorlint // Only a direct swap rejection counts.
 	return ok && opts.Verify && (opts.Symmetry || opts.Auto) && o.rejectedSwap != nil && v.left == *o.rejectedSwap
