@@ -370,8 +370,8 @@ the worker count it will use.
 Measure the tradeoffs from the repository root.
 
 ```sh
-go test . -run '^$' -bench '^BenchmarkSearchModes$' -benchtime=100ms -benchmem
-go test . -run '^$' -bench '^BenchmarkTable$' -benchmem
+go test ./internal/search -run '^$' -bench '^BenchmarkSearchModes$' -benchtime=100ms -benchmem
+go test ./internal/search -run '^$' -bench '^BenchmarkTable$' -benchmem
 go test ./examples/indexed -run '^$' -bench BenchmarkLatency -benchmem
 go test ./examples/race -run '^$' -bench . -benchmem
 ```

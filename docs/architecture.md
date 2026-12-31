@@ -295,7 +295,7 @@ the journal tracks it separately.
 Run `go test -timeout 1h ./...` for the differential seeds and small
 exhaustive comparisons. [Compiler tests](../internal/compilertest/)
 compare typed snapshots with managed frames. After changing shared
-state, also run `CGO_ENABLED=1 go test -race -timeout 2h . ./internal/modeltest`.
+state, also run `CGO_ENABLED=1 go test -race -timeout 2h . ./internal/search ./internal/modeltest`.
 
 ### Fuzz targets
 
@@ -313,7 +313,7 @@ or substitute another target from the table.
 | `FuzzRunnerAgreement` | All 70 interleavings of two actors in native Go and the three model modes, plus a lost update and a blocked receive |
 
 For value machines with changing resource dependencies, run
-`go test . -run '^$' -fuzz '^FuzzReductions$'`.
+`go test ./internal/search -run '^$' -fuzz '^FuzzReductions$'`.
 
 When adding an operation, update the corresponding test cases.
 

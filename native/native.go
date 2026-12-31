@@ -11,19 +11,58 @@ import (
 	"github.com/loov/schedtest/internal/search"
 )
 
+// Scenario registers actors with Go or Group and checks with Invariant.
+// It is the same type as schedtest.Scenario.
 type Scenario = search.Scenario
+
+// Actor controls one goroutine. Use Step or Choose to give the scheduler
+// a choice. Inside Search, return when Step returns false or Choose returns -1.
 type Actor = search.Actor
+
+// Scheduler holds one path’s actors and callbacks. Register actors with
+// Go. Use State to enable pruning and Stop to release blocked actors.
 type Scheduler = search.Scheduler
+
+// Timer is a one-shot timer created by Scheduler.AfterFunc.
 type Timer = search.Timer
+
+// Mutex schedules acquisitions explicitly. Use Scheduler.NewMutex when an
+// actor may reach a step while holding the lock.
 type Mutex = search.Mutex
+
+// Cond is a condition variable created by Mutex.NewCond. Hold the mutex
+// while calling Wait, Signal or Broadcast.
 type Cond = search.Cond
+
+// Fragment caches part of a snapshot. Call Invalidate after every write
+// to a value included by Append.
 type Fragment = search.Fragment
+
+// State collects the values that identify a snapshot. Include everything
+// that can affect later steps, including pending arguments and actor locals.
 type State = search.State
+
+// Encoder records actor-local state for Actor.Track. Encode the values in
+// the same order on every call.
 type Encoder = search.Encoder
+
+// Profile counts setups, replayed steps, checks and snapshot work. Use a
+// fresh profile for each search.
 type Profile = search.Profile
+
+// Stats counts runs, steps and states and reports whether the search finished.
 type Stats = search.Stats
+
+// Choice identifies a scheduled step by actor, label and variant.
+// Actor -1 advances the clock by Delay.
 type Choice = search.Choice
+
+// Options controls the search. Use Trace to inspect complete paths or
+// Schedule to replay one path. Exact compares snapshot bytes. Audit checks
+// the state encoding without pruning.
 type Options = search.Options
+
+// Failure records the path and cause of a failed search.
 type Failure = search.Failure
 
 // Check runs setup on real goroutines and fails t on the first error.

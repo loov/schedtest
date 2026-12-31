@@ -18,8 +18,8 @@
 //		})
 //	}
 //
-// Each caller is an actor. Here [Scenario.Group] registers two callers
-// that share one sync.Once. [Scenario.Invariant] checks after each step
+// Each caller is an actor. Here Scenario.Group registers two callers
+// that share one sync.Once. Scenario.Invariant checks after each step
 // that at most one caller has claimed the job.
 //
 // Run builds a test binary with compiled scenarios. Actors can switch at
@@ -27,12 +27,15 @@
 // [Compile] inside the callback to explore one machine several times.
 // For benchmarks, put setup and the measured loop inside [RunBenchmark].
 //
-// Use [CheckCases] to try a table of inputs. Use native.Check to run real goroutines
-// and mark scheduling points with [Actor.Step] and [Actor.Choose].
+// Use [CheckCases] to try a table of inputs. Use [native.Check] to run real goroutines
+// and mark scheduling points with Actor.Step and Actor.Choose.
 // Go decides the order of goroutines that wake together inside a step.
 //
+// Use [machine.Machine] to supply your own state and transitions.
 // Keep setup and choices deterministic so failures replay. See the
 // [guides and examples] for a walkthrough and the supported Go subset.
 //
+// [native.Check]: https://pkg.go.dev/github.com/loov/schedtest/native#Check
+// [machine.Machine]: https://pkg.go.dev/github.com/loov/schedtest/machine#Machine
 // [guides and examples]: https://github.com/loov/schedtest/tree/main/docs
 package schedtest

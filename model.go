@@ -9,7 +9,15 @@ import (
 	"github.com/loov/schedtest/internal/search"
 )
 
-// ModelConfig controls compilation and the resource limits of each search.
+// ModelConfig controls compilation. Its zero value uses optimized state
+// storage. Set SharedMemory to schedule ordinary loads and stores through
+// pointers into the modeled heap. Use Mode to compare storage strategies.
+//
+// Declare Overlay, Replace, Reject, Yield, Sentinels, FreshGlobals and Pools
+// with [RunWithVariants] before selecting a config inside the callback.
+// See the [compilation guide] for examples.
+//
+// [compilation guide]: https://github.com/loov/schedtest/blob/main/docs/compiled.md
 type ModelConfig search.ModelConfig
 
 // Replacement returns the source name of a package-level function for
