@@ -53,7 +53,14 @@ func TestLedger(t *testing.T) {
 			t.Fatal("missing account predicate")
 		}
 		var seen [3]bool
+		terminal := m.Terminal
 		m.Terminal = func(s schedtest.ModelState) error {
+			if terminal != nil {
+				if err := terminal(s); err != nil {
+					return err
+				}
+			}
+
 			if !paid(s) {
 				return schedtest.Violation("missing receipt")
 			}

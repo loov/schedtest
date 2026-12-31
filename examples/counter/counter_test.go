@@ -69,7 +69,14 @@ func TestBothSearches(t *testing.T) {
 		lost := predicate(t, m, "lost return")
 		both := predicate(t, m, "both recorded")
 		var outcomes [2]bool
+		terminal := m.Terminal
 		m.Terminal = func(id schedtest.ModelState) error {
+			if terminal != nil {
+				if err := terminal(id); err != nil {
+					return err
+				}
+			}
+
 			outcomes[0] = outcomes[0] || lost(id)
 			outcomes[1] = outcomes[1] || both(id)
 			return nil
@@ -166,7 +173,11 @@ func TestCanceledRecount(t *testing.T) {
 		}
 		m := compile(t, recount)
 		one := predicate(t, m, "one")
+		check := m.Check
 		m.Check = func(id schedtest.ModelState) error {
+			if err := check(id); err != nil {
+				return err
+			}
 			if one(id) {
 				return schedtest.Violation("early write")
 			}

@@ -49,7 +49,11 @@ func TestLostHit(t *testing.T) {
 		if !ok {
 			t.Fatal("missing hit predicate")
 		}
+		check := p.Check
 		p.Check = func(id schedtest.ModelState) error {
+			if err := check(id); err != nil {
+				return err
+			}
 			if !exact(id) {
 				return schedtest.Violation("lost hit")
 			}
@@ -91,9 +95,10 @@ func TestConfiguredReplay(t *testing.T) {
 		for i := range actors {
 			want = append(want, follow(m, actors[:i+1]...))
 		}
+		check := m.Check
 		m.Check = func(s schedtest.ModelState) error {
 			got = append(got, s)
-			return nil
+			return check(s)
 		}
 		stats := m.Search(t, schedtest.Options{Schedule: "0,1,1,1,0,0"})
 		if stats.Complete || stats.Steps != len(actors) || !slices.Equal(got, want) {
@@ -170,7 +175,11 @@ func TestPartialOrder(t *testing.T) {
 	schedtest.Run(t, func(t *testing.T) {
 		p := compile(t, PageHits)
 		var seen map[schedtest.ModelState]bool
-		p.Check = func(s schedtest.ModelState) error { seen[s] = true; return nil }
+		check := p.Check
+		p.Check = func(s schedtest.ModelState) error {
+			seen[s] = true
+			return check(s)
+		}
 		explore := func(o schedtest.Options) (map[schedtest.ModelState]bool, schedtest.Stats) {
 			seen = make(map[schedtest.ModelState]bool)
 			st := p.Search(t, o)
@@ -222,7 +231,11 @@ func TestCompact(t *testing.T) {
 	schedtest.Run(t, func(t *testing.T) {
 		p := compile(t, PageHits)
 		var seen []schedtest.ModelState
-		p.Check = func(s schedtest.ModelState) error { seen = append(seen, s); return nil }
+		check := p.Check
+		p.Check = func(s schedtest.ModelState) error {
+			seen = append(seen, s)
+			return check(s)
+		}
 		want := p.Search(t, schedtest.Options{})
 		states := seen
 		seen = nil
