@@ -387,7 +387,8 @@ func loadStdlib(t *testing.T, imp types.Importer, root string, files ...string) 
 		c.src = append(c.src, src)
 	}
 	c.info = types.Info{
-		Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
+		Types: map[ast.Expr]types.TypeAndValue{},
+		Defs:  map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
 		Implicits: map[ast.Node]types.Object{},
 	}
 	cfg := types.Config{Importer: imp, Error: func(error) {}}
@@ -404,6 +405,33 @@ func loadStdlib(t *testing.T, imp types.Importer, root string, files ...string) 
 	return c
 }
 
+// A call can change a package variable even when its result goes to
+// the blank identifier. Index the call and its arguments. Other parts
+// of a table literal may just read unrelated variables.
+func (c *stdlibSource) initCalls(d ast.Decl, yield func(ast.Node)) {
+	switch d := d.(type) {
+	case *ast.FuncDecl:
+		if d.Recv == nil && d.Name.Name == "init" {
+			yield(d)
+		}
+	case *ast.GenDecl:
+		if d.Tok == token.VAR {
+			ast.Inspect(d, func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.FuncLit:
+					return false
+				case *ast.CallExpr:
+					if !c.info.Types[n.Fun].IsType() {
+						yield(n)
+						return false
+					}
+				}
+				return true
+			})
+		}
+	}
+}
+
 // extract keeps the original bodies, declarations and imports used by
 // tests. Object identity distinguishes helpers from shadowing locals.
 func (c *stdlibSource) extract(t *testing.T, dir string, tests []string, write func(string, []byte)) {
@@ -418,13 +446,18 @@ func (c *stdlibSource) extract(t *testing.T, dir string, tests []string, write f
 	dot := make(map[dotImport]bool)
 	qualified := make(map[*ast.Ident]bool)
 	type useFunc func(*ast.Ident, types.Object)
-	var visit func(ast.Decl, map[ast.Decl]bool, useFunc)
-	visit = func(d ast.Decl, seen map[ast.Decl]bool, use useFunc) {
-		if d == nil || seen[d] {
+	var visit func(ast.Node, map[ast.Decl]bool, useFunc)
+	visit = func(root ast.Node, seen map[ast.Decl]bool, use useFunc) {
+		if root == nil {
 			return
 		}
-		seen[d] = true
-		for node := range ast.Preorder(d) {
+		if d, ok := root.(ast.Decl); ok {
+			if seen[d] {
+				return
+			}
+			seen[d] = true
+		}
+		for node := range ast.Preorder(root) {
 			if sel, ok := node.(*ast.SelectorExpr); ok {
 				qualified[sel.Sel] = true
 			}
@@ -452,19 +485,18 @@ func (c *stdlibSource) extract(t *testing.T, dir string, tests []string, write f
 		}
 	}
 
-	// Index each init by the package variables it reaches through
+	// Index each initializer by the package variables it reaches through
 	// helpers. Sharing a helper alone need not pull in benchmark tables.
-	inits := make(map[types.Object][]*ast.FuncDecl)
+	inits := make(map[types.Object][]ast.Decl)
 	for _, f := range c.files {
 		for _, d := range f.Decls {
-			fn, ok := d.(*ast.FuncDecl)
-			if !ok || fn.Recv != nil || fn.Name.Name != "init" {
-				continue
-			}
-			visit(fn, make(map[ast.Decl]bool), func(_ *ast.Ident, obj types.Object) {
-				if v, ok := obj.(*types.Var); ok && v.Parent() == c.pkg.Scope() {
-					inits[v] = append(inits[v], fn)
-				}
+			seen := make(map[ast.Decl]bool)
+			c.initCalls(d, func(root ast.Node) {
+				visit(root, seen, func(_ *ast.Ident, obj types.Object) {
+					if v, ok := obj.(*types.Var); ok && v.Parent() == c.pkg.Scope() {
+						inits[v] = append(inits[v], d)
+					}
+				})
 			})
 		}
 	}
@@ -480,8 +512,8 @@ func (c *stdlibSource) extract(t *testing.T, dir string, tests []string, write f
 				dot[dotImport{c.fs.File(id.Pos()), obj.Pkg()}] = true
 			}
 		} else {
-			for _, fn := range inits[obj] {
-				visit(fn, keep, use)
+			for _, init := range inits[obj] {
+				visit(init, keep, use)
 			}
 		}
 	}
@@ -537,6 +569,17 @@ func TestStdlibExtractInit(t *testing.T) {
 import check "testing"
 import "fmt"
 
+// The unselected tests reference declarations in files we omit.
+var table = []int{first, twice(0), missingValue}
+type counter int
+func (counter) unusedMethod() { first++; missing() }
+var unusedMethod = counter(0).unusedMethod
+var first, second, third int
+var _ = initialize(&first)
+var unused = initialize(&second)
+var _ = func() bool { third = second; return true }()
+func initialize(p *int) int { *p = 42; return *p }
+
 var x int
 func init() { fill() }
 func fill() { x = 1 }
@@ -564,6 +607,9 @@ func init() {
 }
 
 func TestValues(t *check.T) {
+	if first != 42 || third != 42 {
+		t.Fatal(first, third)
+	}
 	if x != 1 || z != 2 || w != 3 || twice(2) != 4 {
 		t.Fatal(x, z, w)
 	}
