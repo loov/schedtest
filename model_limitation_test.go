@@ -5,12 +5,14 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"math"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 // faults lists the messages that the model may pass to panic as
@@ -46,31 +48,57 @@ var setupFiles = map[string]bool{
 // otherwise. A plain panic that describes a gap in the model would come
 // back as a Fault, which blames the scenario.
 func TestPanicClassification(t *testing.T) {
-	files, err := filepath.Glob("model*.go")
+	meta, err := gosource.List(".")
 	if err != nil {
 		t.Fatal(err)
 	}
-	limits := regexp.MustCompile(`(?i)supported|limit|exceed`)
-	used := map[string]bool{}
 	fset := token.NewFileSet()
-	for _, file := range files {
-		if strings.HasSuffix(file, "_test.go") {
-			continue
-		}
-		f, err := parser.ParseFile(fset, file, nil, 0)
+	var files []*ast.File
+	for _, name := range meta.GoFiles {
+		f, err := parser.ParseFile(fset, name, nil, parser.SkipObjectResolution)
 		if err != nil {
 			t.Fatal(err)
 		}
+		files = append(files, f)
+	}
+	info := &types.Info{Uses: map[*ast.Ident]types.Object{}, Types: map[ast.Expr]types.TypeAndValue{}}
+	cfg := types.Config{Importer: gosource.Importer(meta.Dir, fset, files)}
+	pkg, err := cfg.Check(meta.ImportPath, fset, files, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Check the actual conversion types. Their spellings depend on the
+	// import name, and a local declaration can shadow a type.
+	known := make(map[types.Type]bool)
+	for _, name := range []string{"limitation", "plainPanic", "libraryPanic", "fatalUnlock"} {
+		known[types.Unalias(pkg.Scope().Lookup(name).Type())] = true
+	}
+	for _, imp := range pkg.Imports() {
+		if imp.Path() == gosource.SearchPath {
+			for _, name := range []string{"RuntimeError", "ContractViolation", "Misuse"} {
+				known[types.Unalias(imp.Scope().Lookup(name).Type())] = true
+			}
+		}
+	}
+	limits := regexp.MustCompile(`(?i)supported|limit|exceed`)
+	used := map[string]bool{}
+	for i, f := range files {
+		file := meta.GoFiles[i]
+		if !strings.HasPrefix(file, "model") {
+			continue
+		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
-			if !ok || !isIdent(call.Fun, "panic") {
+			if !ok {
 				return true
 			}
-			if wrap, ok := call.Args[0].(*ast.CallExpr); ok {
-				for _, kind := range []string{"limitation", "runtimeError", "plainPanic", "libraryPanic", "contractViolation", "misuse", "fatalUnlock"} {
-					if isIdent(wrap.Fun, kind) {
-						return true
-					}
+			id, _ := ast.Unparen(call.Fun).(*ast.Ident)
+			if info.Uses[id] != types.Universe.Lookup("panic") {
+				return true
+			}
+			if wrap, ok := ast.Unparen(call.Args[0]).(*ast.CallExpr); ok {
+				if tv := info.Types[wrap.Fun]; tv.IsType() && known[types.Unalias(tv.Type)] {
+					return true
 				}
 			}
 			var text string
@@ -100,11 +128,6 @@ func TestPanicClassification(t *testing.T) {
 			t.Errorf("no panic(%q) left, remove it from faults", text)
 		}
 	}
-}
-
-func isIdent(x ast.Expr, name string) bool {
-	id, ok := x.(*ast.Ident)
-	return ok && id.Name == name
 }
 
 // TestLimitedFailure checks that checkError classifies by the flag limit
