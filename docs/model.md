@@ -609,11 +609,15 @@ initialization helpers write it, or when a `Test`, `Benchmark`, `Fuzz`
 or `Example` function, or `main` in a program that go test did not
 build, writes it outside a scenario, directly or through a helper,
 because the scenario would then start from a value the model does not
-know. Code that a function taking a `*schedtest.Scenario`
-runs counts as part of a scenario, also when a package variable holds
-that function. Any other function that initialization stores in a package
-variable counts as run outside a scenario once a test or initialization
-reads the variable.
+know.
+
+Passing a setup to `Compile` or `Check`, or storing it in a table, does
+not by itself run it in the host. A call from test or initialization
+code counts even when the helper takes a `*schedtest.Scenario`. When a
+callback escapes to reflection or an indirect call has several possible
+targets, the model checks each possible writer. Any other function
+that initialization stores in a package variable counts as run outside
+a scenario once a test or initialization reads the variable.
 
 The same holds for the contents of a map or channel. Adding a registry
 entry, sending or closing from such code rejects the global. So does
