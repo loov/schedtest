@@ -243,7 +243,7 @@ func (l *lanes) local(addr, size int64, index int) int64 {
 	case addr < int64(len(l.names)) && l.names[addr] == 1<<index && l.place[addr] != 0:
 		return 2*ownRef + l.place[addr]
 	case addr == l.captures[index]:
-		return ownRef + addr - l.captures[index] + l.captures[0]
+		return ownRef + l.captures[0]
 	default:
 		for _, c := range l.columns {
 			if start := c.base + int64(index)*c.size; addr >= start && addr+size <= start+c.size {
