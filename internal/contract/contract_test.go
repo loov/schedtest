@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/importer"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"go/types"
 	"strings"
@@ -14,7 +15,7 @@ import (
 var sources = withForeign{importer.ForCompiler(token.NewFileSet(), "source", nil), map[string]*types.Package{}}
 
 // rewrite returns the code of one file with its contracts as Go code, and
-// checks that the result compiles and keeps every line where it was.
+// checks that the result compiles. TestRetainedPositions checks locations.
 func rewrite(t *testing.T, version, code string) (string, error) {
 	t.Helper()
 	check := func(src string, info *types.Info) (*token.FileSet, *ast.File, *types.Package) {
@@ -39,6 +40,52 @@ func rewrite(t *testing.T, version, code string) (string, error) {
 	}
 	check(string(out), nil)
 	return string(out), nil
+}
+
+// Directives insert checks before statements and inside one-line bodies.
+// The remaining tokens must retain their adjusted positions in reports.
+func TestRetainedPositions(t *testing.T) {
+	const src = `package p
+//schedtest:requires x > 0
+//schedtest:ensures x > old(x)
+func inc(x int) int { x++; return x }
+//line input.go:90:3
+func apply(x int) int {
+    //schedtest:snapshot before = x
+    x = inc(x)
+    //schedtest:assert x > before
+    return x
+}
+`
+	out, err := rewrite(t, "", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type point struct {
+		file         string
+		line, column int
+		tok          token.Token
+	}
+	positions := func(s string) map[point]bool {
+		var scan scanner.Scanner
+		file := token.NewFileSet().AddFile("p.go", -1, len(s))
+		scan.Init(file, []byte(s), nil, 0)
+		seen := map[point]bool{}
+		for {
+			pos, tok, _ := scan.Scan()
+			if tok == token.EOF {
+				return seen
+			}
+			p := file.Position(pos)
+			seen[point{p.Filename, p.Line, p.Column, tok}] = true
+		}
+	}
+	got := positions(out)
+	for p := range positions(src) {
+		if !got[p] {
+			t.Errorf("missing %s at %s:%d:%d", p.tok, p.file, p.line, p.column)
+		}
+	}
 }
 
 // decls are the declarations that the code of the table tests uses.
