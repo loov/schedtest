@@ -1,3 +1,6 @@
+// Copyright 2018 The Go Authors. All rights reserved.
+// Portions adapted from Go's src/errors/wrap.go. See LICENSE-Go.
+
 package libmodel
 
 import "strings"

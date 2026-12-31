@@ -1,3 +1,6 @@
+// Copyright 2017 The Go Authors. All rights reserved.
+// Portions adapted from Go's src/strings/builder.go. See LICENSE-Go.
+
 package libmodel
 
 import (

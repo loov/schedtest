@@ -1,3 +1,6 @@
+// Copyright 2022 The Go Authors. All rights reserved.
+// Portions adapted from Go's src/sync/oncefunc.go. See LICENSE-Go.
+
 // Package libmodel holds Go versions of standard library code that the
 // model runs in place of the originals. The compiler loads the
 // whole package as source, so every file may only use what the model
