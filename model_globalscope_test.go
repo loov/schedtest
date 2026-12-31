@@ -179,3 +179,39 @@ func TestHelpers() {
 		t.Error("followed the setup passed to Compile")
 	}
 }
+
+func globalsPackage(t *testing.T, src string) *ssa.Package {
+	t.Helper()
+	meta, err := gosource.List("internal/modeltest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(meta.Dir, "globals_test.go")
+	pkg, err := loadOverlay(meta, []string{file}, map[string][]byte{file: []byte(src)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pkg
+}
+
+func TestGenericGlobalReceiver(t *testing.T) {
+	pkg := globalsPackage(t, `package modeltest
+import st "github.com/loov/schedtest"
+type Counter[T any] struct{ n int }
+func (c *Counter[T]) Inc(){ c.n++ }
+func (c *Counter[T]) Read() Counter[T] { return *c }
+type Ints = Counter[int]
+var c Ints
+func TestRead(){_ = c.Read()}
+func original(){}
+func replacement(){}
+func setup(s *st.Scenario){
+    s.Go("actor",func(a *st.Actor){ c.Inc(); original() })
+}
+`)
+	for _, cfg := range []ModelConfig{{}, {Replace: map[string]string{"modeltest.original": "replacement"}}} {
+		if _, err := analyze(pkg.Func("setup"), cfg); err != nil {
+			t.Error(err)
+		}
+	}
+}

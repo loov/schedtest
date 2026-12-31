@@ -586,7 +586,9 @@ func (a *analysis) replacedCall(ins ssa.Instruction, g *ssa.Global, cfg ModelCon
 		return false
 	}
 	fn := c.Call.StaticCallee()
-	if fn == nil || fn.Signature.Recv() == nil {
+	// Match analyzeSource. Instantiated receivers can have no SSA
+	// package, and the replacement map only names declared methods.
+	if fn == nil || fn.Pkg == nil || fn.Signature.Recv() == nil || len(cfg.Replace) == 0 {
 		return false
 	}
 	key, _ := boundary(a.root, fn)
