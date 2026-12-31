@@ -508,8 +508,15 @@ func TestFailWriteBoundary(t *testing.T) {
 		for _, parts := range [][]string{{"ab"}, {"a", "b"}, {"abc"}} {
 			a, b := Pipe(capacity)
 			a.FailWrite(2, io.ErrShortWrite)
-			read := make(chan string, 1)
-			go func() { data, _ := io.ReadAll(b); read <- string(data) }()
+			type result struct {
+				data []byte
+				err  error
+			}
+			read := make(chan result, 1)
+			go func() {
+				data, err := io.ReadAll(b)
+				read <- result{data, err}
+			}()
 			for _, p := range parts {
 				n, err := a.Write([]byte(p))
 				if n != min(2, len(p)) || len(p) > 2 && err != io.ErrShortWrite || len(p) <= 2 && err != nil {
@@ -520,8 +527,8 @@ func TestFailWriteBoundary(t *testing.T) {
 				t.Error(n, err)
 			}
 			a.CloseWrite()
-			if got := <-read; got != "ab" {
-				t.Fatal(got)
+			if got := <-read; got.err != nil || string(got.data) != "ab" {
+				t.Fatalf("read %q, %v", got.data, got.err)
 			}
 		}
 	}
