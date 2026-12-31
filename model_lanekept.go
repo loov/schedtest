@@ -226,7 +226,12 @@ func (c *laneScan) reaches(cache map[types.Type]bool, t types.Type, one, many fu
 			}
 			return false
 		case *types.Tuple:
-			return slices.ContainsFunc(slices.Collect(u.Variables()), func(v *types.Var) bool { return walk(v.Type()) })
+			for v := range u.Variables() {
+				if walk(v.Type()) {
+					return true
+				}
+			}
+			return false
 		case *types.Interface:
 			return c.boxes(t, walk)
 		}
@@ -247,7 +252,11 @@ func (c *laneScan) arrays(t types.Type, is func(elem types.Type) bool) bool {
 	case *types.Array:
 		return u.Len() > 1 && is(u.Elem()) || c.arrays(u.Elem(), is)
 	case *types.Struct:
-		return slices.ContainsFunc(slices.Collect(u.Fields()), func(f *types.Var) bool { return c.arrays(f.Type(), is) })
+		for f := range u.Fields() {
+			if c.arrays(f.Type(), is) {
+				return true
+			}
+		}
 	}
 	return false
 }
@@ -677,7 +686,12 @@ func (b *laneBody) unpacks(ins ssa.Instruction) bool {
 	// The type of the word need not be that of the result.
 	refers := func(t types.Type) bool { return len(b.traceLayout(t).cells) > 0 }
 	if tuple, ok := ins.(ssa.Value).Type().(*types.Tuple); ok {
-		return slices.ContainsFunc(slices.Collect(tuple.Variables()), func(v *types.Var) bool { return refers(v.Type()) })
+		for v := range tuple.Variables() {
+			if refers(v.Type()) {
+				return true
+			}
+		}
+		return false
 	}
 	return refers(ins.(ssa.Value).Type())
 }
