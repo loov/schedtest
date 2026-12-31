@@ -28,6 +28,9 @@ var (
 //go:linkname other loading/preset/dep.Motd
 var other string
 
+//go:linkname alias loading/preset/dep.Counter
+var alias int
+
 // version and built can be set with -ldflags=-X.
 var (
 	version = "dev"
@@ -42,6 +45,10 @@ func length(n int) int { return n }
 // TestPreset checks that the model rejects a variable that starts with a
 // value from outside the Go source, instead of starting it empty.
 func TestPreset(t *testing.T) {
+	alias = 3
+	if dep.Counter != 3 {
+		t.Fatal("linkname target did not change")
+	}
 	entries, err := files.ReadDir(".")
 	if err != nil || len(entries) < 2 || text == "" || len(data) == 0 || dep.Motd == "" || other == "" {
 		t.Fatal("the variables are empty")
@@ -63,6 +70,8 @@ func TestPreset(t *testing.T) {
 		{"files", directive, func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = files == embed.FS{} }) }},
 		{"data", directive, func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = len(data) }) }},
 		{"other", directive, func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = len(other) }) }},
+		{"dep.Counter", directive, func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = dep.Counter }) }},
+		{"alias", directive, func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = alias }) }},
 		{"dep.Motd", directive, func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = len(dep.Motd) }) }},
 		{"plain", "", func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = len(plain) }) }},
 		{"last", "", func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = len(last) }) }},

@@ -39,6 +39,7 @@ type loader struct {
 	imports           map[string]*types.Package
 	preload           []string
 	sizes             types.Sizes // of the platform that build selects
+	linkTargets       []string    // linker names of globals aliased by a loaded package
 	local             map[string]*ssa.Package
 	checking          map[string]bool // source packages still resolving their imports
 
@@ -107,6 +108,7 @@ func loadOverlayFiles(meta gosource.Package, paths []string, overlay map[string]
 			break
 		}
 		l.prog = ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug)
+		l.linkTargets = nil
 		clear(l.local)
 		clear(l.inputs)
 		clear(l.literals)
@@ -120,6 +122,23 @@ func loadOverlayFiles(meta gosource.Package, paths []string, overlay map[string]
 	}
 	if err := l.loadSyncModel(); err != nil {
 		return nil, err
+	}
+	// A linkname can point forward or across unrelated imports. Resolve
+	// the other end only once every package has a declaration table.
+	if len(l.linkTargets) > 0 {
+		byPrefix := make(map[string]*ssa.Package)
+		for _, pkg := range l.prog.AllPackages() {
+			byPrefix[linkPrefix(pkg.Pkg)] = pkg
+		}
+		for _, target := range l.linkTargets {
+			i := strings.LastIndexByte(target, '.')
+			if i < 0 {
+				continue
+			}
+			if pkg := byPrefix[target[:i]]; pkg != nil {
+				markPreset(pkg, target[i+1:])
+			}
+		}
 	}
 	root.Build()
 	maps.Copy(inputs, l.inputs)
@@ -444,7 +463,7 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 
 	sources := make([][]byte, len(paths))
 	directives := false
-	var preset []string
+	var preset []presetVar
 	for i, path := range paths {
 		source, ok := l.overlay[path]
 		if ok {
@@ -560,9 +579,9 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 	prepareMapAppends(info, files)
 	created := l.prog.CreatePackage(pkg, files, info, true)
 	typeinfo.NumberLocals(created, files)
-	for _, name := range preset {
-		if g := created.Var(name); g != nil {
-			created.Members[presetMember+name] = g
+	for _, v := range preset {
+		if markPreset(created, v.name) && v.target != "" {
+			l.linkTargets = append(l.linkTargets, v.target)
 		}
 	}
 	return created, nil
@@ -638,21 +657,32 @@ func contractFunc(fn *ssa.Function) bool {
 // that presetVars found. No identifier has a colon.
 const presetMember = "go:"
 
+func markPreset(pkg *ssa.Package, name string) bool {
+	g := pkg.Var(name)
+	if g == nil {
+		return false
+	}
+	pkg.Members[presetMember+name] = g
+	return true
+}
+
+type presetVar struct{ name, target string }
+
 // presetVars names the variables that a go:embed or go:linkname directive in
 // file gives a value from outside the Go source.
-func presetVars(file *ast.File) []string {
-	var names []string
+func presetVars(file *ast.File) []presetVar {
+	var names []presetVar
 	for _, group := range file.Comments {
 		for _, c := range group.List {
 			words := strings.Fields(c.Text)
 			switch {
 			case words[0] == "//go:linkname" && len(words) == 3:
-				names = append(names, words[1])
+				names = append(names, presetVar{name: words[1], target: words[2]})
 			case words[0] == "//go:embed":
 				// The directive applies to the next variable, which other
 				// comments and blank lines can separate from it.
 				if name := varAfter(file, c.End()); name != "" {
-					names = append(names, name)
+					names = append(names, presetVar{name: name})
 				}
 			}
 		}
