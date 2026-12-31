@@ -205,38 +205,58 @@ func (w *jsonReach) methods(v jsonValue) bool {
 			continue
 		}
 		for _, want := range group {
-			m := set.Lookup(nil, want.name)
-			if m == nil {
+			fn := want.lookup(set)
+			if fn == nil {
 				continue
 			}
-			fn, ok := m.Obj().(*types.Func)
-			if !ok {
-				continue // a field
-			}
-			sig := fn.Signature()
-			if sig.Params().Len() != want.params || sig.Results().Len() != want.results ||
-				want.sig != nil && !gosource.MayMatchMethod(sig, want.sig) {
-				continue
-			}
-			w.add(fn)
-			w.failed()
-			if fn.Pkg() != w.pkg {
-				// Its body may pass what the type holds to the package.
-				if named, ok := types.Unalias(pointee(sig.Recv().Type())).(*types.Named); ok {
-					for arg := range named.TypeArgs().Types() {
-						w.visit(jsonValue{typ: arg, pointed: true})
-					}
+			w.addMethod(fn)
+			if v.key && !w.write {
+				// Some versions check for UnmarshalText but then prefer
+				// UnmarshalJSON, which has the same signature.
+				want.name = "UnmarshalJSON"
+				if json := want.lookup(set); json != nil {
+					w.addMethod(json)
 				}
-				continue
 			}
 			// The other methods can defer to the next one. Which of them
 			// the package knows depends on the version.
-			if want.sig != nil && types.Identical(types.NewSignatureType(nil, nil, nil, sig.Params(), sig.Results(), false), want.sig) {
+			sig := fn.Signature()
+			if fn.Pkg() == w.pkg && want.sig != nil && types.Identical(types.NewSignatureType(nil, nil, nil, sig.Params(), sig.Results(), false), want.sig) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+func (want jsonMethod) lookup(set *types.MethodSet) *types.Func {
+	m := set.Lookup(nil, want.name)
+	if m == nil {
+		return nil
+	}
+	fn, ok := m.Obj().(*types.Func)
+	if !ok {
+		return nil
+	}
+	sig := fn.Signature()
+	if sig.Params().Len() != want.params || sig.Results().Len() != want.results ||
+		want.sig != nil && !gosource.MayMatchMethod(sig, want.sig) {
+		return nil
+	}
+	return fn
+}
+
+func (w *jsonReach) addMethod(fn *types.Func) {
+	w.add(fn)
+	w.failed()
+	if fn.Pkg() != w.pkg {
+		// Its body may pass what the type holds to the package.
+		if named, ok := types.Unalias(pointee(fn.Signature().Recv().Type())).(*types.Named); ok {
+			for arg := range named.TypeArgs().Types() {
+				w.visit(jsonValue{typ: arg, pointed: true})
+			}
+		}
+	}
 }
 
 // failed adds the methods that errors.Is calls on an error from a method.
