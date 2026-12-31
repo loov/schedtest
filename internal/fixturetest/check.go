@@ -85,13 +85,15 @@ func LaneGraph(t *testing.T, setup Setup, want Partition) {
 	})
 }
 
-func LaneReplay(t *testing.T, setup Setup, schedules ...string) {
+type Schedules = fixtureargs.Replay
+
+func LaneReplay(t *testing.T, setup Setup, want Schedules) {
 	t.Helper()
 	run(t, setup, false, func(t *testing.T, f fixture) {
 		if f.replay == nil {
 			t.Fatal("LaneReplay requires fixturetest.WithLanes()")
 		}
-		f.replay(t, fixtureargs.Replay{Schedules: schedules})
+		f.replay(t, want)
 	})
 }
 

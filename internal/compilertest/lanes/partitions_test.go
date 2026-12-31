@@ -42,11 +42,11 @@ func TestLanePartitions(t *testing.T) {
 }
 
 func TestLaneSchedules(t *testing.T) {
-	fixturetest.LaneReplay(t, PeerWrite, "0,0,0", "1,1.1,1")
+	fixturetest.LaneReplay(t, PeerWrite, fixturetest.Schedules{Passing: []string{"0,1,0,1"}, Schedules: []string{"0,0,0", "1,1.1,1"}})
 	// Receive directly, collect a delivery, then have the sender choose
 	// the second of two waiting workers.
-	fixturetest.LaneReplay(t, HandoffPanic, "2,1,1", "0,2,2,0", "0,1,2,2.1,1")
-	fixturetest.LaneReplay(t, Observer, "0,2", "1,0,2")
+	fixturetest.LaneReplay(t, HandoffPanic, fixturetest.Schedules{Schedules: []string{"2,1,1", "0,2,2,0", "0,1,2,2.1,1"}})
+	fixturetest.LaneReplay(t, Observer, fixturetest.Schedules{Schedules: []string{"0,2", "1,0,2"}})
 }
 
 func TestLaneDiagnostics(t *testing.T) {

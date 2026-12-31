@@ -119,12 +119,16 @@ func TestSnapshotLane(t *testing.T) {
 	failure := func(schedules ...string) machineChecks {
 		return machineChecks{replay: &fixtureargs.Replay{Schedules: schedules}}
 	}
+	index := failure("1,1,1")
+	index.replay.Passing = []string{"0,1,0,1"}
+	entry := failure("0,0,1,1", "1,1,0,0")
+	entry.replay.Passing = []string{"0,1,0,1"}
 	conflict := failure("0,0.1,1,1,1,2,2,0,2")
 	runModelProbes(t, []modelProbe{
 		{"KeptAddress", "TestLaneReferences", "other actor", kept},
-		{"ConstantIndex", "TestLanesIndexUses", "constant", failure("1,1,1")},
-		{"RemainderIndex", "TestLanesIndexUses", "remainder", failure("1,1,1")},
-		{"LastIndex", "TestLanesIndexUses", "last", failure("1,1,1")},
+		{"ConstantIndex", "TestLanesIndexUses", "constant", index},
+		{"RemainderIndex", "TestLanesIndexUses", "remainder", index},
+		{"LastIndex", "TestLanesIndexUses", "last", index},
 		{"Slot", "TestLanesIndexUses", "slot", slot},
 		{"Converted", "TestLanesIndexUses", "slot by plain number", slot},
 		{"Sliced", "TestLanesIndexUses", "slot by slice", slot},
@@ -135,7 +139,7 @@ func TestSnapshotLane(t *testing.T) {
 		{"TestIndependentEntry", "TestIndependentEntry", "", partitions(26, 54, 9, 12)},
 		{"TestCachedWalk", "TestCachedWalk", "", partitions(624, 2000, 69, 140)},
 		{"TestInferLanes", "inferIndependentLanes", "", partitions(8, 12, 5, 6)},
-		{"TestEntryDependency", "TestEntryDependency", "", failure("0,0,1,1", "1,1,0,0")},
+		{"TestEntryDependency", "TestEntryDependency", "", entry},
 		{"TestLaneReadConflict", "TestLaneReadConflict", "", failure("0,0,3,3,0", "2,2,3,3,2")},
 		{"KeptSum", "TestLaneKept", "sum", sum},
 		{"KeptSumHelper", "TestLaneKept", "sum in a function", sum},
@@ -306,7 +310,7 @@ func TestTypedLanes(t *testing.T) {
 		{"PeerPointer", partitions(24, 50, 14, 25)},
 		{"PeerColumns", partitions(24, 50, 14, 25)},
 		{"CallbackCollect", partitions(1124, 4000, 125, 280)},
-		{"PeerWrite", machineChecks{replay: &fixtureargs.Replay{Schedules: []string{"0,0,0", "1,1.1,1"}}}},
+		{"PeerWrite", machineChecks{replay: &fixtureargs.Replay{Passing: []string{"0,1,0,1"}, Schedules: []string{"0,0,0", "1,1.1,1"}}}},
 		{"Records", partitions(143, 264, 77, 132)},
 		{"InferredFields", partitions(15, 24, 9, 12)},
 		{"InitialFields", partitions(8, 12, 8, 12)},

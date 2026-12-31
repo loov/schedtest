@@ -49,11 +49,6 @@ func (c Replay[S]) Check(t *testing.T) {
 			t.Fatal(f, s)
 		}
 	}
-	if m.Actors == 2 && !c.Invariant {
-		if _, err := m.Explore(st.Options{Schedule: "0,1,0,1"}); err != nil {
-			t.Fatal(err)
-		}
-	}
 }
 
 func (c Replay[S]) Compare(t *testing.T) {
