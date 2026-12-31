@@ -109,19 +109,25 @@ func (s *Scenario) Eventually(ok func() bool) {
 
 // Fatal ends the current path with an assertion failure. The report
 // reads it as a failed invariant, see Violation.
-func (a *Actor) Fatal(args ...any) { a.fatal(strings.TrimSuffix(fmt.Sprintln(args...), "\n")) }
+func (a *Actor) Fatal(args ...any) {
+	a.fatal(func() string { return strings.TrimSuffix(fmt.Sprintln(args...), "\n") })
+}
 
 // Fatalf ends the current path with a formatted assertion failure.
-func (a *Actor) Fatalf(format string, args ...any) { a.fatal(fmt.Sprintf(format, args...)) }
+func (a *Actor) Fatalf(format string, args ...any) {
+	a.fatal(func() string { return fmt.Sprintf(format, args...) })
+}
 
-// Record the failure before unwinding so a deferred recover cannot hide it.
-func (a *Actor) fatal(message string) {
-	v := Violation(message)
+// Record the assertion before the actor's defers run, even if a
+// formatting method calls Goexit before it returns the message.
+func (a *Actor) fatal(message func() string) {
 	if a == nil || a.runOwner == nil || !a.runOwner.started {
-		panic(v)
+		panic(Violation(message()))
 	}
-	a.recordPanic(v, search.ActorAssertion)
 	a.stopped = true
+	v := Violation("actor exited while formatting the assertion")
+	defer func() { a.recordPanic(v, search.ActorAssertion) }()
+	v = Violation(message())
 	runtime.Goexit()
 }
 

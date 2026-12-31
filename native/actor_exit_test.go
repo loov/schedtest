@@ -184,3 +184,30 @@ var exitKinds = map[string]func(){
 	"FailNow": func() { new(testing.T).FailNow() },
 	"SkipNow": func() { new(testing.T).SkipNow() },
 }
+
+// An argument's Format or Error method can leave the actor during
+// formatting. The attempted assertion must still fail the path.
+func TestActorFatalExit(t *testing.T) {
+	for name, exit := range exitKinds {
+		for _, payload := range []any{exitFormat{exit}, &exitError{exit}} {
+			for _, formatted := range []bool{false, true} {
+				setup := func(s *Scenario) {
+					s.Go("act", func(a *Actor) {
+						if formatted {
+							fatalf := a.Fatalf
+							fatalf("bad: %v", payload)
+						}
+						a.Fatal(payload)
+					})
+				}
+				for _, route := range []string{"", "0"} {
+					st, err := Explore(t, setup, Options{Schedule: route})
+					p, ok := search.Find[*PanicFailure](err)
+					if st.Complete || !ok || p.Origin != search.ActorAssertion || !search.Has[Violation](err) {
+						t.Errorf("%s %T formatted=%v route=%q: %+v %v", name, payload, formatted, route, st, err)
+					}
+				}
+			}
+		}
+	}
+}
