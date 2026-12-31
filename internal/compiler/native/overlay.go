@@ -12,11 +12,8 @@ import (
 	"github.com/loov/schedtest/internal/gosource"
 )
 
-// writeOverlay writes an overlay file unless there is nothing to replace.
+// writeOverlay writes a staged overlay file.
 func writeOverlay(path string, replace map[string]string) (string, error) {
-	if len(replace) == 0 {
-		return "", nil
-	}
 	data, err := json.Marshal(struct{ Replace map[string]string }{replace})
 	if err != nil {
 		return "", err
