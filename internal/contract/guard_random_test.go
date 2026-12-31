@@ -103,7 +103,7 @@ var partCarriers = []string{
 	"$V:=slices.Collect(bytes.SplitAfterSeq($E,[]byte(\",\")))[0]",
 	"$V:=slices.AppendSeq([]$T(nil),bytes.FieldsSeq($E))[0]",
 	"next,stop:=iter.Pull(bytes.Lines($E));$V,_:=next();stop()",
-	"next,_:=iter.Pull(func(yield func($T)bool){yield($E)});$V,_:=next()",
+	"next,stop:=iter.Pull(func(yield func($T)bool){yield($E)});$V,_:=next();stop()",
 	"var $V $T;bytes.FieldsFuncSeq($E,func(rune)bool{return false})(func(v $T)bool{$V=v;return true})",
 	"var $V $T;for v:=range slices.Chunk($E,2){$V=v;break}",
 }
@@ -155,7 +155,7 @@ var randomKinds = []randomKind{{
 	starts:   []string{"x.s", "x.s", "x.s[:2]", "x.t", "slices.Clone(x.s)"},
 	ends: []string{
 		"$E[0]=7", "clear($E)", "copy($E,\"c\")", "for l:=range bytes.Lines($E){l[0]=7}", "slices.Collect(bytes.SplitSeq($E,nil))[0][0]=7",
-		"next,_:=iter.Pull(bytes.Lines($E));l,_:=next();l[0]=7", "bytes.Lines($E)(func(l []byte)bool{l[0]=7;return true})",
+		"next,stop:=iter.Pull(bytes.Lines($E));l,_:=next();stop();l[0]=7", "bytes.Lines($E)(func(l []byte)bool{l[0]=7;return true})",
 		"_=$E[0]", "for l:=range bytes.Lines($E){_=l[0]}", "_=slices.Collect(bytes.FieldsSeq($E))", "for l:=range bytes.Lines($E){l=nil;_=l}",
 		"for l:=range bytes.Lines(bytes.Clone($E)){l[0]=7}", "next,stop:=iter.Pull(bytes.Lines($E));next();stop()",
 	},
