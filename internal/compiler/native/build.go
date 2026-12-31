@@ -49,13 +49,14 @@ type input struct {
 func stageNative(pkg gosource.Package, dir string, replace map[string]string) error {
 	var inputs []input
 	native := false
-	for i, base := range slices.Concat(pkg.GoFiles, pkg.TestGoFiles, pkg.XTestGoFiles) {
+	files := slices.Concat(pkg.GoFiles, pkg.CgoFiles, pkg.TestGoFiles, pkg.XTestGoFiles)
+	for i, base := range files {
 		name := filepath.Join(pkg.Dir, base)
 		src, err := pkg.Build.ReadFile(name)
 		if err != nil {
 			return err
 		}
-		external := i >= len(pkg.GoFiles)+len(pkg.TestGoFiles)
+		external := i >= len(files)-len(pkg.XTestGoFiles)
 		gates, err := checkDirectives(name, src, external)
 		if err != nil {
 			return err

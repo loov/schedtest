@@ -1,7 +1,9 @@
 package native
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -36,5 +38,23 @@ func TestNativeOverlayRejectsUngatedCalls(t *testing.T) {
 	_, err := Overlay(gosource.Build{}, ".", t.TempDir())
 	if err == nil || !strings.Contains(err.Error(), "native_test.go:") || !strings.Contains(err.Error(), "go statements") {
 		t.Fatalf("missing source diagnostic: %v", err)
+	}
+}
+
+func TestNativeCgoDirectives(t *testing.T) {
+	for _, cgo := range []bool{false, true} {
+		pkg := gosource.Package{Dir: t.TempDir()}
+		if cgo {
+			pkg.CgoFiles = []string{"box.go"}
+		} else {
+			pkg.GoFiles = []string{"box.go"}
+		}
+		const src = "package box\n//schedtest:native\nfunc call() {}\n"
+		if err := os.WriteFile(filepath.Join(pkg.Dir, "box.go"), []byte(src), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := stageNative(pkg, t.TempDir(), nil); err == nil || !strings.Contains(err.Error(), "box.go:2:") {
+			t.Errorf("cgo %t: missing directive diagnostic, got %v", cgo, err)
+		}
 	}
 }
