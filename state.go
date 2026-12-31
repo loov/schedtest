@@ -87,6 +87,7 @@ func (r *Scheduler) hashWith(encode func(*State)) uint64 {
 	for _, a := range r.actors {
 		for c := a.call.Load(); c != nil; c = c.parent {
 			s.Bool(true)
+			s.number(uint64(c.site))
 			s.String(c.label)
 			s.Int(len(c.args))
 			s.buf = append(s.buf, c.args...)
@@ -103,6 +104,7 @@ func (r *Scheduler) hashWith(encode func(*State)) uint64 {
 			} else {
 				s.number(1)
 			}
+			s.number(s.gateID(a.offer))
 		default:
 			if a.code == 0 {
 				a.code = s.gateID(a.offer)

@@ -226,3 +226,21 @@ func TestMutexOwnerKey(t *testing.T) {
 		t.Fatal("unstable owner key")
 	}
 }
+
+func TestNativeWaitKey(t *testing.T) {
+	r := Scheduler{State: func(*State) {}}
+	a := r.Go(func(*Actor) {})
+	a.offer = offer{label: "first", site: 1}
+	start := r.hash()
+	a.label = "second"
+	if r.hash() == start {
+		t.Error("merged helper calls with different labels")
+	}
+	outer := &nativeCall{label: "outer", site: 2}
+	a.call.Store(&nativeCall{parent: outer, label: "inner", site: 3})
+	start = r.hash()
+	outer.site++
+	if r.hash() == start {
+		t.Error("merged pending callers in the same nested call")
+	}
+}

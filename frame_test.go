@@ -161,3 +161,64 @@ func TestEnterExactIDs(t *testing.T) {
 		}, opts)
 	}
 }
+
+// A native wait retains the location that determines where execution
+// resumes. Both branches have the same shared state and no saved locals.
+func TestNativeWaitSites(t *testing.T) {
+	for _, enter := range []bool{false, true} {
+		for _, track := range []bool{false, true} {
+			for _, opts := range []schedtest.Options{{Exhaustive: true}, {}, {Exact: true}, {Audit: true}} {
+				var seen [2]bool
+				schedtest.Search(t, func(r *schedtest.Scheduler) {
+					ready, wake := make(chan struct{}), make(chan struct{})
+					released := false
+					r.Go(func(a *schedtest.Actor) {
+						if track {
+							a.Track(new(local))
+						}
+						switch a.Choose("attempt", 2) {
+						case 0:
+							if enter {
+								defer a.Enter("wait", nil)()
+							} else if !a.Step("wait") {
+								return
+							}
+							close(ready)
+							<-wake
+							if released {
+								seen[0] = true
+							}
+						case 1:
+							if enter {
+								defer a.Enter("wait", nil)()
+							} else if !a.Step("wait") {
+								return
+							}
+							close(ready)
+							<-wake
+							if released {
+								seen[1] = true
+							}
+						}
+					})
+					r.Go(func(a *schedtest.Actor) {
+						<-ready
+						if a.Step("release") {
+							released = true
+							close(wake)
+						}
+					})
+					r.State = func(s *schedtest.State) { s.Bool(released) }
+					r.Stop = func() {
+						if !released {
+							close(wake)
+						}
+					}
+				}, opts)
+				if !seen[0] || !seen[1] {
+					t.Errorf("enter=%t track=%t exact=%t audit=%t: reached %v", enter, track, opts.Exact, opts.Audit, seen)
+				}
+			}
+		}
+	}
+}

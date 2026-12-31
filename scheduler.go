@@ -366,7 +366,9 @@ func (r *Scheduler) advance(c Choice) error {
 		time.Sleep(c.Delay)
 	} else {
 		a := r.actors[c.Actor]
-		a.offer = offer{label: a.label}
+		// A native wait can suspend this operation before the actor
+		// publishes its next offer. Keep the operation in the state key.
+		a.offer = offer{label: a.label, site: a.site}
 		a.gate <- c.Variant
 	}
 	r.settle()

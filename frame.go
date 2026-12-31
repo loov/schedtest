@@ -85,6 +85,7 @@ func (f *Fragment) Append(s *State, encode func(*State)) {
 // encoder runs on the actor before it parks. It may be nil for a call
 // without arguments.
 func (a *Actor) Enter(label string, encode func(*State)) func() {
+	site := callerSite(1)
 	parent := a.call.Load()
 	if a.runOwner.State != nil {
 		// Share the search's encoding so nested fragments use exact IDs
@@ -96,18 +97,19 @@ func (a *Actor) Enter(label string, encode func(*State)) func() {
 		if encode != nil {
 			encode(&args)
 		}
-		a.call.Store(&nativeCall{parent: parent, label: label, args: args.buf})
+		a.call.Store(&nativeCall{site: site, parent: parent, label: label, args: args.buf})
 	}
-	if a.choose(label, 1, callerSite(1)) < 0 {
+	if a.choose(label, 1, site) < 0 {
 		a.call.Store(parent)
 		a.exit()
 	}
 	return func() { a.call.Store(parent) }
 }
 
-// nativeCall keeps the arguments and enclosing call visible while a native
+// nativeCall keeps the site, arguments and enclosing call visible while a native
 // method blocks.
 type nativeCall struct {
+	site   uintptr
 	parent *nativeCall
 	label  string
 	args   []byte
