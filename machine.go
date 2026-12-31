@@ -220,15 +220,15 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 	if opts.Auto {
 		m.selectMode(&opts)
 	}
+	// Even a replay or a search limited to one processor must report
+	// callback exits if the caller requested workers.
+	m.isolate = m.isolate || opts.Workers > 1
 	var route []Choice
 	if err := m.validateSearch(opts, &route); err != nil {
 		return Stats{}, err
 	}
 	opts = opts.forSchedule()
 	if opts.Workers > 1 {
-		// Ask before the limit below, so that an exiting callback has the
-		// same result on every computer.
-		m.isolate = true
 		opts.Workers = min(opts.Workers, runtime.GOMAXPROCS(0))
 	}
 	if opts.Iterative {
@@ -420,12 +420,12 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 	} else if route != nil {
 		x.stats.Replayed = true
 		r := x.machine.newReplay(opts)
-		err = sound(r.run(route))
+		err = original.isolatedError(func() error { return sound(r.run(route)) })
 		x.path, x.stats.Steps, covered = r.path, len(r.path), r.covered
-		if failed := x.finishLast(); err == nil {
+		if failed := original.isolatedError(x.finishLast); err == nil {
 			err = failed
 		} else {
-			x.callback = noCallback // A later Trace panic lost to the replay failure.
+			x.callback = noCallback // The replay failed before Trace ran.
 		}
 	} else if exit := original.isolated(func() {
 		switch {
@@ -453,9 +453,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 	x.stats.States += x.copies.Count() + len(x.sleeps)
 	if err == nil && len(m.Responses) > 0 && x.stats.Complete {
 		x.counted = true
-		if exit := original.isolated(func() { err = x.responses() }); exit != nil {
-			err = exit
-		}
+		err = original.isolatedError(x.responses)
 		if err != nil {
 			x.stats.Complete = false
 		}
@@ -633,7 +631,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 		if route != nil {
 			route = x.path // include the labels resolved by replay
 		}
-		err = covered.report(m, opts, route, overBudget)
+		err = original.isolatedError(func() error { return covered.report(m, opts, route, overBudget) })
 		if storage.err != nil {
 			if cp != nil {
 				cp.data.Failed, cp.data.OverBudget = !storage.full, storage.full
@@ -663,6 +661,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 // and Verify use it to report or skip a mode without starting a search, so
 // every check that needs only the machine and the options belongs here.
 func (m *Machine[Snapshot]) validate(opts Options) error {
+	// Even a replay or a search limited to one processor must report
+	// callback exits if the caller requested workers.
+	m.isolate = m.isolate || opts.Workers > 1
 	var route []Choice
 	if err := m.validateSearch(opts, &route); err != nil {
 		return err

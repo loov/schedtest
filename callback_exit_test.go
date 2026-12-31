@@ -152,6 +152,21 @@ var exitCallbacks = map[string]func(m *Machine[int], o *Options, exit func()){
 			return nil
 		}
 	},
+	"Check in replay": func(m *Machine[int], o *Options, exit func()) {
+		o.Schedule = "0,0,0"
+		m.Check = func(s int) error { exitAt(s, exit); return nil }
+	},
+	"Trace in replay": func(m *Machine[int], o *Options, exit func()) {
+		o.Schedule = "0,0,0,0,0,0"
+		m.Check = nil
+		o.Trace = func([]Choice) { exit() }
+	},
+	"OnCover in replay": func(m *Machine[int], o *Options, exit func()) {
+		o.Schedule = "0,0,0,0,0,0"
+		m.Check = nil
+		m.goals = []goal[int]{{"three", func(s int) bool { return s == 3 }}}
+		o.OnCover = func(Witness) { exit() }
+	},
 	"with MaxRuns": func(m *Machine[int], o *Options, exit func()) {
 		// The search runs serially, whatever Workers says.
 		o.MaxRuns = 10
@@ -417,7 +432,7 @@ func TestCallbackExitSlot(t *testing.T) {
 }
 
 // TestCallbackExitReplay checks that the report of an exit does not print or
-// export a schedule. A replay is serial, so the callback would end the
+// export a schedule. A replay without Workers would end the
 // goroutine of the test instead of failing it.
 func TestCallbackExitReplay(t *testing.T) {
 	if runtime.GOMAXPROCS(0) < 2 {

@@ -77,6 +77,15 @@ func (x *traversal[S]) worker(sleep, done uint64) {
 	returned = true
 }
 
+// isolatedError returns the callback error or the exit that prevented
+// the callback from returning.
+func (m *Machine[S]) isolatedError(f func() error) (err error) {
+	if exit := m.isolated(func() { err = f() }); exit != nil {
+		return exit
+	}
+	return err
+}
+
 // isolated runs f, which calls callbacks of the user. If the search was asked
 // for several workers, f runs on a goroutine of its own, and isolated returns an
 // error if a callback ends it. The error of f stays with f. A serial search
