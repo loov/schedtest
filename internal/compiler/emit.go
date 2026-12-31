@@ -750,6 +750,11 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		c.line("s.environment=0")
 	}
 	if once.state != nil {
+		// The fast path jumps here with a completed Once. Only the
+		// initializer's return publishes a change before a later gap.
+		if len(c.gaps) > 0 {
+			c.line("if %s==1 {acted=true}", once.state.reference())
+		}
 		c.line("%s=2", once.state.reference())
 	}
 	c.restore(live)
