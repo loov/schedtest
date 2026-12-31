@@ -317,14 +317,6 @@ func (r *fileContracts) parse(cm *ast.Comment, kind, expr string, in scope) (*ty
 	return r.typed(parsed, expr[:parsed.End()-1], start, in)
 }
 
-// flag spells a bool, since the program can declare something named true.
-func flag(b bool) string {
-	if b {
-		return "0 == 0"
-	}
-	return "0 != 0"
-}
-
 // available checks that a reference inserted in the program, or at pos
 // inside the contract expression, will bind to the generated declaration.
 func (r *fileContracts) available(t *typed, name string, pos token.Pos) error {
@@ -371,12 +363,12 @@ func (r *fileContracts) check(cm *ast.Comment, kind, name string, t *typed, old 
 	if err := r.stubs(t, "schedtest_contract"); err != nil {
 		return "", err
 	}
-	stmt := fmt.Sprintf("%sschedtest_contract(%s%s, %s, %s, %s);", r.at(cm.Slash), r.at(t.start), code, strconv.Quote(msg), flag(kind == "requires"), flag(usesOld))
+	stmt := fmt.Sprintf("%sschedtest_contract(%s%s, %s, %s, %s);", r.at(cm.Slash), r.at(t.start), code, strconv.Quote(msg), gosource.Bool(kind == "requires"), gosource.Bool(usesOld))
 	if kind == "requires" || kind == "assert" {
 		if err := r.stubs(t, "schedtest_contractBegin"); err != nil {
 			return "", err
 		}
-		stmt = fmt.Sprintf("%sif schedtest_contractBegin(%s) { %s };", r.at(cm.Slash), flag(false), stmt)
+		stmt = fmt.Sprintf("%sif schedtest_contractBegin(%s) { %s };", r.at(cm.Slash), gosource.Bool(false), stmt)
 	}
 	return stmt, nil
 }
@@ -584,7 +576,7 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 	}
 	// Adding a method to the receiver could make it implement an
 	// interface. Pass the receiver as an ordinary argument instead.
-	body := "if schedtest_contractUnwinding() || !schedtest_contractBegin(" + flag(false) + ") { return }; " + stmt
+	body := "if schedtest_contractUnwinding() || !schedtest_contractBegin(" + gosource.Bool(false) + ") { return }; " + stmt
 	var register string
 	if infer {
 		// Only the method can name its receiver type parameters, and
@@ -615,7 +607,7 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 		if err := r.stubs(x, "schedtest_contractEnd"); err != nil {
 			return "", err
 		}
-		register = "if schedtest_contractBegin(" + flag(true) + ") { " + register + " schedtest_contractEnd() };"
+		register = "if schedtest_contractBegin(" + gosource.Bool(true) + ") { " + register + " schedtest_contractEnd() };"
 	}
 	return register, nil
 }
