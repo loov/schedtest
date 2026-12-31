@@ -137,7 +137,10 @@ func WriteCompiledScenario(w io.Writer, pkg, test, setup, config string, f *Fail
 		return fmt.Errorf("schedtest: use native.WriteScenario for a native failure")
 	}
 	if f.script != nil {
-		return f.script.writeScenario(w, pkg, test, setup, config, f.Cause)
+		if f.customFair && f.needsFairActions() {
+			return fmt.Errorf("schedtest: cannot generate custom FairActions for a script")
+		}
+		return f.script.writeScenario(w, pkg, test, setup, config)
 	}
 	call := scenarioBody(config, "cfg.Check(t,"+setup+",opts)")
 	return f.writeTest(w, pkg, test, setup, call, gosource.SchedtestPath)
@@ -148,13 +151,9 @@ func scenarioBody(config string, body string) string {
 	return "cfg := " + config + "\n" + body
 }
 
-func (s *scriptFailure) writeScenario(w io.Writer, pkg, test, setup, config string, cause error) error {
+func (s *scriptFailure) writeScenario(w io.Writer, pkg, test, setup, config string) error {
 	if setup == "nil" {
 		return fmt.Errorf("schedtest: setup nil hides nil in the script checks")
-	}
-	// Script replay has no path limit, only progress depends on fairness.
-	if s.check && s.customFair && needsFairActions(cause) {
-		return fmt.Errorf("schedtest: cannot generate custom FairActions for a script")
 	}
 	var body strings.Builder
 	var imports string
@@ -209,9 +208,8 @@ func (f *Failure) writeTest(w io.Writer, pkg, test, setup, call, runner string) 
 	return nil
 }
 
-func needsFairActions(cause error) bool {
-	p, ok := Find[*PanicFailure](cause)
-	return ok && p.responseCheck || progressFailure(cause)
+func (f *Failure) needsFairActions() bool {
+	return f.progressPanic || progressFailure(ReportCause(f))
 }
 
 // ReplayOptions returns an Options expression in Go source that replays the
@@ -236,7 +234,7 @@ func (f *Failure) replayOptions(pkg string) (string, error) {
 		return "", fmt.Errorf("schedtest: use WriteScenario to preserve the failing script predicate")
 	case f.script != nil && !ModelFailure(f.Cause):
 		return "", fmt.Errorf("schedtest: a schedule cannot replay the unmet expectation of a script")
-	case f.customFair && (needsFairActions(ReportCause(f)) || limited):
+	case f.customFair && (f.needsFairActions() || limited):
 		return "", fmt.Errorf("schedtest: cannot generate custom FairActions for a progress check or step limit")
 	}
 	// Leave room for another step unless the limit mattered. Polling

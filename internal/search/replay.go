@@ -13,10 +13,11 @@ type replay[S comparable] struct {
 	state S
 	Path  []Choice
 	// states holds the states along path if a progress condition needs them.
-	states  []S
-	Due     bool // Eventually has not held yet
-	Open    bool // the last state offers a step, set by end
-	covered *coverage[S]
+	states        []S
+	Due           bool // Eventually has not held yet
+	Open          bool // the last state offers a step, set by end
+	covered       *coverage[S]
+	progressPanic bool // a callback panicked while checking progress at the end of replay
 }
 
 // newReplay returns a replay that stands at the initial state.
@@ -166,15 +167,6 @@ func (r *replay[S]) expandEnd() error {
 	return err
 }
 
-func (r *replay[S]) checkProgress() error {
-	if r.Due {
-		if err := r.m.progressEnd(r.Path, r.states, r.opts); err != nil {
-			return err
-		}
-	}
-	return r.responses()
-}
-
 func (r *replay[S]) pending() bool {
 	if r.Due {
 		return true
@@ -185,17 +177,20 @@ func (r *replay[S]) pending() bool {
 	return false
 }
 
-func (r *replay[S]) responses() (err error) {
-	// Omitting fairness can make an earlier obligation fail before
-	// replay reaches a panicking When or Then.
+func (r *replay[S]) checkProgress() (err error) {
+	// Fairness can change which offers and response predicates run.
+	// Keep the phase even when the model supplies its own panic type.
 	defer func() {
 		if v := recover(); v != nil {
+			r.progressPanic = true
 			err = PanicError(v)
-			if p, ok := Find[*PanicFailure](err); ok {
-				p.responseCheck = true
-			}
 		}
 	}()
+	if r.Due {
+		if err := r.m.progressEnd(r.Path, r.states, r.opts); err != nil {
+			return err
+		}
+	}
 	for i, q := range r.pendingResponses {
 		err := r.m.progressEnd(r.Path[i:], r.states[i:], r.opts)
 		if e, ok := Find[ProgressError](err); ok && e.CycleStart >= 0 {

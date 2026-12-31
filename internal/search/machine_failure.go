@@ -86,7 +86,7 @@ func (x *traversal[S]) failure(original *Machine[S], opts Options, route []Choic
 				first := r.Run(x.path)
 				// A path of a wrong Mutation may not replay at all.
 				if _, limit := SearchLimit(first); limit || ModelFailure(first) || Has[*PanicFailure](first) {
-					err, x.path = first, r.Path
+					err, x.path, x.progressPanic = first, r.Path, r.progressPanic
 				}
 			})
 		}
@@ -98,7 +98,7 @@ func (x *traversal[S]) failure(original *Machine[S], opts Options, route []Choic
 		x.path = []Choice{}
 	}
 	f := &Failure{Run: x.stats.Runs, Cause: err, Path: x.path, requested: route,
-		stutter: opts.Stutter, weakFair: opts.WeakFair, customFair: len(opts.FairActions) > 0}
+		progressPanic: x.progressPanic, stutter: opts.Stutter, weakFair: opts.WeakFair, customFair: len(opts.FairActions) > 0}
 	if len(route) > opts.MaxSteps {
 		f.requestLimit = opts.MaxSteps
 	}

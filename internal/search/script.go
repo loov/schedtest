@@ -306,10 +306,10 @@ func (r *scriptRun) shortReplay() error {
 // Keep the machine error intact for native replay and failure comparison.
 // A command is part of the diagnostic, not part of the machine's error.
 type scriptFailure struct {
-	commands                    []scriptCommand
-	context                     string
-	check, weakFair, customFair bool
-	maxSteps                    int
+	commands        []scriptCommand
+	context         string
+	check, weakFair bool
+	maxSteps        int
 	// missed reports an unmet expectation, such as a predicate that does
 	// not hold, rather than an unknown name or an exceeded step limit.
 	Missed    bool
@@ -332,10 +332,11 @@ func (r *scriptRun) failure(s Commands, check bool, err error) *Failure {
 	}
 	f := &Failure{Run: 1, Path: r.Path, Cause: err, requested: r.route, script: &scriptFailure{
 		commands: append([]scriptCommand(nil), s...), context: context,
-		check: check, weakFair: r.opts.WeakFair, customFair: len(r.opts.FairActions) > 0, maxSteps: r.maxSteps,
+		check: check, weakFair: r.opts.WeakFair, maxSteps: r.maxSteps,
 		Missed: r.missed, predicate: r.predicate,
 	}}
 	if check {
+		f.progressPanic = r.progressPanic
 		f.weakFair, f.customFair = r.opts.WeakFair, len(r.opts.FairActions) > 0
 	}
 	r.m.diagnose(f, r.opts, false)

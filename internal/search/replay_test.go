@@ -401,3 +401,44 @@ func TestRegressionLimitPayload(t *testing.T) {
 		}
 	}
 }
+
+// A fairness check polls offers on the entire cycle. Without fairness,
+// the same path can report a progress failure before polling them.
+func TestRegressionFairCyclePanic(t *testing.T) {
+	m := Machine[ModelState]{
+		Actors: 2,
+		Offer: func(s ModelState, id int) (string, int) {
+			if s == 1 && id == 1 {
+				panic("unselected actor")
+			}
+			return "step", 1
+		},
+		Resume:     func(s ModelState, _ Choice) ModelState { return 1 - s },
+		Eventually: func(ModelState) bool { return false },
+	}
+	opts := Options{Schedule: "0,0", FairActions: []Action{func(Choice) bool { return true }}}
+	_, err := m.Explore(opts)
+	f, ok := errors.AsType[*Failure](err)
+	if !ok || !Has[*PanicFailure](err) {
+		t.Fatal(err)
+	}
+	if _, err := f.ReplayOptions(); err == nil {
+		t.Error("exported an offer panic without fairness")
+	}
+	BindLabels(&m, []string{"a", "b"})
+	var script Commands
+	script.Through("a", "step")
+	script.Through("a", "step")
+	_, err = script.Execute(m, opts, true)
+	f, ok = errors.AsType[*Failure](err)
+	if !ok || !Has[*PanicFailure](err) {
+		t.Fatal(err)
+	}
+	if err := WriteCompiledScenario(new(bytes.Buffer), "demo", "TestFound", "setup", "schedtest.ModelConfig{}", f); err == nil {
+		t.Error("exported a script that needs fairness")
+	}
+	opts.FairActions = nil
+	if _, err := m.Explore(opts); !Has[ProgressError](err) {
+		t.Fatalf("without fairness: %v", err)
+	}
+}

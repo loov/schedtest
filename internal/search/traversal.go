@@ -37,6 +37,7 @@ type traversal[S comparable] struct {
 	prefix        []Choice
 	path          []Choice
 	callback      callbackKind
+	progressPanic bool
 	counted       bool // reporting a witness from paths already counted and traced
 }
 
@@ -76,6 +77,7 @@ func (x *traversal[S]) execute(original *Machine[S], cp *Checkpoint, covered *co
 		x.stats.Replayed = true
 		r := NewReplay(x.machine, x.opts)
 		err = original.isolatedError(func() error { return Sound(r.Run(route)) })
+		x.progressPanic = r.progressPanic
 		x.path, x.stats.Steps, covered = r.Path, len(r.Path), r.covered
 		if failed := original.isolatedError(x.finishLast); err == nil {
 			err = failed

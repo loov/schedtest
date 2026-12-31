@@ -144,7 +144,7 @@ func TestScriptRegression(t *testing.T) {
 		}
 	}
 	// A violation does not depend on fairness.
-	f.script.customFair = true
+	f.customFair = true
 	f.Cause = Violation("bad")
 	if err := WriteCompiledScenario(&buf, "demo", "TestFound", "setup", "schedtest.ModelConfig{}", &f); err != nil {
 		t.Fatal(err)

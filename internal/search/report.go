@@ -134,6 +134,7 @@ type Failure struct {
 	stackSites    bool // the model puts the location before the stack and source text
 	// These options decide whether a path fails its progress conditions.
 	stutter, weakFair, customFair bool
+	progressPanic                 bool
 	native                        bool // replay with goroutines
 	nativeBound                   *int
 	nativeAudit                   bool
@@ -349,6 +350,7 @@ func (f *Failure) minimize(retry func([]Choice) *Failure) {
 		path = other.Path
 		f.Shorter = path
 		f.reducedCause = Sound(other.Cause)
+		f.progressPanic = other.progressPanic
 		f.Events, f.Details, f.warnings = other.Events, other.Details, other.warnings
 		f.stackSites = other.stackSites
 		f.Waits, f.WaitFor = other.Waits, other.WaitFor
@@ -360,6 +362,7 @@ func (f *Failure) minimize(retry func([]Choice) *Failure) {
 		budget--
 		if other := retry(path); other != nil && f.Matches(other) && len(other.Path) == len(path) {
 			f.Shorter = path
+			f.progressPanic = other.progressPanic
 		}
 	}
 	for size := len(path) / 2; size > 0 && budget > 0; size /= 2 {
@@ -557,7 +560,8 @@ func (m Machine[Snapshot]) diagnose(f *Failure, o Options, shrink bool) {
 	if shrink && (m.Site != nil || minimizing()) {
 		f.minimize(func(candidate []Choice) *Failure {
 			r := NewReplay(m, o)
-			return &Failure{Cause: r.Run(candidate), Path: r.Path}
+			err := r.Run(candidate)
+			return &Failure{Cause: err, Path: r.Path, progressPanic: r.progressPanic}
 		})
 	}
 	if m.Site == nil {
