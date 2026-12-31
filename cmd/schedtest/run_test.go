@@ -121,8 +121,11 @@ func FuzzModel(f *testing.F){
 func TestJSONOutput(t *testing.T) {
 	module(t, "events", map[string]string{
 		"events_test.go": `package events
-import ("testing";"github.com/loov/schedtest")
-func TestA(t *testing.T){schedtest.Run(t, check)}
+import ("fmt";"testing";"github.com/loov/schedtest")
+func TestA(t *testing.T){
+ fmt.Println("=== RUN   TestImaginary")
+ schedtest.Run(t, check)
+}
 func check(t *testing.T){
  schedtest.Check(t,func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){a.Fatal("broken")})},schedtest.Options{})
 }
@@ -146,10 +149,21 @@ func TestB(t *testing.T){TestA(t)}`,
 		if err != nil || len(data) == 0 {
 			t.Fatal("no events", err)
 		}
+		reported := false
 		for line := range bytes.Lines(data) {
-			if !json.Valid(line) {
+			var event struct{ Test, OutputType string }
+			if err := json.Unmarshal(line, &event); err != nil {
 				t.Errorf("non-JSON output %q", line)
 			}
+			if event.Test == "TestImaginary" {
+				t.Fatalf("ordinary output started another test: %s", line)
+			}
+			if event.Test == "TestA" && event.OutputType == "error" {
+				reported = true
+			}
+		}
+		if !reported {
+			t.Error("missing error output for TestA")
 		}
 	}
 	check("profile", ".", "--", "-json")

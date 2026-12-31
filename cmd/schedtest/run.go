@@ -40,8 +40,9 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	if err := checkRun(mode, target, c, env); err != nil {
 		return err
 	}
+	json := jsonOutput(env, c.goTest)
 	messages := os.Stdout
-	if jsonOutput(env, c.goTest) {
+	if json {
 		messages = os.Stderr // leave stdout to go test's JSON event stream
 	}
 	// The test binary runs in the package directory. Pass GOFLAGS
@@ -105,7 +106,13 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	if c.filter != nil {
 		pattern = *c.filter
 	}
-	argv := []string{"test", "-count=1", "-v", req.Marker(), "-run", pattern}
+	argv := []string{"test", "-count=1"}
+	if !json {
+		// In JSON mode go test injects -test.v=test2json. A later -v
+		// would remove the markers that distinguish events from text.
+		argv = append(argv, "-v")
+	}
+	argv = append(argv, req.Marker(), "-run", pattern)
 	if replay != nil {
 		argv = append(argv, "-bench", c.bench)
 	}
